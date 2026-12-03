@@ -101,12 +101,34 @@ public sealed record ContactDetailsViewModel(
     public bool IsServer => Contact.Type is MeshCore.Protocol.AdvertType.Repeater or MeshCore.Protocol.AdvertType.Room;
 }
 
+/// <summary>One marker on the contact map. <paramref name="Heard"/> is ISO 8601 (the page shows it in local time).</summary>
+public sealed record MapPoint(string Name, string Type, double Lat, double Lon, string Url, string? Heard, bool Self);
+
+/// <param name="Points">Contacts with a location (and this radio, when it has one).</param>
+/// <param name="Chosen">How many contacts were asked for: the ticked ones, or all.</param>
+/// <param name="WithoutLocation">Of those, how many share no location and so aren't on the map.</param>
+/// <param name="Picked">True when only ticked contacts are shown.</param>
+public sealed record MapViewModel(IReadOnlyList<MapPoint> Points, int Chosen, int WithoutLocation, bool Picked, string TileUrl, string Attribution)
+{
+    /// <summary>MeshCore uses 0, 0 for "no location shared".</summary>
+    public static bool HasLocation(double lat, double lon) =>
+        (lat != 0 || lon != 0) && lat is >= -90 and <= 90 && lon is >= -180 and <= 180;
+}
+
 public sealed record ChatViewModel(
     string Key,
     string Title, string? Subtitle, string? ContactKey, byte? ChannelIndex, IReadOnlyList<MessageResponse> Messages,
     IReadOnlyDictionary<string, string> UserNames, int MaxBytes, string? Draft, bool CliAvailable = false,
-    IReadOnlyDictionary<string, string>? SenderContacts = null, ImageSettingsResponse? Images = null)
+    IReadOnlyDictionary<string, string>? SenderContacts = null, ImageSettingsResponse? Images = null,
+    bool Muted = false, long? FirstUnreadId = null)
 {
+    /// <summary>
+    /// The oldest of the <paramref name="unread"/> newest incoming messages on this page: where the "New messages" line
+    /// goes. Null when nothing is unread.
+    /// </summary>
+    public static long? FirstUnread(IEnumerable<MessageResponse> newestFirst, int unread) =>
+        unread <= 0 ? null : newestFirst.Where(m => m.Direction == Data.MessageDirection.Incoming).Take(unread).Select(m => (long?)m.Id).LastOrDefault();
+
     /// <summary>
     /// Channel messages only carry the sender's name, so a private chat is possible when exactly one contact has that
     /// name. Built from the radio's contacts: name → public key, leaving out names shared by more than one contact.

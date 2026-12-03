@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Html
 @model ContactResponse[]
 @{
     ViewData["Title"] = "Contacts";
@@ -11,11 +12,25 @@
         _ => "bi-person",
     };
 }
+@{
+    IHtmlContent MapBox(ContactResponse c)
+    {
+        var located = MapViewModel.HasLocation(c.Latitude, c.Longitude);
+        return new HtmlString(located
+            ? $"<input class=\"form-check-input mt-1 flex-shrink-0\" type=\"checkbox\" name=\"id\" value=\"{c.PublicKey}\" form=\"map-form\" aria-label=\"Show {System.Net.WebUtility.HtmlEncode(c.Name)} on the map\">"
+            : $"<input class=\"form-check-input mt-1 flex-shrink-0\" type=\"checkbox\" disabled title=\"No location shared\" aria-label=\"{System.Net.WebUtility.HtmlEncode(c.Name)} shares no location\">");
+    }
+}
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     <div class="me-auto">
         <h1 class="h3 mb-0">Contacts</h1>
         <p class="text-body-secondary small mb-0">@Model.Length @(showRemoved ? "including removed" : "on the radio")</p>
     </div>
+    <form id="map-form" asp-action="Map" method="get" data-map-form>
+        <button class="btn btn-sm btn-outline-primary" type="submit" title="Show the ticked contacts on a map, or all of them when none are ticked">
+            <i class="bi bi-map" aria-hidden="true"></i> <span data-map-label>Show all on map</span>
+        </button>
+    </form>
     <a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-removed="@(!showRemoved)">@(showRemoved ? "Hide removed" : "Show removed")</a>
     <form asp-action="Refresh" method="post"><button class="btn btn-sm btn-outline-primary" type="submit"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Refresh</button></form>
     @if (isAdmin)
@@ -60,6 +75,7 @@ else
         {
             <div class="list-group-item py-3 @(c.IsOnRadio ? "" : "opacity-50")">
                 <div class="d-flex gap-3 align-items-start">
+                    @MapBox(c)
                     <span class="app-avatar flex-shrink-0 rounded-circle bg-primary-subtle text-primary-emphasis" aria-hidden="true"><i class="bi @Icon(c.Type)"></i></span>
                     <div class="flex-grow-1 min-w-0">
                         <div class="d-flex gap-2"><a class="text-truncate me-auto fw-bold text-decoration-none" asp-action="Details" asp-route-id="@c.PublicKey">@c.Name</a>@if (c.Favourite) { <i class="bi bi-star-fill text-warning" title="Favourite"></i> }@if (c.IsMine) { <i class="bi bi-battery-half text-success ms-1" title="My device: battery logged"></i> }</div>
@@ -83,11 +99,12 @@ else
 
     <div class="table-responsive d-none d-md-block">
         <table class="table table-hover align-middle">
-            <thead><tr><th>Name</th><th>Type</th><th>Route</th><th>Key</th><th>Last heard</th><th class="text-end">Actions</th></tr></thead>
+            <thead><tr><th class="app-map-col"><span class="visually-hidden">On map</span><i class="bi bi-map" aria-hidden="true" title="Tick to show on the map"></i></th><th>Name</th><th>Type</th><th>Route</th><th>Key</th><th>Last heard</th><th class="text-end">Actions</th></tr></thead>
             <tbody>
                 @foreach (var c in Model)
                 {
                     <tr class="@(c.IsOnRadio ? "" : "opacity-50")">
+                        <td class="app-map-col">@MapBox(c)</td>
                         <td><i class="bi @Icon(c.Type) me-1" aria-hidden="true"></i><a class="fw-bold text-decoration-none" asp-action="Details" asp-route-id="@c.PublicKey">@c.Name</a>@if (c.Favourite) { <i class="bi bi-star-fill text-warning ms-1" title="Favourite"></i> }@if (c.IsMine) { <i class="bi bi-battery-half text-success ms-1" title="My device: battery logged"></i> }@if (!c.IsOnRadio) { <span class="badge text-bg-secondary ms-1">removed</span> }</td>
                         <td>@c.Type</td>
                         <td>@(c.Hops is { } h ? $"{h} hop(s)" : "floods")</td>

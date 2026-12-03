@@ -93,6 +93,62 @@ public class UnreadTests
         Assert.Equal(0, after.EnumerateArray().Single(c => c.GetProperty("key").GetString() == "c:0").GetProperty("unread").GetInt32());
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/conversations/read", new { key = "zz", messageId = 1 })).StatusCode);
     }
+
+    [Fact]
+    public async Task Muting_is_per_user_and_keeps_the_chats_own_unread_count()
+    {
+        var queue = new ConcurrentQueue<byte[]>([ChannelMessage(0, "Bob: one"), ChannelMessage(0, "Bob: two")]);
+        var radio = ApiFactory.DefaultRadio().On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
+        using var app = new ApiFactory { Radio = radio };
+        var admin = await app.AdminClientAsync();
+        await app.WaitForRadioAsync();
+        var store = app.Services.GetRequiredService<MeshRadio>().Store;
+
+        var muted = await admin.PostAsJsonAsync("/api/v1/conversations/mute", new { key = "c:0", muted = true });
+        var chat = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/conversations", ApiFactory.Json)).EnumerateArray().Single(c => c.GetProperty("key").GetString() == "c:0");
+        var forSomeoneElse = await store.GetMutedAsync("another-user");
+        await admin.PostAsJsonAsync("/api/v1/conversations/mute", new { key = "c:0", muted = false });
+        var unmuted = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/conversations", ApiFactory.Json)).EnumerateArray().Single(c => c.GetProperty("key").GetString() == "c:0");
+
+        Assert.Equal(HttpStatusCode.NoContent, muted.StatusCode);
+        Assert.True(chat.GetProperty("muted").GetBoolean());
+        Assert.Equal(2, chat.GetProperty("unread").GetInt32()); // still counted for the chat itself
+        Assert.Empty(forSomeoneElse);
+        Assert.False(unmuted.GetProperty("muted").GetBoolean());
+        Assert.Equal(2, unmuted.GetProperty("unread").GetInt32()); // muting and unmuting doesn't mark anything read
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/conversations/mute", new { key = "zz", muted = true })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_muted_chat_is_greyed_out_and_left_out_of_the_badge_but_shows_what_is_new_when_opened()
+    {
+        var queue = new ConcurrentQueue<byte[]>([ChannelMessage(0, "Bob: one"), ChannelMessage(0, "Bob: two")]);
+        var radio = ApiFactory.DefaultRadio().On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
+        using var app = new ApiFactory { Radio = radio };
+        var browser = new Browser(app);
+        await browser.SetupAsync();
+        await app.WaitForRadioAsync();
+
+        var before = await browser.PageAsync("/Messages");
+        var mute = await browser.SubmitAsync("/Messages", "/Messages/Mute", ("key", "c:0"), ("muted", "true"));
+        var list = await browser.PageAsync("/Messages");
+        var count = await browser.PageAsync("/Messages/UnreadCount");
+        var opened = await browser.PageAsync("/Messages/Channel/0");
+        var openedAgain = await browser.PageAsync("/Messages/Channel/0");
+
+        Assert.Contains("data-unread-total=\"2\"", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("app-muted", before, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.Redirect, mute.StatusCode);
+        // The list: greyed out with a grey "2", and nothing in the navigation badge.
+        Assert.Contains("app-muted", list, StringComparison.Ordinal);
+        Assert.Contains("text-bg-secondary\" aria-label=\"2 unread (muted)\"", list, StringComparison.Ordinal);
+        Assert.Contains("data-unread-total=\"0\" data-muted-chats=\"c:0\"", list, StringComparison.Ordinal);
+        Assert.Contains("\"total\":0", count, StringComparison.Ordinal);
+        // Opening it shows where the new messages start (above "one"), once.
+        Assert.Matches("(?s)data-new-divider.*Bob.*one.*two", opened);
+        Assert.Contains("bi-bell-slash\" aria-hidden=\"true\"></i> Muted</button>", opened, StringComparison.Ordinal);
+        Assert.DoesNotContain("data-new-divider", openedAgain, StringComparison.Ordinal);
+    }
 }
 
 public class HubTests

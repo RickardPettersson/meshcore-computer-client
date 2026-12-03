@@ -18,6 +18,28 @@ public sealed class WebOptions
 
     /// <summary>Send auth cookies only over HTTPS. Turn on once HTTPS is set up (Phase 8).</summary>
     public bool RequireHttps { get; set; }
+
+    /// <summary>
+    /// Map tiles for the contact map, as a Leaflet URL template. The default is OpenStreetMap's free tile server
+    /// (no key needed; see its tile usage policy). The browser loads the tiles directly, so the CSP allows this host.
+    /// </summary>
+    public string MapTileUrl { get; set; } = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+    /// <summary>Credit shown in the map's corner, as the tile provider requires.</summary>
+    public string MapAttribution { get; set; } = "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> contributors";
+
+    /// <summary>The scheme and host of <see cref="MapTileUrl"/> for the CSP (null when it isn't an absolute http(s) URL).</summary>
+    public string? MapTileOrigin()
+    {
+        var host = MapTileUrl.Replace("{s}", "a", StringComparison.Ordinal);
+        if (!Uri.TryCreate(host, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+        {
+            return null;
+        }
+        // Tile servers with {s} subdomains (a., b., c.) need the wildcard.
+        var authority = MapTileUrl.Contains("{s}.", StringComparison.Ordinal) ? "*." + uri.Authority[(uri.Authority.IndexOf('.') + 1)..] : uri.Authority;
+        return $"{uri.Scheme}://{authority}";
+    }
 }
 
 public static class WebSetup
@@ -29,6 +51,7 @@ public static class WebSetup
         var options = configuration.GetSection(WebOptions.SectionName).Get<WebOptions>() ?? new WebOptions();
         var apiBase = options.ApiBaseUrl ?? LoopbackUrl(configuration["Kestrel:Endpoints:Api:Url"]) ?? "http://127.0.0.1:5081";
 
+        services.Configure<WebOptions>(configuration.GetSection(WebOptions.SectionName));
         services.AddControllersWithViews();
         services.AddHttpContextAccessor();
         services.AddTransient<ApiTokenHandler>();
@@ -76,12 +99,16 @@ public static class WebSetup
     }
 
     /// <summary>Security headers for website pages. Everything is self-hosted, so the CSP can be strict.</summary>
-    public static IApplicationBuilder UseMeshCoreSecurityHeaders(this IApplicationBuilder app) => app.Use(async (http, next) =>
+    public static IApplicationBuilder UseMeshCoreSecurityHeaders(this IApplicationBuilder app)
+    {
+        var options = app.ApplicationServices.GetRequiredService<IConfiguration>().GetSection(WebOptions.SectionName).Get<WebOptions>() ?? new WebOptions();
+        var tiles = options.MapTileOrigin() is { } origin ? " " + origin : "";
+        return app.Use(async (http, next) =>
     {
         if (!http.Request.Path.StartsWithSegments("/api") && !http.Request.Path.StartsWithSegments("/scalar"))
         {
             var headers = http.Response.Headers;
-            headers.ContentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
+            headers.ContentSecurityPolicy = $"default-src 'self'; img-src 'self' data:{tiles}; style-src 'self'; script-src 'self'; " +
                                             "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'";
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
@@ -90,6 +117,7 @@ public static class WebSetup
         }
         await next();
     });
+    }
 
     /// <summary>
     /// Until the first Admin exists, every website page redirects to setup. Runs before authentication

@@ -184,6 +184,9 @@ public sealed class MeshApiClient(HttpClient http)
     public Task MarkReadAsync(string conversationKey, long messageId, CancellationToken ct = default) =>
         SendAsync(HttpMethod.Post, "conversations/read", new MarkReadRequest(conversationKey, messageId), ct);
 
+    public Task MuteAsync(string conversationKey, bool muted, CancellationToken ct = default) =>
+        SendAsync(HttpMethod.Post, "conversations/mute", new MuteRequest(conversationKey, muted), ct);
+
     public Task<MessageResponse> SendDirectAsync(string contact, string text, CancellationToken ct = default) =>
         PostAsync<MessageResponse>("messages/direct", new SendDirectRequest(contact, text), ct);
 

@@ -169,6 +169,40 @@ body {
     .app-toasts { top: 0; }
 }
 
+/* Contact map (Leaflet). */
+.app-map { height: calc(100vh - 13rem); min-height: 22rem; }
+@media (max-width: 767.98px) {
+    .app-map { height: calc(100vh - var(--app-topbar-height) - var(--app-tabbar-height) - 12rem); }
+}
+.app-map .leaflet-popup-content-wrapper, .app-map .leaflet-popup-tip { background: var(--bs-body-bg); color: var(--bs-body-color); }
+.app-map .leaflet-popup-content a { text-decoration: none; }
+.app-map-col { width: 2rem; }
+.app-map-dot { display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; border: 2px solid #fff; vertical-align: -.1rem; box-shadow: 0 0 0 1px rgba(0, 0, 0, .25); }
+.app-map-dot.chat { background: #0d6efd; }
+.app-map-dot.repeater { background: #fd7e14; }
+.app-map-dot.room { background: #6f42c1; }
+.app-map-dot.sensor { background: #20c997; }
+.app-map-dot.self { background: #dc3545; }
+
+/* A muted chat in the chat list: greyed out, still readable. */
+.app-muted { opacity: .55; }
+.app-muted:hover, .app-muted:focus-visible { opacity: .8; }
+
+/* The line above the first unread message in a chat. */
+.app-new-divider {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    align-self: stretch;
+    margin: .5rem 0;
+    font-size: .75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--bs-danger-text-emphasis);
+}
+.app-new-divider::before, .app-new-divider::after { content: ""; flex: 1; border-top: 1px solid var(--bs-danger-border-subtle); }
+
 /* "Loading…" screen (site.js shows it while a slow action is on its way). */
 .app-loading {
     position: fixed;

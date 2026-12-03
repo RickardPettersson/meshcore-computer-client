@@ -217,19 +217,20 @@ public sealed class ConversationsController(MeshRadio radio) : ControllerBase
         var channels = await radio.Store.GetChannelsAsync(ct);
         var contacts = (await radio.Store.GetContactsAsync(includeRemoved: true, ct)).ToDictionary(c => c.KeyPrefix);
         var unread = await radio.Store.GetUnreadCountsAsync(User.UserId(), ct);
+        var muted = await radio.Store.GetMutedAsync(User.UserId(), ct);
 
         var channelChats = channels.Select(c =>
         {
             var key = Data.ConversationKey.Channel(c.Index);
             var last = latest.FirstOrDefault(m => m.Kind == Data.MessageKind.Channel && m.ChannelIndex == c.Index);
             return new ConversationResponse(key, Data.MessageKind.Channel, null, c.Index, c.Name,
-                last is null ? null : MessageResponse.From(last), unread.GetValueOrDefault(key));
+                last is null ? null : MessageResponse.From(last), unread.GetValueOrDefault(key), muted.Contains(key));
         });
         var directChats = latest.Where(m => m.Kind == Data.MessageKind.Direct && m.ContactKeyPrefix is not null).Select(m =>
         {
             var key = Data.ConversationKey.Direct(m.ContactKeyPrefix!);
             return new ConversationResponse(key, Data.MessageKind.Direct, m.ContactKeyPrefix, null,
-                contacts.TryGetValue(m.ContactKeyPrefix!, out var c) ? c.Name : m.ContactKeyPrefix!, MessageResponse.From(m), unread.GetValueOrDefault(key));
+                contacts.TryGetValue(m.ContactKeyPrefix!, out var c) ? c.Name : m.ContactKeyPrefix!, MessageResponse.From(m), unread.GetValueOrDefault(key), muted.Contains(key));
         });
 
         return channelChats.Concat(directChats)
@@ -243,6 +244,18 @@ public sealed class ConversationsController(MeshRadio radio) : ControllerBase
     public async Task<IActionResult> MarkRead(MarkReadRequest request, CancellationToken ct)
     {
         await radio.Store.MarkReadAsync(User.UserId(), request.Key.ToLowerInvariant(), request.MessageId, ct);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Mutes or unmutes a conversation (for the signed-in user only). A muted chat still collects messages and keeps
+    /// its own unread count; it's just marked <c>muted</c> so clients leave it out of badges and notifications.
+    /// </summary>
+    [HttpPost("mute")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Mute(MuteRequest request, CancellationToken ct)
+    {
+        await radio.Store.SetMutedAsync(User.UserId(), request.Key.ToLowerInvariant(), request.Muted, ct);
         return NoContent();
     }
 }

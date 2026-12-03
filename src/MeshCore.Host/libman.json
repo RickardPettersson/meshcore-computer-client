@@ -30,6 +30,16 @@
         "dist/browser/signalr.min.js",
         "dist/browser/signalr.min.js.map"
       ]
+    },
+    {
+      "library": "leaflet@1.9.4",
+      "destination": "wwwroot/lib/leaflet/",
+      "files": [
+        "dist/leaflet.js",
+        "dist/leaflet.js.map",
+        "dist/leaflet.css",
+        "LICENSE"
+      ]
     }
   ]
 }

@@ -125,13 +125,16 @@
         }, 700); // after chat.js has had a chance to mark an open conversation read
     }
 
+    // Chats this user muted (from the navigation badge): no pop-ups for them.
+    var mutedChats = new Set(((document.querySelector('[data-muted-chats]') || {}).dataset?.mutedChats || '').split(',').filter(Boolean));
+
     var toasted = new Set();
     connection.on('message', function (m) {
         var key = conversationKey(m);
         var viewing = key === currentConversation && document.visibilityState === 'visible';
         document.dispatchEvent(new CustomEvent('mesh:message', { detail: m }));
 
-        if (m.direction === 'Incoming' && m.status === 'None' && !viewing && !toasted.has(m.id)) {
+        if (m.direction === 'Incoming' && m.status === 'None' && !viewing && !mutedChats.has(key) && !toasted.has(m.id)) {
             toasted.add(m.id);
             toast(m);
         }

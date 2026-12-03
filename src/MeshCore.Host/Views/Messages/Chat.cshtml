@@ -23,6 +23,18 @@
         <div class="small text-body-secondary">@Model.Subtitle</div>
     </div>
     <span class="small text-body-secondary d-none" data-live-state title="Live updates"><i class="bi bi-lightning-charge" aria-hidden="true"></i> live</span>
+    <form asp-action="Mute" method="post">
+        <input type="hidden" name="key" value="@Model.Key">
+        <input type="hidden" name="muted" value="@(Model.Muted ? "false" : "true")">
+        @if (Model.Muted)
+        {
+            <button type="submit" class="btn btn-sm btn-secondary" title="Muted: new messages here don't count as unread and show no pop-ups. Press to unmute."><i class="bi bi-bell-slash" aria-hidden="true"></i> Muted</button>
+        }
+        else
+        {
+            <button type="submit" class="btn btn-sm btn-outline-secondary" title="Mute: keep this chat out of the unread count and show no pop-ups for it"><i class="bi bi-bell" aria-hidden="true"></i> Mute</button>
+        }
+    </form>
 </div>
 
 @* Everything chat.js needs, as data attributes (the CSP allows no inline script). *@
@@ -40,6 +52,10 @@
     @foreach (var m in Model.Messages)
     {
         var mine = m.Direction == MessageDirection.Outgoing;
+        if (m.Id == Model.FirstUnreadId)
+        {
+            <div class="app-new-divider" role="separator" data-new-divider><span>New messages</span></div>
+        }
         <div class="app-bubble @(mine ? "mine" : "theirs") @(m.TextType == MeshCore.Protocol.TextType.CliData ? "font-monospace small" : "")" data-id="@m.Id">
             @if (!mine && isChannel && m.SenderName is { } who)
             {

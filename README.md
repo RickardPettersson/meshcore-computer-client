@@ -50,7 +50,7 @@ Open **http://localhost:5080** on this computer, or **http://&lt;this computer's
 1. The first visit asks you to create the **Admin** account.
 2. As Admin, add people under **Settings → Users**. Each new user gets a temporary password and chooses their own at first sign-in.
 3. On a phone you get a bottom tab bar. On a desktop you get a sidebar. Light/dark follows the system, with a toggle in Settings.
-4. Chats are **live**: new messages appear without reloading, delivery ticks go ✓ → ✓✓, and each user has their own unread badges.
+4. Chats are **live**: new messages appear without reloading, delivery ticks go ✓ → ✓✓, and each user has their own unread badges. **Mute** a busy chat (the bell button in the chat) to grey it out in the list and keep it out of the unread count and pop-ups; opening it still shows a "New messages" line where the unread ones start.
    On a phone, use the browser's "Add to Home Screen" to open it like an app.
 5. In a channel, tap a sender's name to message them privately. That works when they're in your contacts under that exact name
    (channel messages only carry the name). Other names open a page explaining how to get them into your contacts:
@@ -66,6 +66,9 @@ Open **http://localhost:5080** on this computer, or **http://&lt;this computer's
    in the menu shows each one, and graphs per device (24 h to 90 days) with the checks that got no answer, so you can tell a flat
    battery from a device that's gone for another reason.
    See [setup](docs/SETUP.md#battery-history).
+9. **Map:** on the Contacts page, tick the contacts you want and press **Show on map**, or press it with none ticked to see
+   them all. It uses free OpenStreetMap tiles (no account or key); contacts that share no location are counted but not shown.
+   To use another tile server, set `Web:MapTileUrl` and `Web:MapAttribution` in `appsettings.json`.
 
 Windows may ask to allow the app through the firewall the first time, so phones can reach port 5080.
 For phones, use **HTTPS on port 5443**. The app makes its own certificate; open `/Account/Certificate` on the phone to install it (see the [setup guide](docs/SETUP.md#phones-https-and-install-as-app)).

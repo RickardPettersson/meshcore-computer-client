@@ -221,6 +221,9 @@ namespace MeshCore.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("LastReadMessageId")
                         .HasColumnType("INTEGER");
 

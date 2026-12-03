@@ -382,6 +382,37 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Mutes or unmutes a conversation for one user. Read state is kept as it is.</summary>
+    public async Task SetMutedAsync(string userId, string conversationKey, bool muted, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(userId);
+        ArgumentException.ThrowIfNullOrEmpty(conversationKey);
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var marker = await db.ReadMarkers.FindAsync([userId, conversationKey], cancellationToken).ConfigureAwait(false);
+        if (marker is null)
+        {
+            if (!muted)
+            {
+                return;
+            }
+            db.ReadMarkers.Add(new ReadMarkerEntity { UserId = userId, ConversationKey = conversationKey, IsMuted = true });
+        }
+        else
+        {
+            marker.IsMuted = muted;
+        }
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The conversation keys one user has muted.</summary>
+    public async Task<IReadOnlySet<string>> GetMutedAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var keys = await db.ReadMarkers.AsNoTracking().Where(r => r.UserId == userId && r.IsMuted)
+            .Select(r => r.ConversationKey).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return keys.ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>Unread incoming messages per conversation key for one user (conversations with none are left out).</summary>
     public async Task<IReadOnlyDictionary<string, int>> GetUnreadCountsAsync(string userId, CancellationToken cancellationToken = default)
     {

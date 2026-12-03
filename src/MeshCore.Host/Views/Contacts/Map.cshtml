@@ -1,0 +1,52 @@
+@model MapViewModel
+@{
+    ViewData["Title"] = "Contact map";
+    var shown = Model.Points.Count(p => !p.Self);
+}
+<link rel="stylesheet" href="~/lib/leaflet/dist/leaflet.css">
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" asp-action="Index" aria-label="Back to contacts"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+    <div class="me-auto">
+        <h1 class="h4 mb-0">Contact map</h1>
+        <p class="small text-body-secondary mb-0">
+            @(Model.Picked ? $"{shown} of the {Model.Chosen} ticked contact(s)" : $"{shown} of all {Model.Chosen} contacts")
+            @if (Model.WithoutLocation > 0)
+            {
+                <span>· @Model.WithoutLocation share no location</span>
+            }
+        </p>
+    </div>
+    @if (Model.Picked)
+    {
+        <a class="btn btn-sm btn-outline-primary" asp-action="Map"><i class="bi bi-globe" aria-hidden="true"></i> Show all</a>
+    }
+</div>
+
+@* Everything map.js needs, as data attributes (the CSP allows no inline script). *@
+<div class="app-map border rounded" id="contact-map"
+     data-points="@System.Text.Json.JsonSerializer.Serialize(Model.Points, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))"
+     data-tiles="@Model.TileUrl" data-attribution="@Model.Attribution" role="region" aria-label="Map of contacts">
+    <noscript><p class="p-3">The map needs JavaScript.</p></noscript>
+</div>
+
+<ul class="app-map-key list-inline small text-body-secondary mt-2 mb-0">
+    <li class="list-inline-item"><span class="app-map-dot chat"></span> Companion</li>
+    <li class="list-inline-item"><span class="app-map-dot repeater"></span> Repeater</li>
+    <li class="list-inline-item"><span class="app-map-dot room"></span> Room server</li>
+    <li class="list-inline-item"><span class="app-map-dot sensor"></span> Sensor</li>
+    <li class="list-inline-item"><span class="app-map-dot self"></span> This radio</li>
+</ul>
+
+@if (shown == 0)
+{
+    <p class="text-body-secondary mt-3">
+        None of @(Model.Picked ? "the ticked contacts" : "your contacts") share a location yet. A node's location comes with its advert,
+        when its owner has set one.
+    </p>
+}
+
+@section Scripts {
+    <script src="~/lib/leaflet/dist/leaflet.js"></script>
+    <script src="~/js/map.js" asp-append-version="true"></script>
+}

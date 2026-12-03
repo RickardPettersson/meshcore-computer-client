@@ -110,7 +110,7 @@ package, and don't depend on ASP.NET.
 | `contacts` | `GET /contacts[?includeRemoved]`, `GET /contacts/{key}`, `POST /contacts/refresh`, `POST /contacts/{key}/reset-path` 🔒, `DELETE /contacts/{key}` 🔒 |
 | `channels` | `GET /channels`, `GET /channels/{idx}`, `GET /channels/{idx}/secret` 🔒, `PUT /channels/{idx}` 🔒 (random key if none given), `DELETE /channels/{idx}` 🔒 |
 | `messages` | `GET /messages?contact=&channel=&before=&after=&take=` (paged from the DB; `after` catches up oldest-first), `POST /messages/direct`, `POST /messages/channel`, `POST /messages/sync` |
-| `conversations` | `GET /conversations` (chat list with the signed-in user's unread counts), `POST /conversations/read` (per-user read marker) |
+| `conversations` | `GET /conversations` (chat list with the signed-in user's unread counts), `POST /conversations/read` (per-user read marker), `POST /conversations/mute` (per-user mute; muted chats are flagged `muted` and left out of badges and toasts) |
 | real-time | SignalR hub: `/api/v1/hub` on the API port (bearer token, or `?access_token=` for WebSockets) and `/hubs/mesh` on the website port (cookie). Events: `message` (new or changed status), `radio`, `contacts`, `channels` |
 
 **Built in Phase 7** (🔒 = Admin only):

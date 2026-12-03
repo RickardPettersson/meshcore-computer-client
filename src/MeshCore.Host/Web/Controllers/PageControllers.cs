@@ -76,8 +76,29 @@ public sealed partial class DeviceController(MeshApiClient api) : WebController
     }
 }
 
-public sealed partial class ContactsController(MeshApiClient api) : WebController
+public sealed partial class ContactsController(MeshApiClient api, Microsoft.Extensions.Options.IOptions<WebOptions> web) : WebController
 {
+    /// <summary>
+    /// The contacts ticked in the list (<paramref name="id"/>, public keys) on a map, or all of them when none are
+    /// ticked. Contacts that don't share a location (0, 0) are counted but can't be shown.
+    /// </summary>
+    public async Task<IActionResult> Map(string[]? id, CancellationToken ct)
+    {
+        var contacts = await api.ContactsAsync(ct: ct);
+        var picked = id is { Length: > 0 } ? id.ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        var chosen = picked is null ? contacts : contacts.Where(c => picked.Contains(c.PublicKey)).ToArray();
+        var located = chosen.Where(c => MapViewModel.HasLocation(c.Latitude, c.Longitude)).ToList();
+        var self = (await HomeController.TryAsync(() => api.DeviceAsync(ct)))?.Node;
+        var points = located.Select(c => new MapPoint(c.Name, c.Type.ToString(), c.Latitude, c.Longitude,
+                Url.Action(nameof(Details), new { id = c.PublicKey })!, (c.LastHeard ?? c.LastAdvert).ToString("o"), false))
+            .ToList();
+        if (self is not null && MapViewModel.HasLocation(self.Latitude, self.Longitude))
+        {
+            points.Add(new MapPoint(self.Name, "This radio", self.Latitude, self.Longitude, Url.Action("Index", "Device")!, null, true));
+        }
+        return View(new MapViewModel(points, chosen.Length, chosen.Length - located.Count, picked is not null, web.Value.MapTileUrl, web.Value.MapAttribution));
+    }
+
     public async Task<IActionResult> Index(bool removed, CancellationToken ct)
     {
         ViewData["ShowRemoved"] = removed;
@@ -192,11 +213,12 @@ public sealed class MessagesController(MeshApiClient api) : WebController
         var device = await api.DeviceAsync(ct);
         var messages = await api.MessagesAsync(channel: id, before: before, ct: ct);
         var key = Data.ConversationKey.Channel(id);
+        var (muted, firstUnread) = await ReadStateAsync(key, messages, before, ct);
         await MarkNewestReadAsync(key, messages, before, ct);
         var limit = ProtocolLimits.MaxChannelTextBytes(device.Node?.Name ?? "");
         var senders = ChatViewModel.SendersFrom(await api.ContactsAsync(ct: ct));
         return View("Chat", new ChatViewModel(key, channel.Name, $"Channel {id}", null, id, messages.Reverse().ToList(), await UserNamesAsync(ct), limit,
-            TempData["Draft"] as string, SenderContacts: senders, Images: await api.ImageSettingsAsync(ct)));
+            TempData["Draft"] as string, SenderContacts: senders, Images: await api.ImageSettingsAsync(ct), Muted: muted, FirstUnreadId: firstUnread));
     }
 
     /// <summary>
@@ -228,11 +250,12 @@ public sealed class MessagesController(MeshApiClient api) : WebController
         var contact = await api.ContactAsync(id, ct);
         var messages = await api.MessagesAsync(contact: contact.KeyPrefix, before: before, ct: ct);
         var key = Data.ConversationKey.Direct(contact.KeyPrefix);
+        var (muted, firstUnread) = await ReadStateAsync(key, messages, before, ct);
         await MarkNewestReadAsync(key, messages, before, ct);
         var subtitle = contact.Hops is { } h ? $"{h} hop(s)" : "route unknown (floods)";
         var cli = IsAdmin && contact.Type is AdvertType.Repeater or AdvertType.Room;
         return View("Chat", new ChatViewModel(key, contact.Name, subtitle, contact.PublicKey, null, messages.Reverse().ToList(), await UserNamesAsync(ct),
-            ProtocolLimits.MaxTextBytes, TempData["Draft"] as string, cli, Images: await api.ImageSettingsAsync(ct)));
+            ProtocolLimits.MaxTextBytes, TempData["Draft"] as string, cli, Images: await api.ImageSettingsAsync(ct), Muted: muted, FirstUnreadId: firstUnread));
     }
 
     /// <summary>
@@ -310,6 +333,21 @@ public sealed class MessagesController(MeshApiClient api) : WebController
         return NoContent();
     }
 
+    /// <summary>Mutes or unmutes a chat for the signed-in user: muted chats stay out of the unread badge and show no pop-ups.</summary>
+    [HttpPost]
+    public async Task<IActionResult> Mute(string key, bool muted, CancellationToken ct)
+    {
+        if (!Data.ConversationKey.TryParse(key, out _, out _, out _))
+        {
+            return BadRequest();
+        }
+        await api.MuteAsync(key, muted, ct);
+        Flash(muted
+            ? "Chat muted. New messages here no longer show in the unread count or as pop-ups; open the chat to see what's new."
+            : "Chat unmuted. New messages here count as unread again.");
+        return RedirectBack(Url.Action(nameof(Index))!);
+    }
+
     /// <summary>Messages newer than <paramref name="after"/>, for catching up after the live connection drops.</summary>
     [HttpGet]
     public async Task<IActionResult> Updates(string key, long after, CancellationToken ct)
@@ -324,11 +362,18 @@ public sealed class MessagesController(MeshApiClient api) : WebController
     /// <summary>Total unread for the signed-in user (keeps the navigation badge exact).</summary>
     [HttpGet]
     public async Task<IActionResult> UnreadCount(CancellationToken ct) =>
-        Json(new { total = (await api.ConversationsAsync(ct)).Sum(c => c.Unread) });
+        Json(new { total = (await api.ConversationsAsync(ct)).Sum(c => c.Muted ? 0 : c.Unread) });
 
     /// <summary>The chat list, without the page around it (the live script swaps it in when something changes).</summary>
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct) => PartialView("_ConversationList", await api.ConversationsAsync(ct));
+
+    /// <summary>Whether the chat is muted, and where its unread messages start, as it was before this visit marks it read.</summary>
+    private async Task<(bool Muted, long? FirstUnreadId)> ReadStateAsync(string key, MessageResponse[] newestFirst, long? before, CancellationToken ct)
+    {
+        var chat = (await api.ConversationsAsync(ct)).FirstOrDefault(c => c.Key == key);
+        return (chat?.Muted ?? false, before is null ? ChatViewModel.FirstUnread(newestFirst, chat?.Unread ?? 0) : null);
+    }
 
     private async Task MarkNewestReadAsync(string key, MessageResponse[] newestFirst, long? before, CancellationToken ct)
     {

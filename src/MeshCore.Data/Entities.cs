@@ -126,6 +126,9 @@ public sealed class ReadMarkerEntity
     public required string ConversationKey { get; set; }
 
     public long LastReadMessageId { get; set; }
+
+    /// <summary>The user muted this chat: its new messages don't count in the unread badges and show no pop-up.</summary>
+    public bool IsMuted { get; set; }
 }
 
 /// <summary>Stable string ids for conversations: <c>c:3</c> for channel 3, <c>d:&lt;12 hex&gt;</c> for a contact.</summary>

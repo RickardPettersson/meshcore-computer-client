@@ -3,6 +3,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace MeshCore.Host.Web;
 
+/// <param name="Total">Unread messages in chats that aren't muted.</param>
+/// <param name="MutedKeys">Comma-separated keys of the muted chats, so live.js shows no pop-ups for them.</param>
+public sealed record UnreadBadgeModel(int Total, string MutedKeys);
+
 /// <summary>Total unread messages for the signed-in user, next to "Chats" in the navigation. Kept live by live.js.</summary>
 public sealed class UnreadBadgeViewComponent(MeshApiClient api) : ViewComponent
 {
@@ -14,14 +18,15 @@ public sealed class UnreadBadgeViewComponent(MeshApiClient api) : ViewComponent
         {
             try
             {
-                cached = (await api.ConversationsAsync(HttpContext.RequestAborted)).Sum(c => c.Unread);
+                var chats = await api.ConversationsAsync(HttpContext.RequestAborted);
+                cached = new UnreadBadgeModel(chats.Sum(c => c.Muted ? 0 : c.Unread), string.Join(',', chats.Where(c => c.Muted).Select(c => c.Key)));
             }
             catch (ApiException)
             {
-                cached = 0;
+                cached = new UnreadBadgeModel(0, "");
             }
             HttpContext.Items[key] = cached;
         }
-        return View((int)cached!);
+        return View((UnreadBadgeModel)cached!);
     }
 }

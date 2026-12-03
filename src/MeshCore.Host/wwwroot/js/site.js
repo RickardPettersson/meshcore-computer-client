@@ -107,6 +107,23 @@
         });
     });
 
+    // ---- Contacts: the map button says how many contacts it will show ---------------------
+    document.querySelectorAll('[data-map-form]').forEach(function (form) {
+        var label = form.querySelector('[data-map-label]');
+        var formId = form.getAttribute('id'); // not form.id: the boxes are named "id", which hides that property
+        var update = function () {
+            var ticked = new Set();
+            document.querySelectorAll('input[form="' + formId + '"]:checked').forEach(function (box) { ticked.add(box.value); });
+            label.textContent = ticked.size === 0 ? 'Show all on map' : 'Show ' + ticked.size + ' on map';
+        };
+        document.addEventListener('change', function (e) {
+            var box = e.target;
+            if (!(box instanceof HTMLInputElement) || box.getAttribute('form') !== formId) { return; }
+            update();
+        });
+        update();
+    });
+
     // ---- "Loading…" screen while the next page is on its way -------------------------
     // Radio actions (login, status, telemetry, saving settings) can take many seconds. The screen appears when a
     // form is sent or a link is followed and the answer takes more than a moment; quick pages never show it.

@@ -329,7 +329,7 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
         // The repeater is a direct neighbour (0 hops), so it can be traced; the others flood.
         var pathLen = n.Type == AdvertType.Repeater && !_routeReset.Contains(n.Seed) ? (byte)0 : (byte)0xFF;
         return Concat([code], Key(n.Seed), [(byte)n.Type, flags, pathLen], new byte[64],
-            Fixed(name, 32), U32(Now), I32(59_330_000 + n.Seed * 100), I32(18_070_000), U32(Now));
+            Fixed(name, 32), U32(Now), I32(59_300_000 + n.Seed * 1_000), I32(18_000_000 + n.Seed * 1_500), U32(Now)); // a few km apart, around Stockholm
     }
 
     private async Task DeliverAsync(uint ack, Node? to, string text)

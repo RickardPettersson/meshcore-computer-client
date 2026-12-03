@@ -124,8 +124,15 @@ public sealed record SyncResponse(int NewMessages);
 /// <summary>A chat: a channel, or a contact you've exchanged direct messages with.</summary>
 /// <param name="Key">Stable id: <c>c:&lt;channel&gt;</c> or <c>d:&lt;key prefix&gt;</c>.</param>
 /// <param name="Unread">Incoming messages the signed-in user hasn't read yet.</param>
+/// <param name="Muted">The signed-in user muted this chat: clients leave its unread messages out of badges and notifications.</param>
 public sealed record ConversationResponse(
-    string Key, MessageKind Kind, string? ContactKeyPrefix, byte? ChannelIndex, string Title, MessageResponse? LastMessage, int Unread);
+    string Key, MessageKind Kind, string? ContactKeyPrefix, byte? ChannelIndex, string Title, MessageResponse? LastMessage, int Unread, bool Muted = false);
+
+/// <param name="Key">Conversation key from <see cref="ConversationResponse.Key"/>.</param>
+/// <param name="Muted">True to mute, false to unmute.</param>
+public sealed record MuteRequest(
+    [Required, RegularExpression("^(c:[0-9]{1,3}|d:[0-9a-fA-F]{12})$")] string Key,
+    bool Muted);
 
 /// <param name="Key">Conversation key from <see cref="ConversationResponse.Key"/>.</param>
 /// <param name="MessageId">The newest message the user has seen.</param>
