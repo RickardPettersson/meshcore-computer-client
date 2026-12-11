@@ -94,7 +94,7 @@ Copy-Item "README.md", "LICENSE" $stage
 if ($isWindowsBuild) { Copy-Item "start-platform.ps1" $stage } # starts both programs (docs/RUN-LOCAL.md)
 
 # A release must never ship someone's data, keys or users.
-$leaks = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match '\.(db|pfx|key)$' -or $_.Name -eq 'appsettings.auth.json' }
+$leaks = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match '\.(db|pfx|key)$' -or $_.Name -eq 'appsettings.auth.json' -or $_.Name -eq 'appsettings.Local.json' }
 if ($leaks) { throw "Refusing to package private files: $($leaks.FullName -join ', ')" }
 
 # Apple silicon refuses to run unsigned code. The SDK signs macOS builds ad hoc when it runs on a Mac; check that, and

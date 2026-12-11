@@ -22,6 +22,40 @@ public static class HostingSetup
 {
     public const string ServiceName = "MeshCoreComputerClient";
 
+    /// <summary>Data Protection application name: the same in both programs, each with its own key folder.</summary>
+    public const string DataProtectionApplicationName = "MeshCoreComputerClient";
+
+    /// <summary>Optional settings next to appsettings.json, ignored by git: where commands write secrets when run from source.</summary>
+    public const string LocalSettingsFile = "appsettings.Local.json";
+
+    /// <summary>
+    /// Loads <see cref="LocalSettingsFile"/> right after appsettings.json and appsettings.{Environment}.json, so it overrides
+    /// them, while the environment and the command line still override it.
+    /// </summary>
+    public static WebApplicationBuilder AddLocalSettingsFile(this WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var sources = ((IConfigurationBuilder)builder.Configuration).Sources;
+        var lastJson = -1;
+        for (var i = 0; i < sources.Count; i++)
+        {
+            if (sources[i] is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource { Path: { } path }
+                && path.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase))
+            {
+                lastJson = i;
+            }
+        }
+        var local = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+        {
+            Path = LocalSettingsFile,
+            Optional = true,
+            ReloadOnChange = true,
+            FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(builder.Environment.ContentRootPath),
+        };
+        sources.Insert(lastJson + 1, local);
+        return builder;
+    }
+
     /// <summary>
     /// Where appsettings.json and the data folder live. Normally the current folder (e.g. <c>dotnet run</c> in the
     /// project). When started from elsewhere (a Windows service starts in System32, a shortcut may start anywhere),
@@ -62,7 +96,7 @@ public static class HostingSetup
     public static IServiceCollection AddMeshCoreDataProtection(this IServiceCollection services, string dataDirectory)
     {
         var dataProtection = services.AddDataProtection()
-            .SetApplicationName("MeshCoreComputerClient")
+            .SetApplicationName(DataProtectionApplicationName)
             .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
         if (OperatingSystem.IsWindows())
         {
@@ -105,7 +139,7 @@ public static class HostingSetup
             // Same key folder and application name as the app's own Data Protection setup, so both share one key ring.
             var protection = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dataDirectory, "keys")), o =>
             {
-                o.SetApplicationName("MeshCoreComputerClient");
+                o.SetApplicationName(DataProtectionApplicationName);
                 if (OperatingSystem.IsWindows())
                 {
                     o.ProtectKeysWithDpapi();

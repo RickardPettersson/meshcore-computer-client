@@ -22,14 +22,25 @@ public sealed class WebProgram
             return WebSelfCheck.Run(); // used by the release build
         }
 
-        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args));
+        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args)).AddLocalSettingsFile();
         var dataDirectory = builder.DataDirectory("Web:DataDirectory");
+        try
+        {
+            // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
+            builder.UseEncryptedSettings(dataDirectory, "Web:Api:Password", "Web:Relay:Password", "Web:Https:CertificatePassword");
+        }
+        catch (SettingsException ex)
+        {
+            await Console.Error.WriteLineAsync($"MeshCore.Web can't start: {ex.Message}");
+            return 1;
+        }
         var https = builder.AddMeshCoreHosting(dataDirectory); // service support, log files, HTTPS on the LAN
         builder.Services.AddMeshCoreWeb(builder.Configuration);
         builder.Services.AddMeshCoreWebAuth(dataDirectory);
         builder.Services.AddMeshCoreLiveUpdates(builder.Configuration); // /hubs/mesh, fed by the relay from the API's hub
 
         var app = builder.Build();
+        app.LogEncryptedSettings();
         app.LogHttps(https);
 
         if (!app.Environment.IsDevelopment())

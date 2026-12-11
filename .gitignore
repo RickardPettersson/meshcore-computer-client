@@ -429,6 +429,7 @@ FodyWeavers.xsd
 
 # MeshCore Computer Client runtime files
 appsettings.auth.json
+appsettings.Local.json
 *.db
 *.db-shm
 *.db-wal

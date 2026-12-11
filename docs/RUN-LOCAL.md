@@ -130,7 +130,8 @@ works but shows "Live updates are paused", and pages update when you reload them
 2. Sign in once as that user and choose its password. The relay can't use an account that still has to change its password.
 3. Give the website the account in `web\appsettings.json` (from source: `src\MeshCore.Web\appsettings.json`), under
    `Web` → `Relay`: `Username` and `Password`. Or set the environment variables `Web__Relay__Username` and
-   `Web__Relay__Password`. Then restart the website.
+   `Web__Relay__Password`. Then restart the website. On that start it encrypts the password in the file (the value
+   becomes `enc:v1:…`, readable only by this website on this computer) and says so in its window.
 
 The website's window then says `Live updates: connected to the API's hub`.
 
@@ -152,6 +153,12 @@ from source: `src\MeshCore.Api\data` and `src\MeshCore.Web\data`.
 | Web | `Web:DataDirectory` | `data` | The website's keys, HTTPS certificates, logs |
 
 Both write log files to `logs` in their data folder, besides the window.
+
+**Secrets are stored encrypted.** Passwords in the settings files (`Web:Relay:Password`, `Web:Https:CertificatePassword`,
+and from S-12/S-13 the website password) are kept as `enc:v1:…` values. Type one in as plain text and the program encrypts
+it in the file on its next start. The encrypted value can be read only by that program, on that computer, as that
+Windows user, so it can't be copied to another computer: set it again there. From source, put your own settings in
+`appsettings.Local.json` next to `appsettings.json`: it is read after it and ignored by git.
 
 ## Troubleshooting
 

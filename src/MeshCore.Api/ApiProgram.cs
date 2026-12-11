@@ -23,12 +23,23 @@ public sealed class ApiProgram
             return SelfCheck.Run(); // used by the release build: do the native libraries load on this platform?
         }
 
-        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args));
+        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args)).AddLocalSettingsFile();
         var dataDirectory = builder.DataDirectory();
+        try
+        {
+            // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
+            builder.UseEncryptedSettings(dataDirectory, "Api:Website:Password");
+        }
+        catch (SettingsException ex)
+        {
+            await Console.Error.WriteLineAsync($"MeshCore.Api can't start: {ex.Message}");
+            return 1;
+        }
         builder.AddMeshCoreHosting(dataDirectory, websiteHttps: false); // service support and log files
         builder.AddMeshCoreApiServer(dataDirectory);
 
         var app = builder.Build();
+        app.LogEncryptedSettings();
         await app.PrepareMeshCoreApiServerAsync();
 
         app.UseExceptionHandler();
