@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 9 |
+| ✅ done | 10 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 15 |
+| ⬜ to do | 14 |
 
 ---
 
@@ -306,7 +306,7 @@ both workflows so they build the two apps.
   - the 1.x service scripts (`tools/service/`, `tools/deb/`, replaced in S-20);
   - this plan's history.
 
-### S-10 ⬜ Run the whole platform as two console apps *(parallel)*
+### S-10 ✅ Run the whole platform as two console apps *(parallel)* (`8c971e6`)
 Both apps must stay easy to run as plain **Windows console applications** on one computer; services are optional.
 - Both run in a console with a readable log. Ctrl+C stops them cleanly.
   - The API keeps the console chat, and it is the only app with the TCP connection to the companion.
@@ -321,6 +321,47 @@ Both apps must stay easy to run as plain **Windows console applications** on one
 
 **Done when:** on a clean Windows computer, both from the release zip with no .NET installed and from source with the
 .NET 10 SDK, `.\start-platform.ps1` brings up a working site connected to the radio by following RUN-LOCAL.md alone.
+
+**Result:**
+- **The website runs while the API is down.**
+  - The API client raises `ApiUnreachableException` when it gets no answer at all (connection refused or timeout).
+    It is kept apart from `ApiException` (the API answered and refused), so no page mistakes it for "radio offline".
+  - A middleware shows an "API unreachable" page (503, `Retry-After: 5`, refreshes every 5 seconds), or a JSON problem
+    for the pages' own scripts. It logs at most every 30 seconds.
+  - The radio and unread badges in the layout just hide.
+  - The page carries on by itself once the API answers: checked in a browser, and by a test that brings the API up
+    under a running website.
+- **`start-platform.ps1`** in the repository root and in the Windows package:
+  - finds the release (`api\`, `web\`) or the source tree, and from source builds both first;
+  - checks that the four ports are free, and names them if not, for example when 1.x still runs;
+  - starts the API, waits for `/healthz` and shows the radio's state, then starts the website, waits for it, and
+    opens the browser;
+  - by default gives each program its own titled window that stays open when the program stops, so an error stays
+    readable;
+  - options `-Simulator` (data kept apart in `data-sim`), `-Radio`, `-SameWindow` (one Ctrl+C stops both; console
+    chat off), `-NoBrowser` and `-PortOffset` (to run next to 1.x).
+  - Pairing (S-13) goes where the script says so.
+- **Ctrl+C:** a real Ctrl+C sent to each window (and to the shared window with `-SameWindow`) stopped the programs
+  cleanly within a second; their logs end with "Application is shutting down".
+- **Launch profiles:** "MeshCore.Api (simulator)" next to the existing ones, and the website opens the browser.
+  `MeshCore.slnLaunch` has two Visual Studio multi-project profiles, "Platform (API + website)" and "Platform with the
+  simulator". Visual Studio itself wasn't tried here.
+- **Found and fixed:** the Web SDK published every `.json` under a project folder, so a local `data-sim` folder (with
+  `appsettings.auth.json`) ended up in the package. The package script's guard refused to package it. Both projects
+  now leave `data/` and `data-*/` out of the build entirely (`DefaultItemExcludes`).
+- **The package** also carries `docs\RUN-LOCAL.md`.
+- **[RUN-LOCAL.md](RUN-LOCAL.md)** describes what was built: the radio setting, the quick start, options, starting by
+  hand, Visual Studio, the relay account (until S-14), settings and troubleshooting. The README's run sections point to it.
+  - Left out of the older target text: the first-run prompt that would write the radio address into `appsettings.json`
+    (from source that edits a tracked file; `-Radio` or the settings file instead), and `[api]`/`[web]` prefixes with
+    `-SameWindow` (each log line already names its source).
+- **Checked:**
+  - From source: both modes, simulator, spare ports.
+  - From the unpacked Windows release zip, with `dotnet` removed from PATH: the simulator connected, the setup page
+    came up over HTTPS, and Ctrl+C stopped both programs.
+  - Not done here: a truly clean computer, or a real radio, because the owner's 1.x holds the radio and the default
+    ports.
+  - Tests: 308 pass (one new).
 
 ---
 
