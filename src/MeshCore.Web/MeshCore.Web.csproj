@@ -21,7 +21,7 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <!-- MeshCore.Host still runs the website next to the API until S-09 removes it. -->
     <InternalsVisibleTo Include="MeshCore.Host" />
-    <InternalsVisibleTo Include="MeshCore.Host.Tests" />
+    <InternalsVisibleTo Include="MeshCore.Web.Tests" />
     <Content Update="libman.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 

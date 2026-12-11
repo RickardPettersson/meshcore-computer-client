@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The API program's tests: REST API, sign-in, radio, store, images and the live-update hub (S-08). -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MeshCore.Api\MeshCore.Api.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- Reuse the scripted radio from the client tests. -->
+    <Compile Include="..\MeshCore.Client.Tests\FakeRadio.cs" Link="FakeRadio.cs" />
+  </ItemGroup>
+
+</Project>

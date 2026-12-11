@@ -14,7 +14,8 @@
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
-    <InternalsVisibleTo Include="MeshCore.Host.Tests" />
+    <InternalsVisibleTo Include="MeshCore.Api.Tests" />
+    <InternalsVisibleTo Include="MeshCore.Web.Tests" />
   </ItemGroup>
 
 </Project>

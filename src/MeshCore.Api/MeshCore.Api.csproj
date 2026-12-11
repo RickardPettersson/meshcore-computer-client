@@ -24,7 +24,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <!-- MeshCore.Host still runs the API next to the website until S-09 removes it. -->
     <InternalsVisibleTo Include="MeshCore.Host" />
-    <InternalsVisibleTo Include="MeshCore.Host.Tests" />
+    <InternalsVisibleTo Include="MeshCore.Api.Tests" />
+    <InternalsVisibleTo Include="MeshCore.Web.Tests" />
   </ItemGroup>
 
   <!-- SkiaSharp ships an 84 MB native debug-symbols file (libSkiaSharp.pdb); nobody needs it at runtime. -->

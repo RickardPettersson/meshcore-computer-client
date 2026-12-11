@@ -21,7 +21,6 @@
     <ProjectReference Include="..\MeshCore.Hosting\MeshCore.Hosting.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
-    <InternalsVisibleTo Include="MeshCore.Host.Tests" />
   </ItemGroup>
 
   <!-- SkiaSharp ships an 84 MB native debug-symbols file (libSkiaSharp.pdb); nobody needs it at runtime. -->

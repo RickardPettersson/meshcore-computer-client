@@ -1,15 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    The website program's tests: pages, its live-update relay, its own code and HTTPS (S-08). Page tests run the real
+    API program in memory (ApiFactory) and point the website's HttpClient at it, so they exercise the real API.
+  -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\MeshCore.Api\MeshCore.Api.csproj" />
-    <ProjectReference Include="..\..\src\MeshCore.Host\MeshCore.Host.csproj" />
     <ProjectReference Include="..\..\src\MeshCore.Web\MeshCore.Web.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Mono.Cecil" />
-    <!-- Reuse the scripted radio from the client tests. -->
     <Compile Include="..\MeshCore.Client.Tests\FakeRadio.cs" Link="FakeRadio.cs" />
+    <Compile Include="..\MeshCore.Api.Tests\ApiFactory.cs" Link="ApiFactory.cs" />
+    <Compile Include="..\MeshCore.Api.Tests\TestPhotos.cs" Link="TestPhotos.cs" />
   </ItemGroup>
 
 </Project>

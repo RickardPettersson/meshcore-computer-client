@@ -22,6 +22,9 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
     /// <summary>The relay's account (S-07); none by default, so live updates are off.</summary>
     internal (string Username, string Password)? RelayAccount { get; init; }
 
+    /// <summary>Extra settings, e.g. <c>("Images:Enabled", "false")</c>.</summary>
+    internal (string Key, string Value)[] Settings { get; init; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -32,6 +35,10 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
         {
             builder.UseSetting("Web:Relay:Username", account.Username);
             builder.UseSetting("Web:Relay:Password", account.Password);
+        }
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
         }
         builder.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Warning));
         builder.ConfigureServices(services =>

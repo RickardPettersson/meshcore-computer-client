@@ -25,11 +25,11 @@ public class LiveRelayTests
         using var web = new WebOnlyFactory(api) { RelayAccount = (RelayUser, RelayPassword) };
         await using var browser = await BrowserHubAsync(web);
 
-        await HubTests.WaitForAsync(() => browser.Relay.Contains(true));
+        await WaitForAsync(() => browser.Relay.Contains(true));
         radio.Queue.Enqueue(ChannelMessage(0, "Bob: through the relay"));
         radio.Fake.Push([0x83]);
 
-        await HubTests.WaitForAsync(() => browser.Messages.Any(m => m.GetProperty("text").GetString() == "through the relay"));
+        await WaitForAsync(() => browser.Messages.Any(m => m.GetProperty("text").GetString() == "through the relay"));
         Assert.Contains(browser.Messages, m => m.GetProperty("senderName").GetString() == "Bob");
     }
 
@@ -39,23 +39,23 @@ public class LiveRelayTests
         var (first, _) = await StartApiAsync();
         using var web = new WebOnlyFactory(first) { RelayAccount = (RelayUser, RelayPassword) };
         await using var browser = await BrowserHubAsync(web);
-        await HubTests.WaitForAsync(() => browser.Relay.Contains(true));
+        await WaitForAsync(() => browser.Relay.Contains(true));
 
         // The API stops: the browser stays connected to the website and is told live updates are paused.
         web.Api = null;
         first.Dispose();
-        await HubTests.WaitForAsync(() => browser.Relay.LastOrDefault() == false);
+        await WaitForAsync(() => browser.Relay.LastOrDefault() == false);
 
         // It comes back (a new one, with new signing keys, so the relay must sign in again)...
         var (second, radio) = await StartApiAsync();
         using var __ = second;
         web.Api = second;
-        await HubTests.WaitForAsync(() => browser.Relay.LastOrDefault());
+        await WaitForAsync(() => browser.Relay.LastOrDefault());
 
         // ...and events flow again over the same browser connection.
         radio.Queue.Enqueue(ChannelMessage(0, "Bob: back again"));
         radio.Fake.Push([0x83]);
-        await HubTests.WaitForAsync(() => browser.Messages.Any(m => m.GetProperty("text").GetString() == "back again"));
+        await WaitForAsync(() => browser.Messages.Any(m => m.GetProperty("text").GetString() == "back again"));
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public class LiveRelayTests
         using var web = new WebOnlyFactory(api);
         await using var browser = await BrowserHubAsync(web);
 
-        await HubTests.WaitForAsync(() => browser.Relay.Contains(false));
+        await WaitForAsync(() => browser.Relay.Contains(false));
         Assert.DoesNotContain(true, browser.Relay);
     }
 
@@ -125,6 +125,16 @@ public class LiveRelayTests
         hub.On<JsonElement>("relay", s => browser.Relay.Enqueue(s.GetProperty("live").GetBoolean()));
         await hub.StartAsync();
         return browser;
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "Timed out waiting for a live update.");
+            await Task.Delay(20);
+        }
     }
 
     private sealed class BrowserHub(HubConnection hub) : IAsyncDisposable

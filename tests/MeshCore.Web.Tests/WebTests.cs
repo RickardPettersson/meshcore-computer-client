@@ -188,10 +188,20 @@ public partial class WebTests
     public async Task The_website_cookie_does_not_open_the_api()
     {
         using var app = new SiteFactory();
-        var browser = new Browser(app);
+        var cookies = new System.Net.CookieContainer();
+        var browser = new Browser(new HttpClient(new Microsoft.AspNetCore.Mvc.Testing.Handlers.CookieContainerHandler(cookies)
+        {
+            InnerHandler = app.Server.CreateHandler(),
+        }) { BaseAddress = app.Server.BaseAddress });
         await browser.SetupAsync();
+        var signedIn = cookies.GetCookieHeader(app.Server.BaseAddress);
+        Assert.False(string.IsNullOrEmpty(signedIn));
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/v1/device")).StatusCode);
+        // The website has no REST API, and the API (a separate program) doesn't take the website's cookie.
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/api/v1/device")).StatusCode);
+        using var api = app.Api.CreateClient();
+        api.DefaultRequestHeaders.Add("Cookie", signedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.GetAsync("/api/v1/device")).StatusCode);
     }
 
     [Fact]

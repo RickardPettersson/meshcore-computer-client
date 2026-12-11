@@ -8,55 +8,6 @@ using SkiaSharp;
 
 namespace MeshCore.Host.Tests;
 
-/// <summary>Test photos: a red left half and a blue right half, optionally with an EXIF block (orientation + a secret).</summary>
-internal static class TestPhotos
-{
-    public const string Secret = "SECRET-CAMERA GPS 59.3293N";
-
-    public static byte[] Jpeg(int width = 400, int height = 200, ushort? orientation = null)
-    {
-        using var surface = SKSurface.Create(new SKImageInfo(width, height));
-        surface.Canvas.Clear(SKColors.Blue);
-        using (var red = new SKPaint { Color = SKColors.Red })
-        {
-            surface.Canvas.DrawRect(0, 0, width / 2f, height, red);
-        }
-        using var image = surface.Snapshot();
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
-        var jpeg = data.ToArray();
-        return orientation is { } o ? WithExif(jpeg, o) : jpeg;
-    }
-
-    public static byte[] Png(int width, int height)
-    {
-        using var surface = SKSurface.Create(new SKImageInfo(width, height));
-        surface.Canvas.Clear(SKColors.Transparent);
-        using var image = surface.Snapshot();
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
-
-    /// <summary>Inserts an APP1 EXIF segment (TIFF little-endian: Make = <see cref="Secret"/>, Orientation) after SOI.</summary>
-    private static byte[] WithExif(byte[] jpeg, ushort orientation)
-    {
-        var make = Encoding.ASCII.GetBytes(Secret + "\0");
-        using var tiff = new MemoryStream();
-        using (var w = new BinaryWriter(tiff, Encoding.ASCII, leaveOpen: true))
-        {
-            w.Write("II"u8); w.Write((ushort)42); w.Write(8u);           // header, IFD0 at 8
-            w.Write((ushort)2);                                         // 2 entries
-            w.Write((ushort)0x010F); w.Write((ushort)2); w.Write((uint)make.Length); w.Write(8u + 2 + 12 * 2 + 4); // Make → data
-            w.Write((ushort)0x0112); w.Write((ushort)3); w.Write(1u); w.Write(orientation); w.Write((ushort)0);    // Orientation
-            w.Write(0u);                                                // no next IFD
-            w.Write(make);
-        }
-        var payload = "Exif\0\0"u8.ToArray().Concat(tiff.ToArray()).ToArray();
-        var length = payload.Length + 2;
-        byte[] app1 = [0xFF, 0xE1, (byte)(length >> 8), (byte)length, .. payload];
-        return [.. jpeg[..2], .. app1, .. jpeg[2..]];
-    }
-}
-
 public class ImageProcessorTests
 {
     [Fact]
@@ -180,68 +131,5 @@ public class ImageApiTests
         Assert.Equal(HttpStatusCode.BadGateway, noLink.StatusCode);
         Assert.Contains("didn't return a link", await noLink.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-    }
-
-    [Fact]
-    public async Task Turned_off_means_no_button_and_403()
-    {
-        using var app = new SiteFactory { Settings = [("Images:Enabled", "false")] };
-        var admin = await app.AdminClientAsync();
-        var browser = new Browser(app);
-        await browser.LoginAsync("admin", "correct horse battery");
-        await app.WaitForRadioAsync();
-
-        var chat = await browser.PageAsync("/Messages/Channel/0");
-        var upload = await admin.PostAsync("/api/v1/images", Form(TestPhotos.Jpeg(), "1h"));
-
-        Assert.DoesNotContain("data-image-button", chat, StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.Forbidden, upload.StatusCode);
-        Assert.Empty(app.ImageHost.Uploads);
-    }
-}
-
-public class ImageWebTests
-{
-    [Fact]
-    public async Task Chat_page_uploads_through_the_website_and_gets_the_link()
-    {
-        using var app = new SiteFactory();
-        var browser = new Browser(app);
-        await browser.SetupAsync();
-        await app.WaitForRadioAsync();
-
-        var chat = await browser.PageAsync("/Messages/Channel/0");
-        var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(TestPhotos.Jpeg(orientation: 6));
-        file.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-        form.Add(file, "file", "IMG_0001.jpg");
-        form.Add(new StringContent("72h"), "expires");
-        var response = await browser.UploadAsync("/Messages/Channel/0", "/Messages/UploadImage", form);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFactory.Json);
-
-        Assert.Contains("data-image-button", chat, StringComparison.Ordinal);
-        Assert.Contains("data-upload-url=\"/Messages/UploadImage\"", chat, StringComparison.Ordinal);
-        Assert.Contains("<option value=\"72h\" selected=\"selected\">3 days</option>", chat, StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("https://litter.catbox.moe/abc123.jpg", body.GetProperty("url").GetString());
-        Assert.Equal("72h", Assert.Single(app.ImageHost.Uploads).Fields["time"]);
-    }
-
-    [Fact]
-    public async Task Upload_errors_reach_the_page_as_json()
-    {
-        using var app = new SiteFactory();
-        var browser = new Browser(app);
-        await browser.SetupAsync();
-        await app.WaitForRadioAsync();
-        app.ImageHost.Respond = _ => (HttpStatusCode.ServiceUnavailable, "down");
-
-        var form = new MultipartFormDataContent();
-        form.Add(new ByteArrayContent(TestPhotos.Jpeg()), "file", "a.jpg");
-        var response = await browser.UploadAsync("/Messages/Channel/0", "/Messages/UploadImage", form);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFactory.Json);
-
-        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
-        Assert.Contains("refused the upload", body.GetProperty("error").GetString(), StringComparison.Ordinal);
     }
 }

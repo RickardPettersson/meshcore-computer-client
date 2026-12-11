@@ -37,21 +37,6 @@ public sealed class ApiFactory : MeshAppFactory<ApiProgram>
 }
 
 /// <summary>
-/// Hosts the combined app (website and API in one program, until S-09). The website's API client calls the in-memory
-/// server from loopback, as in real use.
-/// </summary>
-public sealed class SiteFactory : MeshAppFactory<Program>
-{
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        base.ConfigureWebHost(builder);
-        builder.ConfigureServices(services => services.AddHttpClient<Web.MeshApiClient>()
-            .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<IServer>())
-                .CreateHandler(http => http.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback)));
-    }
-}
-
-/// <summary>
 /// Hosts a real app in memory with its own temp data folder (DB, keys, users) and a scripted
 /// radio instead of the network. Set <see cref="Radio"/> to null to simulate "radio not connected".
 /// </summary>
