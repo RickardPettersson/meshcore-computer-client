@@ -2,8 +2,8 @@
 
 > **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes what works today and is
 > kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. The two programs share a **website
-> password** that secures the link between them. Until S-14, `start-platform.ps1` doesn't make it yet: set it up once
-> by hand, see [The website password](#the-website-password-once).
+> password** that secures the link between them; `start-platform.ps1` sets it up (see
+> [The website password](#the-website-password-once)).
 
 From v2.0 the platform is two programs. Both run as ordinary **Windows console applications**: you start them, you
 see their log in the window, and Ctrl+C stops them. Running them as services comes later (task S-20).
@@ -62,8 +62,9 @@ It:
 
 1. checks that the four ports are free;
 2. from source only: builds both programs (the first time takes a minute);
-3. starts the API in its own window and waits until it answers (`/healthz`), then shows the radio's state;
-4. starts the website in its own window and opens http://localhost:5080 in your browser.
+3. the first time (or when either program has no password it can use): sets up the website password, see below;
+4. starts the API in its own window and waits until it answers (`/healthz`), then shows the radio's state;
+5. starts the website in its own window and opens http://localhost:5080 in your browser.
 
 The first visit asks you to create the Admin account. The website moves to HTTPS (port 5443) with its own
 certificate, so the browser warns once. To trust it on this computer and on phones, see
@@ -121,8 +122,11 @@ newer). The API also has a **MeshCore.Api (simulator)** launch profile of its ow
 ## The website password (once)
 
 The website reaches the API only with the **website password**, which both programs keep encrypted in their settings.
-Without it every page says "The website password isn't set up" and shows the command below. Until S-14 makes
-`start-platform.ps1` do this for you, stop both programs and, in the release folder, run:
+`start-platform.ps1` sets it up by itself, and `.\start-platform.ps1 -NewWebsitePassword` makes a new one. Without it
+every page says "The website password isn't set up" and shows the command below.
+
+If you start the programs yourself (or from Visual Studio), set it up once: stop both programs and, in the release
+folder, run:
 
 ```powershell
 .\api\MeshCore.Api.exe website-password --quiet | .\web\MeshCore.Web.exe api-password --stdin
@@ -161,7 +165,9 @@ from source: `src\MeshCore.Api\data` and `src\MeshCore.Web\data`.
 | Web | `Web:Https:Port` | `5443` | Website over HTTPS, for phones |
 | Web | `Web:DataDirectory` | `data` | The website's keys, HTTPS certificates, logs |
 
-Both write log files to `logs` in their data folder, besides the window.
+Both write log files to `logs` in their data folder, besides the window. Security events (refused passwords and tokens,
+blocked addresses, sign-ins, password and user changes) also go to `audit-YYYYMMDD.log` there, kept for 90 days.
+The API accepts requests of at most 1 MB (photo uploads up to 25 MB) and answers larger ones with 413.
 
 **Secrets are stored encrypted.** Passwords in the settings files (`Api:Website:Password`, `Web:Api:Password`,
 `Web:Https:CertificatePassword`) are kept as `enc:v1:…` values. Type one in as plain text and the program encrypts

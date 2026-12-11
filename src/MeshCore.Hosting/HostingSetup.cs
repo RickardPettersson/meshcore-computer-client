@@ -126,7 +126,11 @@ public static class HostingSetup
                 retainedFileCountLimit: 14,
                 restrictedToMinimumLevel: LogEventLevel.Information,
                 formatProvider: System.Globalization.CultureInfo.InvariantCulture,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}"));
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
+            .WithAuditFile(dataDirectory), // security events, also in their own file (AuditFile)
+            // This host's own logger, not the process-wide static one: several hosts in one process (the tests) would
+            // otherwise write into each other's files.
+            preserveStaticLogger: true);
 
         var https = builder.Configuration.GetSection(HttpsOptions.SectionName).Get<HttpsOptions>() ?? new HttpsOptions();
         HttpsCertificates? certificates = null;

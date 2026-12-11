@@ -117,6 +117,26 @@ public sealed class WebsitePasswordPageTests
         }
     }
 
+    [Fact]
+    public async Task Status_says_whether_the_website_has_a_password_it_can_use()
+    {
+        var folder = Directory.CreateTempSubdirectory("meshcore-api-password-").FullName;
+        try
+        {
+            var data = Path.Combine(folder, "data");
+            async Task<int> Status(string password) => await ApiPasswordCommand.RunAsync(
+                ["api-password", "--status", $"--Web:DataDirectory={data}", $"--Web:Api:Password={password}"], TextReader.Null, TextWriter.Null, TextWriter.Null);
+
+            Assert.Equal(PasswordSettingStatus.NotSet, await Status(""));
+            Assert.Equal(PasswordSettingStatus.Ready, await Status(SettingsProtector.ForDataDirectory(data).Protect(ApiFactory.WebsitePassword)));
+            Assert.Equal(PasswordSettingStatus.Unusable, await Status(SettingsProtector.ForDataDirectory(folder).Protect(ApiFactory.WebsitePassword)));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("short")]

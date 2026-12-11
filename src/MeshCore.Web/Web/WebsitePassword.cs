@@ -127,7 +127,7 @@ public static class ApiPasswordCommand
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        bool stdin = false, check = false;
+        bool stdin = false, check = false, status = false;
         string? file = null;
         var rest = new List<string>();
         for (var i = 1; i < args.Length; i++)
@@ -140,15 +140,34 @@ public static class ApiPasswordCommand
                 case "--check":
                     check = true;
                     break;
+                case "--status":
+                    status = true;
+                    break;
                 case "--file" when i + 1 < args.Length:
                     file = args[++i];
                     break;
                 case "--help" or "-h" or "/?":
-                    await output.WriteLineAsync("Usage: MeshCore.Web api-password [--stdin] [--check] [--file <settings file>]");
+                    await output.WriteLineAsync("Usage: MeshCore.Web api-password [--stdin] [--check] [--file <settings file>] | --status");
                     return 0;
                 default:
                     rest.Add(args[i]); // settings such as --Web:DataDirectory=...
                     break;
+            }
+        }
+
+        if (status)
+        {
+            try
+            {
+                var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
+                var (code, message) = PasswordSettingStatus.Of(builder, builder.DataDirectory("Web:DataDirectory"), WebApiOptions.PasswordKey);
+                await output.WriteLineAsync(message);
+                return code;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await error.WriteLineAsync($"MeshCore.Web api-password: {ex.Message}");
+                return 1;
             }
         }
 
@@ -180,6 +199,7 @@ public static class ApiPasswordCommand
             target = file is not null ? Path.GetFullPath(file)
                 : Path.Combine(root, builder.Environment.IsDevelopment() ? HostingSetup.LocalSettingsFile : "appsettings.json");
             JsonSettingsFile.SetString(target, WebApiOptions.PasswordKey, SettingsProtector.ForDataDirectory(dataDirectory).Protect(password));
+            AuditFile.Write(dataDirectory, "The website password was saved encrypted in {File}", target);
             apiBase = WebSetup.ApiBaseUrl(builder.Configuration);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SettingsException or CryptographicException)

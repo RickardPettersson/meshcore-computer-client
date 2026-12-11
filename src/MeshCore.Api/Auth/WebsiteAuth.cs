@@ -162,16 +162,19 @@ public sealed partial class WebsiteAuthMiddleware
     private readonly WebsiteLockout lockout;
     private readonly TimeProvider time;
     private readonly ILogger<WebsiteAuthMiddleware> logger;
+    private readonly ILogger audit; // refused and blocked: the audit log (AuditFile)
     private readonly string username;
     private readonly string? password;
 
-    public WebsiteAuthMiddleware(RequestDelegate next, IConfiguration configuration, WebsiteLockout lockout, TimeProvider time, ILogger<WebsiteAuthMiddleware> logger)
+    public WebsiteAuthMiddleware(RequestDelegate next, IConfiguration configuration, WebsiteLockout lockout, TimeProvider time,
+        ILogger<WebsiteAuthMiddleware> logger, ILoggerFactory loggers)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         this.next = next;
         this.lockout = lockout;
         this.time = time;
         this.logger = logger;
+        audit = loggers.CreateLogger(AuditFile.Category);
         // Read once: the value was decrypted at startup, and a new password takes a restart (as the guide says).
         var options = configuration.GetSection(WebsiteOptions.SectionName).Get<WebsiteOptions>() ?? new WebsiteOptions();
         username = options.Username;
@@ -241,10 +244,10 @@ public sealed partial class WebsiteAuthMiddleware
         }
         if (!WebsitePassword.Matches(username, password, credentials.Username, credentials.Password))
         {
-            LogRefused(logger, from);
+            LogRefused(audit, from);
             if (lockout.Failed(from))
             {
-                LogBlocked(logger, from, WebsiteLockout.BlockFor.TotalMinutes);
+                LogBlocked(audit, from, WebsiteLockout.BlockFor.TotalMinutes);
             }
             await RefuseAsync(http, StatusCodes.Status401Unauthorized, WebsitePasswordProblems.Wrong, "Wrong website password",
                 "The API refused the website password. Give the website the same password as the API (docs/WEBSITE-PASSWORD.md).");
@@ -356,7 +359,7 @@ public static class WebsitePasswordCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        var quiet = false;
+        bool quiet = false, status = false;
         string? file = null;
         var rest = new List<string>();
         for (var i = 1; i < args.Length; i++)
@@ -366,11 +369,14 @@ public static class WebsitePasswordCommand
                 case "--quiet":
                     quiet = true;
                     break;
+                case "--status":
+                    status = true;
+                    break;
                 case "--file" when i + 1 < args.Length:
                     file = args[++i];
                     break;
                 case "--help" or "-h" or "/?":
-                    await output.WriteLineAsync("Usage: MeshCore.Api website-password [--quiet] [--file <settings file>]");
+                    await output.WriteLineAsync("Usage: MeshCore.Api website-password [--quiet] [--file <settings file>] | --status");
                     return 0;
                 default:
                     rest.Add(args[i]); // settings such as --MeshCore:DataDirectory=...
@@ -383,6 +389,12 @@ public static class WebsitePasswordCommand
             // The same content root, environment and data folder as the program itself, without starting it.
             var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
             var dataDirectory = builder.DataDirectory("MeshCore:DataDirectory");
+            if (status)
+            {
+                var (code, message) = PasswordSettingStatus.Of(builder, dataDirectory, WebsiteOptions.PasswordKey);
+                await output.WriteLineAsync(message);
+                return code;
+            }
             var root = builder.Environment.ContentRootPath;
             // From source (Development) into the git-ignored local file, so a password never lands in a commit.
             var target = file is not null ? Path.GetFullPath(file)
@@ -390,6 +402,7 @@ public static class WebsitePasswordCommand
 
             var password = WebsitePassword.Generate();
             JsonSettingsFile.SetString(target, WebsiteOptions.PasswordKey, SettingsProtector.ForDataDirectory(dataDirectory).Protect(password));
+            AuditFile.Write(dataDirectory, "A new website password was made and saved encrypted in {File}", target);
 
             if (quiet)
             {

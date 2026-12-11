@@ -79,6 +79,9 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
 {
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "mcc-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>The program's data folder (database, keys, logs), deleted with the factory.</summary>
+    internal string DataDirectory => _dataDir;
+
     internal FakeRadio? Radio { get; init; } = ApiFactory.DefaultRadio();
 
     /// <summary>Stands in for catbox.moe / litterbox.catbox.moe. Default: answers every upload with a fixed link.</summary>

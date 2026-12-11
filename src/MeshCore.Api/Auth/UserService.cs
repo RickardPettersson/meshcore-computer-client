@@ -1,3 +1,4 @@
+using MeshCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
@@ -41,8 +42,11 @@ public sealed record LoginResult(LoginOutcome Outcome, UserAccount? User = null,
 /// Account rules: first-run setup, login with lockout, password changes, and admin user management.
 /// The first user is always an Admin, and the last enabled Admin can't be removed or demoted.
 /// </summary>
-public sealed partial class UserService(IUserStore store, IOptions<AuthOptions> options, TimeProvider time, ILogger<UserService> logger)
+public sealed partial class UserService(IUserStore store, IOptions<AuthOptions> options, TimeProvider time, ILoggerFactory loggers)
 {
+    // Everything this class logs is a security event: sign-ins, setup, password and user changes (the audit log).
+    private readonly ILogger logger = loggers.CreateLogger(AuditFile.Category);
+
     private static readonly PasswordHasher<UserAccount> Hasher = new();
 
     // A real hash of a random password, verified against when the username doesn't exist,
@@ -128,7 +132,7 @@ public sealed partial class UserService(IUserStore store, IOptions<AuthOptions> 
         }
         else
         {
-            LogLoginFailed(username, from ?? "unknown", result.Outcome);
+            LogLoginFailed(username, from ?? "unknown", result.Outcome.ToString());
         }
         return result;
     }
@@ -293,7 +297,7 @@ public sealed partial class UserService(IUserStore store, IOptions<AuthOptions> 
     private partial void LogLogin(string username, string client);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed sign-in for '{Username}' from {Client}: {Outcome}")]
-    private partial void LogLoginFailed(string username, string client, LoginOutcome outcome);
+    private partial void LogLoginFailed(string username, string client, string outcome);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "User '{Username}' changed their password")]
     private partial void LogPasswordChanged(string username);

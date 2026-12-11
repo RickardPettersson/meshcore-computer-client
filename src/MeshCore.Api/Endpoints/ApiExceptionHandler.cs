@@ -22,6 +22,8 @@ internal sealed partial class ApiExceptionHandler(IProblemDetailsService problem
             AuthException { Error: AuthError.NotFound } => (StatusCodes.Status404NotFound, "Not found"),
             AuthException { Error: AuthError.Conflict } => (StatusCodes.Status409Conflict, "Conflict"),
             AuthException { Error: AuthError.Forbidden } => (StatusCodes.Status403Forbidden, "Not allowed"),
+            // Kestrel's limits (ApiHardening): too large, too slow, bad headers. Its own status, e.g. 413.
+            BadHttpRequestException b => (b.StatusCode, b.StatusCode == StatusCodes.Status413PayloadTooLarge ? "Request too large" : "Bad request"),
             ArgumentException => (StatusCodes.Status400BadRequest, "Invalid request"),
             FormatException => (StatusCodes.Status400BadRequest, "Invalid request"),
             Images.ImageHostException => (StatusCodes.Status502BadGateway, "Image host failed"),

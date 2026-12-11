@@ -4,7 +4,7 @@ using MeshCore.Hosting;
 
 namespace MeshCore.Api.Auth;
 
-public static class AuthSetup
+public static partial class AuthSetup
 {
     /// <summary>Registers users, password hashing, JWT bearer auth, policies and the auth rate limit.</summary>
     public static IServiceCollection AddMeshCoreAuth(this IServiceCollection services, IConfiguration configuration, string dataDirectory)
@@ -28,6 +28,16 @@ public static class AuthSetup
                 o.Events = new JwtBearerEvents
                 {
                     OnTokenValidated = RejectRevokedTokensAsync,
+                    // Bad, expired or revoked tokens go to the audit log (never the token itself).
+                    OnAuthenticationFailed = ctx =>
+                    {
+                        AuditTokenRefused(ctx.HttpContext, ctx.Exception switch
+                        {
+                            Microsoft.IdentityModel.Tokens.SecurityTokenExpiredException => "expired",
+                            _ => "invalid",
+                        });
+                        return Task.CompletedTask;
+                    },
                     // Browsers can't set headers on WebSockets, so SignalR clients pass the token in the query string.
                     // Accept that only for the API hub, never for ordinary API calls (query strings end up in logs).
                     OnMessageReceived = ctx =>
@@ -75,6 +85,7 @@ public static class AuthSetup
         if (context.Principal?.FindFirst("aud")?.Value != expected)
         {
             context.Fail("The token was issued for the other endpoint.");
+            AuditTokenRefused(context.HttpContext, "issued for the other endpoint");
             return;
         }
         var users = context.HttpContext.RequestServices.GetRequiredService<UserService>();
@@ -84,6 +95,14 @@ public static class AuthSetup
         if (user is not { Enabled: true } || user.SecurityStamp != stamp)
         {
             context.Fail("The token has been revoked.");
+            AuditTokenRefused(context.HttpContext, "revoked");
         }
     }
+
+    private static void AuditTokenRefused(HttpContext http, string reason) =>
+        LogTokenRefused(http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(AuditFile.Category),
+            reason, ApiEndpoint.Of(http).ToString(), ClientAddress.Of(http)?.ToString() ?? "unknown", http.Request.Path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Refused a token ({Reason}) on the {Endpoint} endpoint from {Client} for {Path}")]
+    private static partial void LogTokenRefused(ILogger logger, string reason, string endpoint, string client, string path);
 }

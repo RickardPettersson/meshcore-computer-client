@@ -47,11 +47,13 @@ public sealed class ApiProgram
         builder.AddMeshCoreHosting(dataDirectory, websiteHttps: false); // service support and log files
         builder.AddMeshCoreApiServer(dataDirectory);
         builder.TagKestrelEndpoints(); // which port a request came in on: Local (scripts) or Internal (the website)
+        builder.AddApiLimits(); // request size, header and timeout limits (S-14)
 
         var app = builder.Build();
         app.LogEncryptedSettings();
         await app.PrepareMeshCoreApiServerAsync();
 
+        app.UseNoStoreForAuth();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
         // No website here: a page address gets a plain 404, not a redirect to a sign-in page this program doesn't have.

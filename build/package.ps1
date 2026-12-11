@@ -89,7 +89,7 @@ foreach ($part in @(@{ From = $apiOut; To = "api" }, @{ From = $webOut; To = "we
 }
 Copy-Item $cliExe $stage
 New-Item -ItemType Directory -Force -Path "$stage/docs" | Out-Null
-Copy-Item "docs/SETUP.md", "docs/RUN-LOCAL.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md" "$stage/docs"
+Copy-Item "docs/SETUP.md", "docs/RUN-LOCAL.md", "docs/WEBSITE-PASSWORD.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md" "$stage/docs"
 Copy-Item "README.md", "LICENSE" $stage
 if ($isWindowsBuild) { Copy-Item "start-platform.ps1" $stage } # starts both programs (docs/RUN-LOCAL.md)
 
@@ -147,6 +147,9 @@ if ($SkipSmokeTest) {
     $data = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-$([guid]::NewGuid().ToString('n'))"
     $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-api-$Runtime.log"
     $webLog = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-web-$Runtime.log"
+    # Both programs need the same website password (S-13). A throwaway one, through the environment, so nothing is
+    # written into the staged appsettings.json files.
+    $env:Api__Website__Password = $env:Web__Api__Password = -join ((1..48) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) })
     $api = Start-Program $apiBinary @("--MeshCore:Connection=simulator", "--MeshCore:DataDirectory=$data/api",
         "--MeshCore:ConsoleChat=false", "--BatteryLog:Enabled=false",
         "--Kestrel:Endpoints:Local:Url=http://127.0.0.1:5981", "--Kestrel:Endpoints:Internal:Url=http://127.0.0.1:5982") $apiLog
@@ -176,7 +179,8 @@ if ($SkipSmokeTest) {
         }
         if (-not $page -or $page.StatusCode -ne 200 -or $page.Content -notmatch 'Welcome to MeshCore') {
             Show-Log $webLog
-            throw "Smoke test failed: the website didn't show its setup page within 30 s (status: $($page.StatusCode))"
+            $status = if ($page) { $page.StatusCode } else { "no answer" }
+            throw "Smoke test failed: the website didn't show its setup page within 30 s (status: $status)"
         }
         $httpsMade = Test-Path (Join-Path $data "web/https")
         Write-Host "    API and website are up, the radio (simulator) is connected; HTTPS certificate made: $httpsMade"
@@ -186,6 +190,7 @@ if ($SkipSmokeTest) {
             if ($process) { $process.WaitForExit() }
         }
         Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item Env:Api__Website__Password, Env:Web__Api__Password -ErrorAction SilentlyContinue
     }
 }
 

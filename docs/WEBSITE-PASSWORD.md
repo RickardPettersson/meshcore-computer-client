@@ -1,11 +1,8 @@
 # Connect the website to the API: the website password (v2.0)
 
-> **Partly built.** This is the setup as designed in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link).
-> Tasks S-11 to S-14 in [SPLIT-TASKS.md](SPLIT-TASKS.md) build it, and S-14 updates this page to match what was built.
-> - Done: encrypted settings (S-11), the API's side with `MeshCore.Api website-password` (S-12), and the website's side
->   with `MeshCore.Web api-password` (S-13). Both programs need the password now.
-> - **Not yet:** `start-platform.ps1` setting it up (S-14). Until then it brings up the "website password isn't set up"
->   page: set the password up once [by hand](#by-hand-on-one-computer).
+> Applies from v2.0. The design is in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link); tasks
+> S-11 to S-14 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it. **Still to come:** HTTPS for the link between two computers
+> (S-15, with the two-computer guide in S-22) and the installers doing this for a Windows service (S-20).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own
@@ -22,7 +19,17 @@ website. The password is never shown, never on a command line, and never written
 .\start-platform.ps1
 ```
 
-The first run says `Website password: set up on both sides`. That's all.
+The first run says:
+
+```
+==> Setting up the website password (API: Api:Website:Password: not set.; website: Web:Api:Password: not set.)
+    Done: both programs have it, encrypted. It isn't shown anywhere.
+```
+
+That's all. On every start the script asks both programs (`--status`) whether they have a password they can use, and
+sets up a new one for both if either hasn't. That also covers switching between `-Simulator` and a radio: the
+simulator keeps its data, and so its keys, in `data-sim`, so the API can't read a password encrypted with the other
+folder's keys. The script then makes a new one; you don't have to do anything.
 
 To change it (for example if you think it leaked), add `-NewWebsitePassword`. Both sides get a new one, and the
 programs start with it:
@@ -157,6 +164,8 @@ Generating one is better.
   never crosses the network readably.
 - Guessing is cut off: 5 wrong passwords from one address within a minute block it for 5 minutes. With 256 random bits,
   guessing can't succeed anyway.
-- The password never appears in logs. The API keeps an audit log of refused passwords and password changes.
+- The password never appears in logs. The API keeps an **audit log** in `data\logs\audit-YYYYMMDD.log` (90 days):
+  refused website passwords, blocked addresses, refused tokens, sign-ins and failed sign-ins, new website passwords,
+  and user and password changes. Never a password or token.
 - **Linux and macOS:** there's no DPAPI. The keys are a file only the program's user can read, so the encryption keeps
   the password out of `appsettings.json`, but someone who can log in as that user can decrypt it.
