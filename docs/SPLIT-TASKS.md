@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 10 |
+| ✅ done | 11 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 12 |
+| ⬜ to do | 11 |
 | — removed | 2 |
 
 ---
@@ -374,7 +374,7 @@ Both apps must stay easy to run as plain **Windows console applications** on one
 > [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)). The tasks below replace the old S-11 to S-18. S-17 and S-18 are
 > removed, so the numbers in Phase 9D stay as they were.
 
-### S-11 ⬜ Encrypted settings values
+### S-11 ✅ Encrypted settings values (`0616efb`)
 In `MeshCore.Hosting`, used by both programs:
 - `SettingsProtector`: encrypts a value to `enc:v1:<Data Protection payload>` (purpose `MeshCore.Settings.v1`, the
   program's own key ring) and decrypts it.
@@ -390,6 +390,33 @@ In `MeshCore.Hosting`, used by both programs:
 **Done when:** tests show that a value encrypted by one key ring can't be read with another; that a plain value is
 encrypted in the file on start and the rest of the file is unchanged; and that a broken value stops startup with a
 message that contains no secret.
+
+**Result:**
+- `MeshCore.Hosting/EncryptedSettings.cs`:
+  - `SettingsProtector` uses the same key folder and application name as the program's Data Protection, so it is the
+    program's own key ring.
+  - `JsonSettingsFile.SetString` splices the new value into the file's text (UTF-8 offsets from `Utf8JsonReader`), so
+    comments, order, formatting, line endings and a byte order mark stay as they were. Missing sections are added in
+    the file's own indentation. Writes go to `.tmp`, then replace the file.
+  - `UseEncryptedSettings(dataDirectory, keys)` decrypts `enc:v1:` values, or encrypts a plain value in the file it came
+    from (found through the configuration providers). Values from the command line or environment are used as they
+    are, with a note. The plain values are added as the last configuration source, so they win even after the file
+    reloads.
+- **The programs:**
+  - The API protects `Api:Website:Password` (from S-12).
+  - The website protects `Web:Api:Password` (from S-13) and two settings that exist today, `Web:Relay:Password` and
+    `Web:Https:CertificatePassword`.
+  - A value that can't be decrypted stops the program with exit code 1 and a message naming the setting and the fix.
+- **`appsettings.Local.json`** is loaded right after `appsettings.{Environment}.json`, before the environment and the
+  command line. It is in `.gitignore`, left out of the build and publish (`DefaultItemExcludes`), and refused by the
+  package script's leak guard.
+- **Tried by hand:**
+  - A website from source with a plain relay password in `appsettings.Local.json`: the first start logged
+    `Encrypted Web:Relay:Password in appsettings.Local.json` and the relay connected to a simulator API. The second
+    start read the `enc:v1:` value, connected again, and left the file alone.
+  - The same file with another data folder (another key ring): exit code 1 and the "Can't decrypt" message, with
+    neither the password nor the encrypted value in it.
+- **Tests:** 322 pass, 14 of them new (`EncryptedSettingsTests`).
 
 ### S-12 ⬜ The API checks the website password
 - Command: `MeshCore.Api website-password` makes a 256-bit password (43 characters, base64url) and stores it
