@@ -152,7 +152,9 @@ public class HubTests
         await admin.PostAsJsonAsync("/api/v1/messages/direct", new { contact = alice, text = "hi" });
         radio.Push(Concat([0x82], U32(0xACE), U32(900)));
 
-        await WaitForAsync(() => received.Any(m => m.GetProperty("status").GetString() == "Delivered"));
+        // The two arrive independently (the incoming one after a fetch from the radio), so wait for both.
+        await WaitForAsync(() => received.Any(m => m.GetProperty("status").GetString() == "Delivered")
+                                 && received.Any(m => m.GetProperty("text").GetString() == "live!"));
         Assert.Contains(received, m => m.GetProperty("text").GetString() == "live!" && m.GetProperty("senderName").GetString() == "Bob");
         Assert.Contains(received, m => m.GetProperty("text").GetString() == "hi" && m.GetProperty("status").GetString() == "Sent");
         Assert.Contains(received, m => m.GetProperty("roundTripMs").ValueKind == JsonValueKind.Number && m.GetProperty("roundTripMs").GetInt32() == 900);
