@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 12 |
+| ✅ done | 13 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 10 |
+| ⬜ to do | 9 |
 | — removed | 2 |
 
 ---
@@ -404,8 +404,8 @@ message that contains no secret.
     reloads.
 - **The programs:**
   - The API protects `Api:Website:Password` (from S-12).
-  - The website protects `Web:Api:Password` (from S-13) and two settings that exist today, `Web:Relay:Password` and
-    `Web:Https:CertificatePassword`.
+  - The website protects `Web:Api:Password` (from S-13) and `Web:Https:CertificatePassword`. (Until S-13 it also
+    protected `Web:Relay:Password`, which S-13 removed.)
   - A value that can't be decrypted stops the program with exit code 1 and a message naming the setting and the fix.
 - **`appsettings.Local.json`** is loaded right after `appsettings.{Environment}.json`, before the environment and the
   command line. It is in `.gitignore`, left out of the build and publish (`DefaultItemExcludes`), and refused by the
@@ -477,7 +477,7 @@ the internal one; the sixth wrong try gets 429; a spoofed client IP without the 
   website must take the password from the last line of its input.
 - **Tests:** 343 pass, 21 of them new or rewritten (`WebsitePasswordTests`, `ClientAddressTests`).
 
-### S-13 ⬜ The website sends the website password
+### S-13 ✅ The website sends the website password (`af65e9f`)
 - Command: `MeshCore.Web api-password` asks for the password (input hidden), or reads it with `--stdin`, checks its
   format and stores it encrypted in `Web:Api:Password` (same file rules as S-12). `--check` then tries it against the
   API and says whether the API accepted it.
@@ -495,6 +495,38 @@ the internal one; the sixth wrong try gets 429; a spoofed client IP without the 
 **Done when:** with the same password on both sides every page and live updates work, with no relay account; with
 none or a wrong one, the website shows the matching page, and recovers after the fix and a restart.
 
+**Result:**
+- **The website's side:**
+  - `MeshCore.Web api-password` (in `Web/WebsitePassword.cs`): the hidden prompt, `--stdin` (last non-empty line),
+    `--file`, `--check`. A value shorter than 32 characters or with spaces exits with 1; a refused `--check` with 2.
+    It stores an `enc:v1:` value with the website's key ring, by the same file rules as S-12.
+  - `WebsitePasswordHandler` is first in the `MeshApiClient` chain and in the relay's: Basic on every call, the user's
+    token in `X-MeshCore-User`. With no password it doesn't call the API at all.
+  - The relay sends the same `Authorization` header on its WebSocket. `Web:Relay:*` and its settings are gone.
+- **The API's side:** the transition is over. With no website password every internal request but `/healthz` gets
+  503. A refusal of the website itself carries `X-MeshCore-Website-Password` (`not-set-up`, `missing`, `wrong`,
+  `blocked`), so the website can tell it from a user who isn't signed in (401 without the header, which signs the
+  user out of the website as before).
+- **Pages:** "The website password isn't set up" (says which side, with the one-line command) and "The API refused
+  the website password", as HTML (503, refreshes itself) or as JSON for the pages' fetch calls. Logged at most every
+  30 seconds.
+- **Found and fixed while trying it:** a website with the wrong password, whose page refreshes itself, soon reached
+  the API's limit of wrong passwords and got this computer blocked for 5 minutes, after the fix too. After a
+  refusal the website now waits a minute (or the API's `Retry-After`) before asking again (`WebsiteRefusals`).
+  Twenty page loads in ten seconds then cost the API one wrong password and no block.
+- **Tests:** the in-memory API in the website's tests is now started once, before the website. Its relay and the test
+  both built it at once, which made two API hosts on one data folder and failed about a quarter of the page tests.
+- **Tried by hand** with both programs from source on spare ports and the simulator:
+  - the one-line pipe from WEBSITE-PASSWORD.md set both `appsettings.Local.json` files to `enc:v1:` values and showed
+    no password; the relay logged `connected`, and setup and the dashboard worked in the browser;
+  - `api-password --stdin --check` with another password: "refused: it isn't the API's password", exit code 2; after a
+    restart, the "refused" page;
+  - the pipe again and a restart of both: the site and the relay worked again;
+  - no log held a password, an `enc:v1:` value or a Basic header.
+- **Not yet:** `start-platform.ps1` doesn't set the password up (S-14), so until then it brings up the "not set up"
+  page unless the password was set by hand.
+- **Tests:** 353 pass, 11 of them new (`WebsitePasswordPageTests`, `WebsitePasswordTests`); the relay and end-to-end
+  tests run without a relay account.
 ### S-14 ⬜ One-step setup, audit log and hardening
 - `start-platform.ps1`, on first run (either side has no password): runs
   `MeshCore.Api website-password --quiet | MeshCore.Web api-password --stdin`. The password is never shown, never on
