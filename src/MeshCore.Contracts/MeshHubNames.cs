@@ -1,0 +1,23 @@
+// Shared between MeshCore.Api and MeshCore.Web (Phase 9, task S-01): plain records, no behaviour.
+// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Host/Api/ContractMappings.cs.
+
+namespace MeshCore.Host.Realtime;
+
+/// <summary>SignalR paths and event names, for the hub and its clients (the website's live.js, API clients).</summary>
+public static class MeshHubNames
+{
+    public const string WebPath = "/hubs/mesh";
+    public const string ApiPath = "/api/v1/hub";
+
+    /// <summary>A message was stored or changed status. Payload: <c>MessageResponse</c>.</summary>
+    public const string MessageEvent = "message";
+
+    /// <summary>The radio connection changed. Payload: <c>DeviceResponse</c>.</summary>
+    public const string RadioEvent = "radio";
+
+    /// <summary>The contact list changed (no payload; re-fetch).</summary>
+    public const string ContactsEvent = "contacts";
+
+    /// <summary>The channel list changed (no payload; re-fetch).</summary>
+    public const string ChannelsEvent = "channels";
+}

@@ -8,25 +8,6 @@ using Microsoft.Extensions.Options;
 
 namespace MeshCore.Host.Api;
 
-/// <param name="Millivolts">Null when the device didn't answer.</param>
-/// <param name="Note">How it was read (<c>radio</c>, <c>telemetry</c>, <c>status</c>) or why not (<c>no answer</c>, …).</param>
-/// <param name="TemperatureC">The temperature in the same telemetry answer, in °C; null when there was none.</param>
-public sealed record BatteryReadingResponse(DateTimeOffset At, int? Millivolts, double? Volts, int? Percent, string? Note, double? TemperatureC = null)
-{
-    public static BatteryReadingResponse From(BatteryReadingEntity r) =>
-        new(r.At, r.Millivolts, r.Millivolts / 1000.0, r.Millivolts is { } mv ? BatteryLevel.Percent(mv) : null, r.Note, r.TemperatureC);
-}
-
-/// <param name="Node"><c>self</c> for this radio, else the contact's public key.</param>
-/// <param name="Latest">The last check, answered or not.</param>
-/// <param name="LastAnswer">The last check that got a battery value.</param>
-public sealed record MyDeviceResponse(
-    string Node, string Name, AdvertType Type, bool IsSelf, BatteryReadingResponse? Latest, BatteryReadingResponse? LastAnswer);
-
-public sealed record BatteryHistoryResponse(MyDeviceResponse Device, DateTimeOffset Since, IReadOnlyList<BatteryReadingResponse> Readings, TimeSpan Interval);
-
-public sealed record SetMineRequest(bool Mine);
-
 /// <summary>
 /// Battery history of "my devices": this radio plus the contacts marked as yours, checked once an hour.
 /// A check without an answer is kept too, so you can tell a flat battery from a device that's gone for another reason.

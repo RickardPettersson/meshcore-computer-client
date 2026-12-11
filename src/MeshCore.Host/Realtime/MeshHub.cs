@@ -15,20 +15,20 @@ namespace MeshCore.Host.Realtime;
 [Authorize(AuthPolicies.User)]
 public sealed class MeshHub : Hub
 {
-    public const string WebPath = "/hubs/mesh";
-    public const string ApiPath = "/api/v1/hub";
+    public const string WebPath = MeshHubNames.WebPath;
+    public const string ApiPath = MeshHubNames.ApiPath;
 
     /// <summary>A message was stored or changed status. Payload: <see cref="MessageResponse"/>.</summary>
-    public const string MessageEvent = "message";
+    public const string MessageEvent = MeshHubNames.MessageEvent;
 
     /// <summary>The radio connection changed. Payload: <see cref="DeviceResponse"/>.</summary>
-    public const string RadioEvent = "radio";
+    public const string RadioEvent = MeshHubNames.RadioEvent;
 
     /// <summary>The contact list changed (no payload; re-fetch).</summary>
-    public const string ContactsEvent = "contacts";
+    public const string ContactsEvent = MeshHubNames.ContactsEvent;
 
     /// <summary>The channel list changed (no payload; re-fetch).</summary>
-    public const string ChannelsEvent = "channels";
+    public const string ChannelsEvent = MeshHubNames.ChannelsEvent;
 }
 
 /// <summary>Forwards <see cref="MeshRadio"/> events to every connected client.</summary>

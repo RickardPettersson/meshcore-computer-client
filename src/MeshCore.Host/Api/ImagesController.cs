@@ -5,14 +5,6 @@ using Microsoft.Extensions.Options;
 
 namespace MeshCore.Host.Api;
 
-/// <param name="Url">Short, unlisted link to send in a chat.</param>
-/// <param name="ExpiresAt">When the image disappears; null when kept on Catbox.</param>
-public sealed record ImageUploadResponse(string Url, string Expiry, DateTimeOffset? ExpiresAt, int Bytes, int Width, int Height);
-
-/// <param name="Enabled">False when an admin turned image upload off.</param>
-/// <param name="DefaultExpiry">What the picker starts on.</param>
-public sealed record ImageSettingsResponse(bool Enabled, string DefaultExpiry, IReadOnlyList<string> Expiries, long MaxUploadBytes);
-
 /// <summary>
 /// Share a photo in a chat: it's shrunk, stripped of EXIF (including GPS location) and uploaded to an image host,
 /// and you get a short link back to put in a message. Nothing is stored here.

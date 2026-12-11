@@ -6,21 +6,6 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace MeshCore.Host.Auth;
 
-public static class AuthPolicies
-{
-    /// <summary>Signed in and not waiting on a forced password change. The default for every endpoint.</summary>
-    public const string User = "User";
-
-    /// <summary><see cref="User"/> plus the Admin role.</summary>
-    public const string Admin = "Admin";
-
-    /// <summary>Signed in, even with a pending forced password change (only for change-password and "me").</summary>
-    public const string SignedIn = "SignedIn";
-
-    /// <summary>Rate-limit policy for anonymous auth endpoints.</summary>
-    public const string AuthRateLimit = "auth";
-}
-
 public static class AuthSetup
 {
     private const string SelectorScheme = "BearerOrCookie";

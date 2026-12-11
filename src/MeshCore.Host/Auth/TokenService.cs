@@ -7,16 +7,6 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace MeshCore.Host.Auth;
 
-/// <summary>Claim names in our access tokens (short, JWT-style; inbound claim mapping is off).</summary>
-public static class MeshClaims
-{
-    public const string UserId = "sub";
-    public const string Username = "name";
-    public const string Role = "role";
-    public const string SecurityStamp = "sstamp";
-    public const string MustChangePassword = "mcp";
-}
-
 /// <summary>
 /// The HMAC key that signs access tokens. Generated on first run, stored in the user file encrypted
 /// with Data Protection (DPAPI-protected keys on Windows), and kept in memory after that.

@@ -1,11 +1,5 @@
 namespace MeshCore.Host.Auth;
 
-public enum UserRole
-{
-    User = 0,
-    Admin = 1,
-}
-
 /// <summary>
 /// A login. Passwords are stored only as an ASP.NET Identity PBKDF2 hash
 /// (HMAC-SHA512, 100k iterations, per-user salt); they can't be recovered.
