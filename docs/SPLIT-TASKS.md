@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 11 |
+| ✅ done | 12 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 11 |
+| ⬜ to do | 10 |
 | — removed | 2 |
 
 ---
@@ -418,7 +418,7 @@ message that contains no secret.
     neither the password nor the encrypted value in it.
 - **Tests:** 322 pass, 14 of them new (`EncryptedSettingsTests`).
 
-### S-12 ⬜ The API checks the website password
+### S-12 ✅ The API checks the website password (`f2a91cc`)
 - Command: `MeshCore.Api website-password` makes a 256-bit password (43 characters, base64url) and stores it
   encrypted in `Api:Website:Password`, in `appsettings.json` (from source: `appsettings.Local.json`). It prints the
   password once, with what to do next. `--quiet` prints only the password, for a pipe. `--file <path>` picks another
@@ -440,6 +440,43 @@ message that contains no secret.
 on every user endpoint; a token issued through the website is refused on the local endpoint and a local token on
 the internal one; the sixth wrong try gets 429; a spoofed client IP without the password is ignored.
 
+**Result:**
+- **Which port a request came in on:** each Kestrel connection is tagged with its endpoint (`Local` or `Internal`)
+  through connection middleware on the named endpoints (`ApiEndpoint.TagKestrelEndpoints`). An untagged request counts
+  as `Local`, the endpoint that trusts nothing but a bearer token. Tests tag their in-memory requests the same way
+  (`ApiFactory.ArriveOn`, `WebsiteClient`).
+- **`WebsiteAuthMiddleware`** (`MeshCore.Api/Auth/WebsiteAuth.cs`), before routing, authentication and rate limits:
+  - on `Internal`, everything but `/healthz` needs the website password (Basic, constant-time compare);
+  - with it, the request gets the website identity (role `WebFrontend`), and the user's token moves from
+    `X-MeshCore-User` to where the bearer handler reads it;
+  - on `Local`, the website password is refused ("Bearer token required").
+- **401, not 403, for the website alone:** every user policy refuses `WebFrontend`. An authorization result handler
+  turns that refusal into 401, so to the website it reads "this user isn't signed in", also for a user token that has
+  expired. The hub uses a new `LiveUpdates` policy: a user, or the website itself.
+- **Token audiences:** `meshcore-web` and `meshcore-local`. Each endpoint accepts only its own. Tokens issued before this
+  change (audience `MeshCore.Api`) are refused, so **users and scripts sign in again once**.
+- **Client IP:** `X-MeshCore-Client-IP` is believed only on a request the middleware marked as the website's.
+- **Lockout:** `WebsiteLockout` blocks an address for 5 minutes after 5 wrong passwords within a minute (429 with
+  `Retry-After`), even for the right password. `/healthz` stays open.
+- **The `website-password` command:**
+  - writes an `enc:v1:` value with the API's own key ring: to `appsettings.json` in a release, and to
+    `appsettings.Local.json` from source (the Development environment);
+  - `--quiet` prints only the password and `--file` picks another file;
+  - a password set by hand shorter than 32 characters stops startup.
+- **Transition until S-13:** while no website password is set, the internal endpoint works as before (callers on this
+  computer, user token in `Authorization`) and the API logs a warning. The website doesn't send the password yet, so
+  **setting one now cuts the website off** until S-13 (WEBSITE-PASSWORD.md says so).
+- **Tried by hand** with the API from source on spare ports:
+  - Real Kestrel tagged both ports. On 5082, `/healthz` gave 200; with no password or a wrong one, 401; with the
+    right one, 200; with the password alone on `/device`, 401. On 5081: 200 with no auth, and 401 with the website
+    password.
+  - The sixth wrong password overall got 429 with `Retry-After: 300`, and the log said it blocked the address.
+  - The password never appeared in the log.
+  - In transition mode the unchanged website showed its setup page through the API.
+- **Found for S-13:** `dotnet run` prints "Using launch settings from …" on standard output, so in a pipe from source the
+  website must take the password from the last line of its input.
+- **Tests:** 343 pass, 21 of them new or rewritten (`WebsitePasswordTests`, `ClientAddressTests`).
+
 ### S-13 ⬜ The website sends the website password
 - Command: `MeshCore.Web api-password` asks for the password (input hidden), or reads it with `--stdin`, checks its
   format and stores it encrypted in `Web:Api:Password` (same file rules as S-12). `--check` then tries it against the
@@ -449,6 +486,11 @@ the internal one; the sixth wrong try gets 429; a spoofed client IP without the 
   is removed, along with its "set up a relay user" documentation.
 - Clear pages, like the "API unreachable" page from S-10: "The website password isn't set up" (with the command to
   run) and "The API refused the website password". Both are logged at most every 30 seconds.
+- `--stdin` takes the last non-empty line of its input (from source, `dotnet run` prints a line of its own first).
+- The API ends the S-12 transition: with no website password, every internal request but `/healthz` gets 503 "website
+  password not set up".
+- A 401 from the API means the user isn't signed in (any more): sign them out of the website (S-12 sends 401, not 403,
+  when only the website was recognized).
 
 **Done when:** with the same password on both sides every page and live updates work, with no relay account; with
 none or a wrong one, the website shows the matching page, and recovers after the fix and a restart.

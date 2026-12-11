@@ -1,9 +1,12 @@
 # Connect the website to the API: the website password (v2.0)
 
-> **Planned, not built yet.** This is the setup as designed in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link).
+> **Partly built.** This is the setup as designed in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link).
 > Tasks S-11 to S-14 in [SPLIT-TASKS.md](SPLIT-TASKS.md) build it, and S-14 updates this page to match what was built.
-> Until then the link is plain HTTP on loopback with no password, and live updates use the
-> [relay account](RUN-LOCAL.md#live-updates-the-relay-account-until-s-13).
+> - Done: encrypted settings (S-11), and the API's side with `MeshCore.Api website-password` (S-12).
+> - **Not yet:** the website sending the password (S-13) and `start-platform.ps1` setting it up (S-14). Until S-13,
+>   **don't set a website password**: the API would then refuse the website. Without one, the link works as before
+>   (plain HTTP on loopback, no password) and live updates use the
+>   [relay account](RUN-LOCAL.md#live-updates-the-relay-account-until-s-13).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own
