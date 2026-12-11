@@ -63,6 +63,7 @@ meshcore-computer-client/
 │  ├─ MeshCore.Protocol/      # pure library: framing, codes, encoders/decoders, models. No I/O.
 │  ├─ MeshCore.Client/        # transports (ITransport: TCP + Serial; BLE later), MeshCoreClient,
 │  │                          # command queue, push event stream, reconnect, port auto-detect
+│  ├─ MeshCore.Contracts/     # API request/response records and shared names (Phase 9, S-01)
 │  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state
 │  └─ MeshCore.Host/          # the console app (Microsoft.NET.Sdk.Web)
 │     ├─ Api/                 # REST API controllers  → /api/v1/*

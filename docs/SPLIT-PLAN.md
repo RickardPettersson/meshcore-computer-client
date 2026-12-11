@@ -47,7 +47,8 @@ tests/
 
 - `MeshCore.Web` references **only** `MeshCore.Contracts` and `MeshCore.Hosting`. It never references `MeshCore.Data`,
   `MeshCore.Client` or `MeshCore.Api`.
-- `MeshCore.Contracts` has no ASP.NET Core dependencies.
+- `MeshCore.Contracts` has no ASP.NET Core dependencies. It references only `MeshCore.Protocol` (pure, no I/O), for the
+  shared protocol enums. `MeshCore.Data` references Contracts for the message enums it stores.
 
 ## 3. How the apps talk
 

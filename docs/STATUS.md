@@ -1,6 +1,6 @@
 # Project Status
 
-*Last updated: 2026-12-11 · All 8 phases done (v1.4.0). Phase 9, splitting the app into an API and a website, is planned.*
+*Last updated: 2026-12-11 · All 8 phases done (v1.4.0). Phase 9, splitting the app into an API and a website, is in progress.*
 
 This page shows how far the project has come: what works today, what has been tested on real hardware,
 and what's next. The full design is in [PLAN.md](PLAN.md), and the protocol reference is in [PROTOCOL.md](PROTOCOL.md).
@@ -16,7 +16,7 @@ Phase 5  Website (MVC BFF)           ██████████  done
 Phase 6  Live chat UI                ██████████  done
 Phase 7  Advanced radio features     ██████████  done
 Phase 8  Polish + packaging          ██████████  done
-Phase 9  Split: API + website        ░░░░░░░░░░  planned (0 of 24 tasks)
+Phase 9  Split: API + website        ░░░░░░░░░░  in progress (1 of 24 tasks)
 ```
 
 | # | Phase | Status | Result |
@@ -29,7 +29,7 @@ Phase 9  Split: API + website        ░░░░░░░░░░  planned (0 
 | 6 | Live chat UI | ✅ Done | SignalR live updates, delivery ticks that update by themselves, per-user unread badges, toasts, sending without reload, catch-up after reconnect, PWA manifest + offline page, radio simulator |
 | 7 | Advanced features | ✅ Done | Node settings (name, location, LoRa, TX power, tuning, preferences), contact cards (export/import), favourites, rename, heard-nodes list, repeater login/status/telemetry/trace, remote CLI in the chat, private key backup/restore |
 | 8 | Polish | ✅ Done | HTTPS for phones (own local CA + site certificate, help page to install it), daily log files, Windows service / systemd, single-file builds for Windows, Linux and Raspberry Pi, setup guide |
-| 9 | Split: API + website | ⬜ Planned | Two apps, `MeshCore.Api` (Web API) and `MeshCore.Web` (MVC), with a mutual-TLS link and certificate-bound tokens between them. Plan: [SPLIT-PLAN.md](SPLIT-PLAN.md), tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md). Next task: **S-01** |
+| 9 | Split: API + website | 🔄 In progress (1/24) | Two apps, `MeshCore.Api` (Web API) and `MeshCore.Web` (MVC), with a mutual-TLS link and certificate-bound tokens between them. Plan: [SPLIT-PLAN.md](SPLIT-PLAN.md), tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md). Done: S-01 (shared `MeshCore.Contracts` library). Next task: **S-02** |
 
 **Since the 8 phases:** Windows releases built by GitHub Actions (no .NET needed), CI with test failures as annotations,
 the Heltec V4 WiFi guide, tap a channel sender to message them privately (with a help page for senders who aren't contacts yet),

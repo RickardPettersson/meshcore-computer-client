@@ -13,15 +13,15 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 0 |
+| ✅ done | 1 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 24 |
+| ⬜ to do | 23 |
 
 ---
 
 ## Phase 9A: Prepare (still one app, no behaviour change)
 
-### S-01 ⬜ Extract `MeshCore.Contracts`
+### S-01 ✅ Extract `MeshCore.Contracts` (`ab4413b`)
 Move the request/response records and enums out of the host into a new class library with no ASP.NET dependency.
 - Move `Api/Contracts.cs` and `Api/AdvancedContracts.cs`, plus the claim, role, policy and hub event name constants
   (`MeshClaims`, `UserRole`, `AuthPolicies` names, `MeshHub.*Event`).
@@ -29,6 +29,15 @@ Move the request/response records and enums out of the host into a new class lib
 - Any `From(...)` mapping methods that use `MeshCore.Data` or radio types stay in the API, as extension methods.
 
 **Done when:** `MeshCore.Contracts.csproj` builds with only `Microsoft.NET.Sdk`, the host references it, and all tests pass.
+
+**Result:**
+- Moved: all request/response records (including the battery and image ones), `CredentialRules`, `UserRole`,
+  `RadioState`, `MeshClaims`, `AuthPolicies`, the hub names (`MeshHubNames`), and `MessageKind` / `MessageDirection` /
+  `DeliveryStatus`.
+- `MeshCore.Data` now takes the message enums from Contracts.
+- Contracts references only `MeshCore.Protocol`, the pure protocol library, for `AdvertType` and `TextType`.
+- The `From(...)` mappings are C# 14 static extension members in `MeshCore.Host/Api/ContractMappings.cs`, so no caller changed.
+- All 279 tests pass.
 
 ### S-02 ⬜ Extract `MeshCore.Hosting` *(parallel)*
 Move the shared hosting helpers into a class library (`Microsoft.NET.Sdk` with a `FrameworkReference` to ASP.NET Core).
