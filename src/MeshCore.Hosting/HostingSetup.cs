@@ -36,6 +36,41 @@ public static class HostingSetup
         return new WebApplicationOptions { Args = args, ContentRootPath = useAppFolder ? appFolder : null };
     }
 
+    /// <summary>
+    /// Sets one number format everywhere (pages, logs, JSON): "4.05 V", not "4,05 V" depending on the server's Windows
+    /// locale. Times are sent in UTC.
+    /// </summary>
+    public static void UseInvariantCulture()
+    {
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+    }
+
+    /// <summary>
+    /// The program's data folder (keys, logs, and for the API the database and users), from <paramref name="key"/>
+    /// (default <c>data</c>, next to appsettings.json), created if needed.
+    /// </summary>
+    public static string DataDirectory(this WebApplicationBuilder builder, string key)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var folder = Path.GetFullPath(builder.Configuration[key] ?? "data", builder.Environment.ContentRootPath);
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    /// <summary>Data Protection keys in the data folder (encrypted with DPAPI on Windows).</summary>
+    public static IServiceCollection AddMeshCoreDataProtection(this IServiceCollection services, string dataDirectory)
+    {
+        var dataProtection = services.AddDataProtection()
+            .SetApplicationName("MeshCoreComputerClient")
+            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
+        if (OperatingSystem.IsWindows())
+        {
+            dataProtection.ProtectKeysWithDpapi();
+        }
+        return services;
+    }
+
     /// <summary>Service support, log files, and (for the website) HTTPS on the LAN.</summary>
     public static HttpsState AddMeshCoreHosting(this WebApplicationBuilder builder, string dataDirectory, bool websiteHttps = true)
     {

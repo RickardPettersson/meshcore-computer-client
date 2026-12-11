@@ -296,8 +296,8 @@ public sealed class MessagesController(MeshApiClient api) : WebController
     /// which the page puts into the message box. Always JSON (the button needs JavaScript).
     /// </summary>
     [HttpPost]
-    [RequestSizeLimit(Images.ImageUploadOptions.MaxRequestBytes)]
-    [RequestFormLimits(MultipartBodyLengthLimit = Images.ImageUploadOptions.MaxRequestBytes)]
+    [RequestSizeLimit(Images.ImageLimits.MaxRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = Images.ImageLimits.MaxRequestBytes)]
     public async Task<IActionResult> UploadImage(IFormFile? file, string? expires, CancellationToken ct)
     {
         if (file is null || file.Length == 0)

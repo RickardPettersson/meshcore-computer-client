@@ -2,9 +2,12 @@ using MeshCore.Host.Api;
 using MeshCore.Host.Hosting;
 using MeshCore.Host.Realtime;
 using MeshCore.Host.Web;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 
-// Until S-09 this is the combined app: the API (from MeshCore.Api) and the website in one program.
-ApiServer.UseInvariantCulture(); // times are rendered in UTC and shown in each viewer's own time zone by site.js
+// Until S-09 this is the combined app: the API (MeshCore.Api) and the website (MeshCore.Web) in one program, as in 1.x.
+// Each also runs on its own; see docs/RUN-LOCAL.md.
+HostingSetup.UseInvariantCulture(); // times are rendered in UTC and shown in each viewer's own time zone by site.js
 
 if (args.Contains(SelfCheck.Argument))
 {
@@ -22,6 +25,21 @@ builder.AddMeshCoreApiServer(dataDirectory);
 
 // ---- Website (MVC Backend-for-Frontend over the API) -------------------------
 builder.Services.AddMeshCoreWeb(builder.Configuration);
+
+// Two front doors in one program: /api/* accepts ONLY bearer tokens (never the cookie, so a signed-in browser can't be
+// tricked into calling the API from another site), everything else uses the website's cookie. The API's sign-in rate
+// limit covers the website's pages here, in its own bucket.
+const string bearerOrCookie = "BearerOrCookie";
+builder.Services.AddAuthentication(o =>
+    {
+        o.DefaultScheme = bearerOrCookie;
+        o.DefaultChallengeScheme = bearerOrCookie;
+    })
+    .AddPolicyScheme(bearerOrCookie, "Bearer for /api, cookie for the website", o =>
+        o.ForwardDefaultSelector = http => http.Request.Path.StartsWithSegments("/api")
+            ? JwtBearerDefaults.AuthenticationScheme
+            : CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie();
 
 var app = builder.Build();
 

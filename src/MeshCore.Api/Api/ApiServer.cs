@@ -1,5 +1,6 @@
 using MeshCore.Data;
 using MeshCore.Host.Auth;
+using MeshCore.Host.Hosting;
 using MeshCore.Host.Images;
 using MeshCore.Host.Radio;
 using MeshCore.Host.Realtime;
@@ -16,25 +17,8 @@ public sealed record ApiEndpoints(IEndpointConventionBuilder Controllers, IEndpo
 /// </summary>
 public static class ApiServer
 {
-    /// <summary>
-    /// Sets one number format everywhere (pages, logs, JSON): "4.05 V", not "4,05 V" depending on the server's Windows
-    /// locale. Times are sent in UTC.
-    /// </summary>
-    public static void UseInvariantCulture()
-    {
-        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-        System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
-    }
-
-    /// <summary>The data folder (database, users, keys, logs), created if needed.</summary>
-    public static string DataDirectory(this WebApplicationBuilder builder)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
-        var radioOptions = builder.Configuration.GetSection(RadioOptions.SectionName).Get<RadioOptions>() ?? new RadioOptions();
-        var dataDirectory = Path.GetFullPath(radioOptions.DataDirectory, builder.Environment.ContentRootPath);
-        Directory.CreateDirectory(dataDirectory);
-        return dataDirectory;
-    }
+    /// <summary>The API's data folder (database, users, keys, logs): <c>MeshCore:DataDirectory</c>, created if needed.</summary>
+    public static string DataDirectory(this WebApplicationBuilder builder) => builder.DataDirectory("MeshCore:DataDirectory");
 
     public static void AddMeshCoreApiServer(this WebApplicationBuilder builder, string dataDirectory)
     {

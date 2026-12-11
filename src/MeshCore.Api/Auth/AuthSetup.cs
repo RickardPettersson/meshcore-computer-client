@@ -1,48 +1,25 @@
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.DataProtection;
+using MeshCore.Host.Hosting;
 
 namespace MeshCore.Host.Auth;
 
 public static class AuthSetup
 {
-    private const string SelectorScheme = "BearerOrCookie";
-
     /// <summary>Registers users, password hashing, JWT bearer auth, policies and the auth rate limit.</summary>
     public static IServiceCollection AddMeshCoreAuth(this IServiceCollection services, IConfiguration configuration, string dataDirectory)
     {
         services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
 
-        var dataProtection = services.AddDataProtection()
-            .SetApplicationName("MeshCoreComputerClient")
-            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
-        if (OperatingSystem.IsWindows())
-        {
-            dataProtection.ProtectKeysWithDpapi();
-        }
-
+        services.AddMeshCoreDataProtection(dataDirectory);
         services.AddSingleton<IUserStore>(new JsonUserStore(Path.Combine(dataDirectory, "appsettings.auth.json")));
         services.AddSingleton<UserService>();
         services.AddSingleton<JwtKeyProvider>();
         services.AddSingleton<TokenService>();
 
-        // Two front doors, one set of claims and policies:
-        //  - /api/* accepts ONLY bearer tokens, never the cookie, so a signed-in browser can't be tricked
-        //    into calling the API from another site (CSRF).
-        //  - everything else (the website) uses the cookie.
-        services.AddAuthentication(o =>
-            {
-                o.DefaultScheme = SelectorScheme;
-                o.DefaultChallengeScheme = SelectorScheme;
-            })
-            .AddPolicyScheme(SelectorScheme, "Bearer for /api, cookie for the website", o =>
-                o.ForwardDefaultSelector = http => http.Request.Path.StartsWithSegments("/api")
-                    ? JwtBearerDefaults.AuthenticationScheme
-                    : CookieAuthenticationDefaults.AuthenticationScheme)
-            .AddJwtBearer()
-            .AddCookie();
+        // The API accepts ONLY bearer tokens, never a cookie, so a signed-in browser can't be tricked into calling it
+        // from another site (CSRF). The website has its own cookie, in its own program.
+        services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
         services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
             .Configure<TokenService>((o, tokens) =>
             {
@@ -64,13 +41,7 @@ public static class AuthSetup
                 };
             });
 
-        services.AddAuthorizationBuilder()
-            .AddPolicy(AuthPolicies.SignedIn, p => p.RequireAuthenticatedUser())
-            .AddPolicy(AuthPolicies.User, p => p.RequireAuthenticatedUser().RequireAssertion(NoPendingPasswordChange))
-            .AddPolicy(AuthPolicies.Admin, p => p.RequireAuthenticatedUser().RequireAssertion(NoPendingPasswordChange).RequireRole(nameof(UserRole.Admin)))
-            // Secure by default: anything without its own [Authorize]/[AllowAnonymous] needs a normal sign-in.
-            .SetDefaultPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireAssertion(NoPendingPasswordChange).Build())
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireAssertion(NoPendingPasswordChange).Build());
+        services.AddMeshCorePolicies();
 
         services.AddRateLimiter(o =>
         {
@@ -78,8 +49,9 @@ public static class AuthSetup
             o.AddPolicy(AuthPolicies.AuthRateLimit, http =>
             {
                 // Per client: on the API, the browser's address the website passes on (or the caller's own, see
-                // ClientAddress); on the website's own pages, the browser's. Separate buckets, so one sign-in through the
-                // website isn't counted twice while both run in one process. Account lockout applies as well.
+                // ClientAddress). Account lockout applies as well. Until S-09 the combined MeshCore.Host uses this policy
+                // for the website's own pages too, with the browser's address in a separate bucket, so one sign-in through
+                // the website isn't counted twice.
                 var api = http.Request.Path.StartsWithSegments("/api");
                 var ip = api ? ClientAddress.Of(http) : ClientAddress.Normalize(http.Connection.RemoteIpAddress);
                 return RateLimitPartition.GetFixedWindowLimiter((api ? "api:" : "web:") + (ip?.ToString() ?? "unknown"),
@@ -89,9 +61,6 @@ public static class AuthSetup
 
         return services;
     }
-
-    private static bool NoPendingPasswordChange(AuthorizationHandlerContext context) =>
-        context.User.FindFirst(MeshClaims.MustChangePassword)?.Value != "true";
 
     /// <summary>
     /// Tokens stay valid only while the user exists, is enabled, and has the same security stamp,

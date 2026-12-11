@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MeshCore.Api\MeshCore.Api.csproj" />
     <ProjectReference Include="..\..\src\MeshCore.Host\MeshCore.Host.csproj" />
+    <ProjectReference Include="..\..\src\MeshCore.Web\MeshCore.Web.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />

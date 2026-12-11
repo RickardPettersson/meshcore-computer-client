@@ -16,7 +16,7 @@ public sealed class ApiProgram
 
     public static async Task<int> Main(string[] args)
     {
-        ApiServer.UseInvariantCulture();
+        HostingSetup.UseInvariantCulture();
         if (args.Contains(SelfCheck.Argument))
         {
             return SelfCheck.Run(); // used by the release build: do the native libraries load on this platform?

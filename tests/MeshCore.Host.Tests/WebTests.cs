@@ -5,15 +5,23 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace MeshCore.Host.Tests;
 
 /// <summary>A browser-like session: keeps cookies, doesn't follow redirects, fills in antiforgery tokens.</summary>
-/// <param name="from">The browser's IP address as the website sees it; none by default (TestServer sets none).</param>
-internal sealed partial class Browser(SiteFactory app, IPAddress? from = null)
+internal sealed partial class Browser
 {
-    private readonly HttpClient _http = from is null
-        ? app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true })
-        : new HttpClient(new Microsoft.AspNetCore.Mvc.Testing.Handlers.CookieContainerHandler
-        {
-            InnerHandler = app.Server.CreateHandler(http => http.Connection.RemoteIpAddress = from),
-        }) { BaseAddress = new Uri("http://localhost") };
+    private readonly HttpClient _http;
+
+    /// <param name="from">The browser's IP address as the website sees it; none by default (TestServer sets none).</param>
+    public Browser(SiteFactory app, IPAddress? from = null)
+        : this(from is null
+            ? app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true })
+            : new HttpClient(new Microsoft.AspNetCore.Mvc.Testing.Handlers.CookieContainerHandler
+            {
+                InnerHandler = app.Server.CreateHandler(http => http.Connection.RemoteIpAddress = from),
+            }) { BaseAddress = new Uri("http://localhost") })
+    {
+    }
+
+    /// <summary>A browser on any in-memory website, e.g. <c>MeshCore.Web</c> on its own (cookies kept, no redirects followed).</summary>
+    public Browser(HttpClient http) => _http = http;
 
     public Task<HttpResponseMessage> GetAsync(string url) => _http.GetAsync(url);
 

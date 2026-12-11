@@ -8,20 +8,20 @@
     <!-- App code: no ConfigureAwait needed (no sync context in ASP.NET Core). -->
     <NoWarn>$(NoWarn);CA2007</NoWarn>
     <!--
-      Until S-09 removes this project, it runs MeshCore.Api (another program) in-process next to the website, so it
-      references that program. Its self-contained release build may: it carries the API's code along.
+      Until S-09 removes this project, it runs MeshCore.Api and MeshCore.Web (two other programs) in one process, so it
+      references both programs. Its self-contained release build may: it carries their code along.
     -->
     <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MeshCore.Api\MeshCore.Api.csproj" />
+    <ProjectReference Include="..\MeshCore.Web\MeshCore.Web.csproj" />
     <ProjectReference Include="..\MeshCore.Contracts\MeshCore.Contracts.csproj" />
     <ProjectReference Include="..\MeshCore.Hosting\MeshCore.Hosting.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <InternalsVisibleTo Include="MeshCore.Host.Tests" />
-    <Content Update="libman.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <!-- SkiaSharp ships an 84 MB native debug-symbols file (libSkiaSharp.pdb); nobody needs it at runtime. -->
@@ -32,16 +32,17 @@
   </Target>
 
   <!--
-    This app has its own settings and launcher. Leave out the ones MeshCore.Api brings along (settings, runtime config,
-    MeshCore.Api.exe); only its code is needed here. Goes away with this project in S-09.
+    This app has its own settings and launcher. Leave out the ones MeshCore.Api and MeshCore.Web bring along (settings,
+    runtime config, their .exe); only their code and the website's wwwroot are needed here. Goes away with this project in S-09.
   -->
-  <Target Name="DropApiProgramFilesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+  <Target Name="DropOtherProgramFilesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <PropertyGroup>
       <_ApiFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'MeshCore.Api'))</_ApiFolder>
+      <_WebFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'MeshCore.Web'))</_WebFolder>
     </PropertyGroup>
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
-                             Condition="$([System.String]::Copy('%(FullPath)').StartsWith('$(_ApiFolder)', StringComparison.OrdinalIgnoreCase)) And ('%(Extension)' == '.json' Or '%(Extension)' == '.exe' Or '%(Extension)' == '')" />
+                             Condition="($([System.String]::Copy('%(FullPath)').StartsWith('$(_ApiFolder)', StringComparison.OrdinalIgnoreCase)) Or $([System.String]::Copy('%(FullPath)').StartsWith('$(_WebFolder)', StringComparison.OrdinalIgnoreCase))) And !$([System.String]::Copy('%(RelativePath)').StartsWith('wwwroot')) And ('%(Extension)' == '.json' Or '%(Extension)' == '.exe' Or '%(Extension)' == '')" />
     </ItemGroup>
   </Target>
 

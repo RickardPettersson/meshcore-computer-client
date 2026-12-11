@@ -1,0 +1,90 @@
+using System.Net;
+using MeshCore.Host.Web;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace MeshCore.Host.Tests;
+
+/// <summary>
+/// Hosts <c>MeshCore.Web</c> on its own (S-06), as a separate program from the API. Its API client calls a
+/// <see cref="ApiFactory"/> (<c>MeshCore.Api</c> on its own) in memory, from loopback as in real use.
+/// </summary>
+public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebProgram>
+{
+    private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "mcc-tests", Guid.NewGuid().ToString("N"));
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+        builder.UseSetting("Web:DataDirectory", _dataDir);
+        builder.UseSetting("Web:Https:Enabled", "false"); // no certificates needed in memory
+        builder.UseSetting("Web:ApiBaseUrl", "http://localhost");
+        builder.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Warning));
+        builder.ConfigureServices(services => services.AddHttpClient<MeshApiClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler(http => http.Connection.RemoteIpAddress = IPAddress.Loopback)));
+    }
+
+    internal Browser NewBrowser() => new(CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true }));
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        try
+        {
+            Directory.Delete(_dataDir, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Still in use for a moment on Windows; it's in %TEMP% anyway.
+        }
+    }
+}
+
+/// <summary>S-06: the website as its own program, with its own sign-in cookie, reaching everything through the API program.</summary>
+public class WebProgramTests
+{
+    [Fact]
+    public async Task The_website_alone_sets_up_signs_in_and_shows_pages_from_the_api_program()
+    {
+        using var api = new ApiFactory();
+        using var web = new WebOnlyFactory(api);
+        var browser = web.NewBrowser();
+
+        var first = await browser.GetAsync("/");
+        Assert.Equal("/Account/Setup", first.Headers.Location?.OriginalString); // the API says: no users yet
+        await browser.SetupAsync();
+        await api.WaitForRadioAsync();
+
+        Assert.Contains("Dashboard", await browser.PageAsync("/"), StringComparison.Ordinal);
+        Assert.Contains("Alice", await browser.PageAsync("/Contacts"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_website_alone_does_not_serve_the_api()
+    {
+        using var api = new ApiFactory();
+        using var web = new WebOnlyFactory(api);
+
+        var response = await web.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false }).GetAsync("/api/v1/device");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("isn't on this port", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_website_alone_limits_sign_in_attempts_per_browser()
+    {
+        using var api = new ApiFactory();
+        using var web = new WebOnlyFactory(api);
+        using var admin = await api.AdminClientAsync(); // the sign-in page needs an Admin to exist
+        var browser = web.NewBrowser();
+
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await browser.LoginAsync("nobody", "not the password")).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await browser.LoginAsync("nobody", "not the password")).StatusCode);
+    }
+}

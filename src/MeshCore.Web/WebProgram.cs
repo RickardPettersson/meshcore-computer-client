@@ -1,0 +1,61 @@
+using MeshCore.Host.Hosting;
+using MeshCore.Host.Web;
+
+namespace MeshCore.Host;
+
+/// <summary>
+/// <c>MeshCore.Web</c>: the website. It has no radio and no database; it reaches everything through the API program
+/// (<c>Web:ApiBaseUrl</c>, by default the API's internal endpoint <c>http://127.0.0.1:5082</c>). It listens on the LAN on
+/// 5080 (HTTP) and 5443 (HTTPS). Public so integration tests can host it with WebApplicationFactory.
+/// </summary>
+public sealed class WebProgram
+{
+    private WebProgram()
+    {
+    }
+
+    public static async Task<int> Main(string[] args)
+    {
+        HostingSetup.UseInvariantCulture(); // times are rendered in UTC and shown in each viewer's own time zone by site.js
+        if (args.Contains(WebSelfCheck.Argument))
+        {
+            return WebSelfCheck.Run(); // used by the release build
+        }
+
+        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args));
+        var dataDirectory = builder.DataDirectory("Web:DataDirectory");
+        var https = builder.AddMeshCoreHosting(dataDirectory); // service support, log files, HTTPS on the LAN
+        builder.Services.AddMeshCoreWeb(builder.Configuration);
+        builder.Services.AddMeshCoreWebAuth(dataDirectory);
+
+        var app = builder.Build();
+        app.LogHttps(https);
+
+        if (!app.Environment.IsDevelopment())
+        {
+            app.UseExceptionHandler("/Account/Error");
+        }
+        app.UseStatusCodePagesWithReExecute("/Account/Status/{0}");
+        app.UseMeshCoreSecurityHeaders();
+        app.UseMeshCoreHttpsRedirect(https, webHttpPort: null);
+        app.UseStaticFiles();
+        // The REST API is another program. Say so, instead of sending the caller to the sign-in page.
+        app.UseWhen(http => http.Request.Path.StartsWithSegments("/api"), notHere => notHere.Run(http =>
+            Results.Problem(
+                statusCode: StatusCodes.Status404NotFound,
+                title: "The REST API isn't on this port",
+                detail: "The website doesn't serve /api. Use the API program (port 5081 on its own computer) with a bearer token, "
+                      + "or the website's own pages, e.g. Device → Flood advert.").ExecuteAsync(http)));
+        app.UseRouting(); // Explicit, after the status-code pages, so re-executed error pages are routed.
+        app.UseMeshCoreSetupGate();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+
+        app.MapControllers();
+        app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
+
+        await app.RunAsync();
+        return 0;
+    }
+}

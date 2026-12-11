@@ -295,13 +295,15 @@ public sealed class ClientIpHandler(IHttpContextAccessor accessor) : DelegatingH
     {
         ArgumentNullException.ThrowIfNull(request);
         request.Headers.Remove(MeshHeaders.ClientIp);
-        if (accessor.HttpContext?.Connection.RemoteIpAddress is { } ip)
+        if (Normalize(accessor.HttpContext?.Connection.RemoteIpAddress) is { } address)
         {
-            var address = ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
             request.Headers.TryAddWithoutValidation(MeshHeaders.ClientIp, address.ToString());
         }
         return base.SendAsync(request, cancellationToken);
     }
+
+    /// <summary>IPv4 addresses seen through an IPv6 socket (<c>::ffff:192.0.2.1</c>) as plain IPv4.</summary>
+    public static IPAddress? Normalize(IPAddress? ip) => ip is { IsIPv4MappedToIPv6: true } ? ip.MapToIPv4() : ip;
 }
 
 /// <summary>Adds the signed-in user's API token (kept inside their encrypted auth cookie) to API calls.</summary>

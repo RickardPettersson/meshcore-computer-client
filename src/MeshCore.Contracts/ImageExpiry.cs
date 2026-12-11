@@ -51,3 +51,10 @@ public static class ImageExpiries
         _ => null,
     };
 }
+
+/// <summary>Upload limits that the API and the website must agree on.</summary>
+public static class ImageLimits
+{
+    /// <summary>Largest request the upload endpoints accept (the original photo, before shrinking).</summary>
+    public const long MaxRequestBytes = 25L * 1024 * 1024;
+}

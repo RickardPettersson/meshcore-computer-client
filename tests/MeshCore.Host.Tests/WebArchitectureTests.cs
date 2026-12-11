@@ -4,23 +4,25 @@ using Mono.Cecil.Cil;
 namespace MeshCore.Host.Tests;
 
 /// <summary>
-/// Phase 9, task S-03: the website must reach data only through the REST API (<c>MeshApiClient</c>), so it can become its
-/// own app (<c>MeshCore.Web</c>). This reads the compiled website code (controllers, filters, view models and the compiled
-/// Razor views), method bodies included, and lists every type it uses that would not exist in a website-only app.
+/// Phase 9, task S-03: the website must reach data only through the REST API (<c>MeshApiClient</c>). Since S-06 it is its
+/// own program (<c>MeshCore.Web</c>), whose project references already allow only MeshCore.Contracts and MeshCore.Hosting.
+/// This reads the whole compiled website (controllers, filters, view models and the compiled Razor views), method bodies
+/// included, and lists every type it uses from the API side, so a reference added by mistake is caught too.
 /// </summary>
 /// <remarks>
 /// Types are judged by the assembly they come from, not their namespace: the message enums keep the
-/// <c>MeshCore.Data</c> namespace but live in MeshCore.Contracts, which the website may use.
+/// <c>MeshCore.Data</c> namespace but live in MeshCore.Contracts, which the website may use. Constants are copied into the
+/// code that uses them, so a scan can't see them; the project references catch those.
 /// </remarks>
 public sealed class WebArchitectureTests
 {
     /// <summary>
-    /// Assemblies the website may never use: the API program itself (since S-05), and the radio, the database and the
+    /// Assemblies the website may never use: the API program, the combined app, and the radio, the database and the
     /// image processing, which belong to the API.
     /// </summary>
     private static readonly string[] ForbiddenAssemblies =
     [
-        "MeshCore.Api", "MeshCore.Client", "MeshCore.Data", "Microsoft.Data.Sqlite", "SkiaSharp",
+        "MeshCore.Api", "MeshCore.Host", "MeshCore.Client", "MeshCore.Data", "Microsoft.Data.Sqlite", "SkiaSharp",
     ];
 
     private static readonly string[] ForbiddenAssemblyPrefixes = ["Microsoft.EntityFrameworkCore"];
@@ -28,7 +30,9 @@ public sealed class WebArchitectureTests
     [Fact]
     public void Website_code_uses_only_the_api_contracts_and_shared_libraries()
     {
-        var violations = Scan(typeof(Web.MeshApiClient).Assembly, IsWebsiteType);
+        var website = typeof(WebProgram).Assembly;
+        Assert.Equal("MeshCore.Web", website.GetName().Name);
+        var violations = Scan(website, _ => true);
 
         Assert.True(violations.Count == 0,
             "The website must use only MeshApiClient, MeshCore.Contracts, MeshCore.Hosting and MeshCore.Protocol. "
@@ -43,22 +47,6 @@ public sealed class WebArchitectureTests
 
         Assert.Contains(api, v => v.Contains("(MeshCore.Data)", StringComparison.Ordinal));
         Assert.Contains(api, v => v.Contains("MeshCore.Host.Radio.MeshRadio", StringComparison.Ordinal));
-    }
-
-    /// <summary>Controllers, filters, view models (<c>MeshCore.Host.Web*</c>) and the compiled Razor views.</summary>
-    private static bool IsWebsiteType(TypeDefinition type)
-    {
-        var ns = TopNamespace(type);
-        return ns == "MeshCore.Host.Web" || ns.StartsWith("MeshCore.Host.Web.", StringComparison.Ordinal) || ns == "AspNetCoreGeneratedDocument";
-    }
-
-    /// <summary>A website type may use these types of the host assembly: its own, and the views'.</summary>
-    private static bool IsAllowedHostType(TypeReference type)
-    {
-        var ns = TopNamespace(type);
-        return ns == "MeshCore.Host.Web" || ns.StartsWith("MeshCore.Host.Web.", StringComparison.Ordinal) || ns == "AspNetCoreGeneratedDocument"
-               || ns.Length == 0 // compiler-generated helpers (<PrivateImplementationDetails>, anonymous types)
-               || ns == "System.Text.RegularExpressions.Generated"; // [GeneratedRegex] source generator output
     }
 
     private static List<string> Scan(System.Reflection.Assembly assembly, Func<TypeDefinition, bool> include)
@@ -84,9 +72,7 @@ public sealed class WebArchitectureTests
         foreach (var t in Flatten(used))
         {
             var assembly = AssemblyOf(t);
-            var bad = assembly == "MeshCore.Host"
-                ? !IsAllowedHostType(t)
-                : ForbiddenAssemblies.Contains(assembly) || ForbiddenAssemblyPrefixes.Any(p => assembly.StartsWith(p, StringComparison.Ordinal));
+            var bad = ForbiddenAssemblies.Contains(assembly) || ForbiddenAssemblyPrefixes.Any(p => assembly.StartsWith(p, StringComparison.Ordinal));
             if (bad)
             {
                 found.Add($"{where} uses {t.FullName} ({assembly})");

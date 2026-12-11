@@ -1,4 +1,6 @@
+using System.Threading.RateLimiting;
 using MeshCore.Host.Auth;
+using MeshCore.Host.Hosting;
 using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace MeshCore.Host.Web;
@@ -7,7 +9,10 @@ public sealed class WebOptions
 {
     public const string SectionName = "Web";
 
-    /// <summary>Where the website reaches the API. Defaults to the Kestrel <c>Api</c> endpoint on loopback.</summary>
+    /// <summary>
+    /// Where the website reaches the API: by default the API's <c>Internal</c> endpoint (<c>http://127.0.0.1:5082</c>), or,
+    /// in the combined MeshCore.Host, its own Kestrel <c>Api</c> endpoint on loopback.
+    /// </summary>
     public string? ApiBaseUrl { get; set; }
 
     /// <summary>
@@ -49,7 +54,7 @@ public static class WebSetup
     public static IServiceCollection AddMeshCoreWeb(this IServiceCollection services, IConfiguration configuration)
     {
         var options = configuration.GetSection(WebOptions.SectionName).Get<WebOptions>() ?? new WebOptions();
-        var apiBase = options.ApiBaseUrl ?? LoopbackUrl(configuration["Kestrel:Endpoints:Api:Url"]) ?? "http://127.0.0.1:5081";
+        var apiBase = options.ApiBaseUrl ?? LoopbackUrl(configuration["Kestrel:Endpoints:Api:Url"]) ?? "http://127.0.0.1:5082";
 
         services.Configure<WebOptions>(configuration.GetSection(WebOptions.SectionName));
         services.AddControllersWithViews();
@@ -97,6 +102,26 @@ public static class WebSetup
             o.Cookie.SecurePolicy = secure;
         });
 
+        return services;
+    }
+
+    /// <summary>
+    /// Sign-in for the website on its own: the auth cookie (set up in <see cref="AddMeshCoreWeb"/>), the shared policies,
+    /// Data Protection keys for the cookie, and the sign-in rate limit per browser.
+    /// </summary>
+    public static IServiceCollection AddMeshCoreWebAuth(this IServiceCollection services, string dataDirectory)
+    {
+        services.AddMeshCoreDataProtection(dataDirectory);
+        services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
+        services.AddMeshCorePolicies();
+        services.AddRateLimiter(o =>
+        {
+            o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            // Per browser. The API also limits sign-ins, by the browser's address the website passes on.
+            o.AddPolicy(AuthPolicies.AuthRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                "web:" + (ClientIpHandler.Normalize(http.Connection.RemoteIpAddress)?.ToString() ?? "unknown"),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+        });
         return services;
     }
 

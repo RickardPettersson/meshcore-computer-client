@@ -9,7 +9,7 @@ public sealed class ImageUploadOptions
     public const string SectionName = "Images";
 
     /// <summary>Largest request the upload endpoints accept (the original photo, before shrinking).</summary>
-    public const long MaxRequestBytes = 25L * 1024 * 1024;
+    public const long MaxRequestBytes = ImageLimits.MaxRequestBytes;
 
     /// <summary>Turn image upload off entirely (the button disappears and the API answers 403).</summary>
     public bool Enabled { get; set; } = true;
