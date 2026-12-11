@@ -1,10 +1,9 @@
 # Run the whole platform on your own computer (v2.0)
 
 > **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes what works today and is
-> kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. Still to come: the **website password**
-> that secures the link between the two programs (S-11 to S-14; planned setup in [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)).
-> Until then the link is plain HTTP on this computer's loopback address with no password, and live updates need a
-> [relay account](#live-updates-the-relay-account-until-s-13).
+> kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. The two programs share a **website
+> password** that secures the link between them. Until S-14, `start-platform.ps1` doesn't make it yet: set it up once
+> by hand, see [The website password](#the-website-password-once).
 
 From v2.0 the platform is two programs. Both run as ordinary **Windows console applications**: you start them, you
 see their log in the window, and Ctrl+C stops them. Running them as services comes later (task S-20).
@@ -119,21 +118,30 @@ Any setting can be given on the command line, for example `--MeshCore:Connection
 Start button. These are saved in `MeshCore.slnLaunch` and start both projects together (Visual Studio 2022 17.10 or
 newer). The API also has a **MeshCore.Api (simulator)** launch profile of its own.
 
-## Live updates: the relay account (until S-13)
+## The website password (once)
 
-Pages update live (new messages, delivery ticks, radio status) through one connection from the website to the API. Until
-the website gets its own password (task S-13), that connection signs in with an ordinary account. Without it, the site
-works but shows "Live updates are paused", and pages update when you reload them. To set it up, once:
+The website reaches the API only with the **website password**, which both programs keep encrypted in their settings.
+Without it every page says "The website password isn't set up" and shows the command below. Until S-14 makes
+`start-platform.ps1` do this for you, stop both programs and, in the release folder, run:
 
-1. On the website, sign in as the Admin and go to **Settings → Users → Add user**. Name it, for example, `web-relay`,
-   with role **User** (not Admin).
-2. Sign in once as that user and choose its password. The relay can't use an account that still has to change its password.
-3. Give the website the account in `web\appsettings.json` (from source: `src\MeshCore.Web\appsettings.json`), under
-   `Web` → `Relay`: `Username` and `Password`. Or set the environment variables `Web__Relay__Username` and
-   `Web__Relay__Password`. Then restart the website. On that start it encrypts the password in the file (the value
-   becomes `enc:v1:…`, readable only by this website on this computer) and says so in its window.
+```powershell
+.\api\MeshCore.Api.exe website-password --quiet | .\web\MeshCore.Web.exe api-password --stdin
+```
 
-The website's window then says `Live updates: connected to the API's hub`.
+From source, build first, so no build messages get into the pipe; the passwords then go to the git-ignored
+`appsettings.Local.json` files:
+
+```powershell
+dotnet build MeshCore.slnx
+```
+
+```powershell
+dotnet run --no-build --project src/MeshCore.Api -- website-password --quiet | dotnet run --no-build --project src/MeshCore.Web -- api-password --stdin
+```
+
+Then start both again. The password is never shown. The website's window says
+`Live updates: connected to the API's hub`: live updates (new messages, delivery ticks, radio status) use the same
+password and need no account of their own. Other ways, and two computers: [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md).
 
 ## Settings
 
@@ -147,15 +155,16 @@ from source: `src\MeshCore.Api\data` and `src\MeshCore.Web\data`.
 | Api | `Kestrel:Endpoints:Internal:Url` | `http://127.0.0.1:5082` | Where the website reaches the API |
 | Api | `MeshCore:DataDirectory` | `data` | Database, users, keys, logs |
 | Web | `Web:ApiBaseUrl` | `http://127.0.0.1:5082` | Where the API's internal endpoint is |
-| Web | `Web:Relay:Username`, `Web:Relay:Password` | (none) | The [relay account](#live-updates-the-relay-account-until-s-13) for live updates |
+| Web | `Web:Api:Password` | (none) | The [website password](#the-website-password-once), encrypted |
+| Api | `Api:Website:Password` | (none) | The same password on the API's side, encrypted |
 | Web | `Kestrel:Endpoints:Web:Url` | `http://0.0.0.0:5080` | Website over HTTP (moves browsers to HTTPS) |
 | Web | `Web:Https:Port` | `5443` | Website over HTTPS, for phones |
 | Web | `Web:DataDirectory` | `data` | The website's keys, HTTPS certificates, logs |
 
 Both write log files to `logs` in their data folder, besides the window.
 
-**Secrets are stored encrypted.** Passwords in the settings files (`Web:Relay:Password`, `Web:Https:CertificatePassword`,
-and from S-12/S-13 the website password) are kept as `enc:v1:…` values. Type one in as plain text and the program encrypts
+**Secrets are stored encrypted.** Passwords in the settings files (`Api:Website:Password`, `Web:Api:Password`,
+`Web:Https:CertificatePassword`) are kept as `enc:v1:…` values. Type one in as plain text and the program encrypts
 it in the file on its next start. The encrypted value can be read only by that program, on that computer, as that
 Windows user, so it can't be copied to another computer: set it again there. From source, put your own settings in
 `appsettings.Local.json` next to `appsettings.json`: it is read after it and ignored by git.
@@ -167,7 +176,9 @@ Windows user, so it can't be copied to another computer: set it again there. Fro
 | `start-platform.ps1`: "Ports … are already in use" | MeshCore is already running: 1.x as a window or a service, or another copy. Stop it, or use `-PortOffset 10000`. |
 | `start-platform.ps1`: "MeshCore.Api didn't answer" | Read the API's window: it says why it stopped (for example a settings file with a typo). |
 | Website: "API unreachable" | The API isn't running yet, or has stopped. Start it; the page carries on by itself. |
-| Website: "Live updates are paused" | No [relay account](#live-updates-the-relay-account-until-s-13) yet, or the API was restarted (it resumes by itself). Reloading the page also shows new messages. |
+| Website: "The website password isn't set up" | One side or both has no password: run the [one line](#the-website-password-once), then restart both. |
+| Website: "The API refused the website password" | The two sides have different passwords (often only one got a new one). Run the one line again and restart both. After too many wrong passwords the API blocks the address for 5 minutes; the website asks it at most once a minute. |
+| Website: "Live updates are paused" | The API was restarted (it resumes by itself), or the website password is wrong. Reloading the page also shows new messages. |
 | The browser warns about the certificate | Expected the first time: the website makes its own. See [SETUP.md](SETUP.md#phones-https-and-install-as-app) to trust it. |
 | API: "Radio busy" / reconnecting every 2 minutes | Another program (often the phone app) is using the companion. Disconnect it. |
 | "Running scripts is disabled on this system" | Run `Set-ExecutionPolicy -Scope Process Bypass` in that window first. |

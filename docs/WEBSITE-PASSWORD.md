@@ -2,11 +2,10 @@
 
 > **Partly built.** This is the setup as designed in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link).
 > Tasks S-11 to S-14 in [SPLIT-TASKS.md](SPLIT-TASKS.md) build it, and S-14 updates this page to match what was built.
-> - Done: encrypted settings (S-11), and the API's side with `MeshCore.Api website-password` (S-12).
-> - **Not yet:** the website sending the password (S-13) and `start-platform.ps1` setting it up (S-14). Until S-13,
->   **don't set a website password**: the API would then refuse the website. Without one, the link works as before
->   (plain HTTP on loopback, no password) and live updates use the
->   [relay account](RUN-LOCAL.md#live-updates-the-relay-account-until-s-13).
+> - Done: encrypted settings (S-11), the API's side with `MeshCore.Api website-password` (S-12), and the website's side
+>   with `MeshCore.Web api-password` (S-13). Both programs need the password now.
+> - **Not yet:** `start-platform.ps1` setting it up (S-14). Until then it brings up the "website password isn't set up"
+>   page: set the password up once [by hand](#by-hand-on-one-computer).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own
@@ -76,7 +75,8 @@ Next: on the website's computer, run  MeshCore.Web.exe api-password  and paste i
 .\web\MeshCore.Web.exe api-password --check
 ```
 
-It asks for the password; paste it (nothing shows while you type) and press Enter. It saves it encrypted in
+It asks for the password; paste it (nothing shows while you type) and press Enter. If the API refuses it, the command
+says why and exits with code 2. It saves it encrypted in
 `web\appsettings.json` (`Web:Api:Password`). With `--check` it then asks the API whether it's right:
 
 ```
@@ -140,8 +140,8 @@ Generating one is better.
 
 | You see | What it means, and what to do |
 |---|---|
-| Website: "The website password isn't set up" | The website has no password. Run the setup above, then restart the website. |
-| Website: "The API refused the website password" | The two sides don't match, often after a new password on one side only. Run the setup again (both sides), then restart both. |
+| Website: "The website password isn't set up" | The website, or the API, has no password; the page says which. Run the setup above, then restart both. |
+| Website: "The API refused the website password" | The two sides don't match, often after a new password on one side only. Run the setup again (both sides), then restart both. After a refusal the website asks the API again at most once a minute, so a page left open doesn't get its own address blocked. |
 | API log: "No website password: the website can't connect" | The API has no password. Same fix. |
 | "Can't decrypt Api:Website:Password" (or `Web:Api:Password`) | The file was copied from another computer or Windows user, or the `data\keys` folder was deleted. An encrypted value can't be moved. Make a new password (setup above). |
 | API: "Too many wrong website passwords from 192.168.1.50" | Something kept trying wrong passwords. That address is blocked for 5 minutes. If it's your own website, fix its password. |

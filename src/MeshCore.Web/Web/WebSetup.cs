@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using MeshCore.Hosting;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace MeshCore.Web;
 
@@ -49,6 +50,10 @@ public static partial class WebSetup
         services.Configure<WebOptions>(configuration.GetSection(WebOptions.SectionName));
         services.AddControllersWithViews();
         services.AddHttpContextAccessor();
+        services.Configure<WebApiOptions>(configuration.GetSection(WebApiOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<WebsiteRefusals>();
+        services.TryAddTransient<WebsitePasswordHandler>();
         services.AddTransient<ApiTokenHandler>();
         services.AddTransient<ClientIpHandler>();
         services.AddHttpClient<MeshApiClient>(c =>
@@ -57,6 +62,7 @@ public static partial class WebSetup
                 // Radio calls time out sooner on the API side; this mostly bounds image uploads (shrink + upload).
                 c.Timeout = TimeSpan.FromSeconds(90);
             })
+            .AddHttpMessageHandler<WebsitePasswordHandler>()
             .AddHttpMessageHandler<ApiTokenHandler>()
             .AddHttpMessageHandler<ClientIpHandler>();
 
@@ -156,9 +162,10 @@ public static partial class WebSetup
     });
 
     /// <summary>
-    /// The website starts and runs while the API program is down (S-10). A request that needs the API then gets a 503
-    /// "API unreachable" page that tries again every few seconds, so the page carries on by itself once the API is up.
-    /// Calls from the pages' scripts get a JSON problem instead. Logged at most every 30 seconds.
+    /// The website starts and runs while its link to the API doesn't work (S-10, S-13). A request that needs the API then
+    /// gets a 503 page that says what's wrong and tries again, so the page carries on by itself once it's fixed:
+    /// "API unreachable" (the API program is down or starting), or one of the website password pages (not set up, or
+    /// refused). Calls from the pages' scripts get a JSON problem instead. Each kind is logged at most every 30 seconds.
     /// </summary>
     public static IApplicationBuilder UseMeshCoreApiUnreachablePage(this IApplicationBuilder app) => app.Use(async (http, next) =>
     {
@@ -166,62 +173,112 @@ public static partial class WebSetup
         {
             await next();
         }
-        catch (ApiUnreachableException ex) when (!http.Response.HasStarted)
+        catch (ApiLinkException ex) when (!http.Response.HasStarted)
         {
+            var page = LinkPage.For(ex);
             var now = Environment.TickCount64;
-            var last = Interlocked.Read(ref _lastUnreachableLog);
-            if (now - last > 30_000 && Interlocked.CompareExchange(ref _lastUnreachableLog, now, last) == last)
+            var last = Interlocked.Read(ref _lastLinkLog);
+            if (now - last > 30_000 && Interlocked.CompareExchange(ref _lastLinkLog, now, last) == last)
             {
-                LogApiUnreachable(http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("MeshCore.Web.Api"), ex.Api, ex.InnerException?.Message);
+                var logger = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("MeshCore.Web.Api");
+                if (ex is ApiUnreachableException unreachable)
+                {
+                    LogApiUnreachable(logger, unreachable.Api, ex.InnerException?.Message);
+                }
+                else
+                {
+                    LogWebsitePassword(logger, ex.Message);
+                }
             }
 
             http.Response.Clear();
             http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-            http.Response.Headers.RetryAfter = "5";
+            http.Response.Headers.RetryAfter = page.RetrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             http.Response.Headers.CacheControl = "no-store";
             var fromScript = http.Request.Headers["X-Requested-With"] == "fetch"
                              || http.Request.Headers.Accept.ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase);
             if (fromScript || !HttpMethods.IsGet(http.Request.Method))
             {
-                await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "API unreachable",
-                    detail: "The website can't reach the MeshCore API. Is MeshCore.Api running? Try again in a moment.").ExecuteAsync(http);
+                await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: page.Title, detail: page.Detail).ExecuteAsync(http);
                 return;
             }
             http.Response.ContentType = "text/html; charset=utf-8";
-            await http.Response.WriteAsync(ApiUnreachableHtml, http.RequestAborted);
+            await http.Response.WriteAsync(page.Html(), http.RequestAborted);
         }
     });
 
-    private static long _lastUnreachableLog = -60_000;
+    private static long _lastLinkLog = -60_000;
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "API unreachable at {Api}: {Reason}. Is MeshCore.Api running? Pages retry by themselves.")]
     private static partial void LogApiUnreachable(ILogger logger, Uri? api, string? reason);
 
-    private const string ApiUnreachableHtml = """
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta http-equiv="refresh" content="5">
-            <title>API unreachable · MeshCore</title>
-            <link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css">
-        </head>
-        <body class="bg-body-tertiary">
-            <main class="container py-5" style="max-width: 36rem">
-                <div class="card shadow-sm">
-                    <div class="card-body p-4">
-                        <h1 class="h4">API unreachable</h1>
-                        <p>The website is running, but it can't reach the MeshCore API, which holds the radio connection and
-                           the messages.</p>
-                        <p class="mb-0">Start <code>MeshCore.Api</code>, or wait while it starts. This page tries again every
-                           5 seconds and carries on by itself once the API answers.</p>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Problem} Pages show what to do; see docs/WEBSITE-PASSWORD.md.")]
+    private static partial void LogWebsitePassword(ILogger logger, string problem);
+
+    /// <summary>What a page says when the link to the API doesn't work. The texts are fixed: nothing from the request.</summary>
+    private sealed record LinkPage(string Title, string Detail, string BodyHtml, int RetrySeconds)
+    {
+        private const string SetUp = """
+            <p>To set it up, on the computer with <code>MeshCore.Api</code>:</p>
+            <pre class="bg-body-secondary p-2 rounded small mb-3">MeshCore.Api website-password --quiet | MeshCore.Web api-password --stdin</pre>
+            <p>(on two computers: <code>MeshCore.Api website-password</code> on one, <code>MeshCore.Web api-password</code> on the
+               other). Then restart both programs. See <code>docs/WEBSITE-PASSWORD.md</code>.</p>
+            """;
+
+        public static LinkPage For(ApiLinkException ex) => ex switch
+        {
+            ApiUnreachableException => new("API unreachable",
+                "The website can't reach the MeshCore API. Is MeshCore.Api running? Try again in a moment.",
+                """
+                <p>The website is running, but it can't reach the MeshCore API, which holds the radio connection and
+                   the messages.</p>
+                <p class="mb-0">Start <code>MeshCore.Api</code>, or wait while it starts. This page tries again every
+                   5 seconds and carries on by itself once the API answers.</p>
+                """, 5),
+            WebsitePasswordException { Problem: WebsitePasswordException.NotSetUpHere or WebsitePasswordProblems.NotSetUp } p => new(
+                "The website password isn't set up",
+                p.Message + " The website and the API need the same website password before the website can show anything.",
+                $"""
+                <p>{System.Net.WebUtility.HtmlEncode(p.Message)} The website and the API need the same website password
+                   before the website can show anything.</p>
+                {SetUp}
+                <p class="mb-0 text-body-secondary small">This page checks again by itself.</p>
+                """, 10),
+            WebsitePasswordException p => new("The API refused the website password",
+                p.Message + " The website and the API must have the same website password.",
+                $"""
+                <p>{System.Net.WebUtility.HtmlEncode(p.Message)} The website and the API must have the same website
+                   password: often one side got a new password and the other didn't.</p>
+                {SetUp}
+                <p class="mb-0 text-body-secondary small">This page checks again by itself, and asks the API at most once a
+                   minute, so it doesn't get this computer blocked for too many wrong passwords.</p>
+                """, 10),
+            _ => new("API problem", ex.Message, $"<p class=\"mb-0\">{System.Net.WebUtility.HtmlEncode(ex.Message)}</p>", 10),
+        };
+
+        public string Html() => $"""
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <meta http-equiv="refresh" content="{RetrySeconds}">
+                <title>{Title} · MeshCore</title>
+                <link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css">
+            </head>
+            <body class="bg-body-tertiary">
+                <main class="container py-5" style="max-width: 40rem">
+                    <div class="card shadow-sm">
+                        <div class="card-body p-4">
+                            <h1 class="h4">{Title}</h1>
+                            {BodyHtml}
+                        </div>
                     </div>
-                </div>
-            </main>
-        </body>
-        </html>
-        """;
+                </main>
+            </body>
+            </html>
+            """;
+    }
 
     /// <summary>Where the website reaches the API (see <see cref="WebOptions.ApiBaseUrl"/>).</summary>
     public static string ApiBaseUrl(IConfiguration configuration)

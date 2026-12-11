@@ -14,7 +14,7 @@ namespace MeshCore.Api.Tests;
 /// </summary>
 public sealed class WebsitePasswordTests : IDisposable
 {
-    private readonly ApiFactory app = new() { Settings = [("Api:Website:Password", ApiFactory.WebsitePassword)] };
+    private readonly ApiFactory app = new(); // with ApiFactory.WebsitePassword
 
     public void Dispose() => app.Dispose();
 
@@ -37,6 +37,34 @@ public sealed class WebsitePasswordTests : IDisposable
         Assert.Equal("Website password required", problem.GetProperty("title").GetString());
         problem = await (await wrong.GetAsync("/api/v1/device")).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Wrong website password", problem.GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task Without_a_website_password_the_api_says_it_isnt_set_up()
+    {
+        using var unset = new ApiFactory { Settings = [("Api:Website:Password", "")] };
+        using var website = unset.WebsiteClient();
+
+        var response = await website.GetAsync("/api/v1/auth/setup-required");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(WebsitePasswordProblems.NotSetUp, response.Headers.GetValues(MeshHeaders.WebsitePassword).Single());
+        Assert.Equal(HttpStatusCode.OK, (await website.GetAsync("/healthz")).StatusCode);
+        using var script = unset.CreateClient(); // scripts don't need the website password
+        Assert.Equal(HttpStatusCode.OK, (await script.GetAsync("/api/v1/auth/setup-required")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Refusals_of_the_website_say_why_and_refusals_of_a_user_dont()
+    {
+        using var wrong = app.WebsiteClient(password: ApiFactory.WebsitePassword + "x");
+        using var website = app.WebsiteClient();
+
+        var refused = await wrong.GetAsync("/api/v1/device");
+        Assert.Equal(WebsitePasswordProblems.Wrong, refused.Headers.GetValues(MeshHeaders.WebsitePassword).Single());
+        var noUser = await website.GetAsync("/api/v1/device");
+        Assert.Equal(HttpStatusCode.Unauthorized, noUser.StatusCode);
+        Assert.False(noUser.Headers.Contains(MeshHeaders.WebsitePassword)); // to the website: this user isn't signed in
     }
 
     [Theory]

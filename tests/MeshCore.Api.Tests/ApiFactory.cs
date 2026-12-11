@@ -100,6 +100,7 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
         builder.UseSetting("Web:Https:Enabled", "false"); // no certificates needed in memory
         builder.UseSetting("BatteryLog:Enabled", "false"); // tests run checks themselves (BatteryLogService.RunOnceAsync)
         builder.UseSetting("BatteryLog:DelayBetweenDevices", "00:00:00");
+        builder.UseSetting("Api:Website:Password", ApiFactory.WebsitePassword); // the same as WebOnlyFactory's (S-13)
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);

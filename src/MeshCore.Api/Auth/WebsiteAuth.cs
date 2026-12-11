@@ -200,7 +200,7 @@ public sealed partial class WebsiteAuthMiddleware
         {
             if (basic is not null)
             {
-                await RefuseAsync(http, StatusCodes.Status401Unauthorized, "Bearer token required",
+                await RefuseAsync(http, StatusCodes.Status401Unauthorized, problem: null, "Bearer token required",
                     "This is the endpoint for your own scripts: sign in with POST /api/v1/auth/token and send 'Authorization: Bearer <token>'. "
                     + "The website password works only on the website's endpoint.");
                 return;
@@ -218,27 +218,23 @@ public sealed partial class WebsiteAuthMiddleware
         var from = ClientAddress.Normalize(http.Connection.RemoteIpAddress) ?? IPAddress.None;
         if (password is null)
         {
-            // Not set up yet: as before S-12, the website on this computer is trusted without a password, and sends the
-            // user's token in Authorization. Task S-13 turns this into "website password not set up" (503).
-            if (IPAddress.IsLoopback(from))
-            {
-                TrustClientAddress(http);
-            }
-            await next(http);
+            await RefuseAsync(http, StatusCodes.Status503ServiceUnavailable, WebsitePasswordProblems.NotSetUp, "Website password not set up",
+                "The API has no website password, so the website can't use it yet. Run MeshCore.Api website-password, give the "
+                + "same password to the website (MeshCore.Web api-password), and restart both. See docs/WEBSITE-PASSWORD.md.");
             return;
         }
 
         if (lockout.BlockedUntil(from) is { } until)
         {
             http.Response.Headers.RetryAfter = ((int)Math.Ceiling((until - time.GetUtcNow()).TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            await RefuseAsync(http, StatusCodes.Status429TooManyRequests, "Too many wrong website passwords",
+            await RefuseAsync(http, StatusCodes.Status429TooManyRequests, WebsitePasswordProblems.Blocked, "Too many wrong website passwords",
                 "This address is blocked for a few minutes.");
             return;
         }
 
         if (basic is not { } credentials)
         {
-            await RefuseAsync(http, StatusCodes.Status401Unauthorized, "Website password required",
+            await RefuseAsync(http, StatusCodes.Status401Unauthorized, WebsitePasswordProblems.Missing, "Website password required",
                 "This endpoint is for MeshCore.Web, with the website password (docs/WEBSITE-PASSWORD.md). "
                 + "Your own scripts use the local endpoint (port 5081) with a bearer token.");
             return;
@@ -250,7 +246,7 @@ public sealed partial class WebsiteAuthMiddleware
             {
                 LogBlocked(logger, from, WebsiteLockout.BlockFor.TotalMinutes);
             }
-            await RefuseAsync(http, StatusCodes.Status401Unauthorized, "Wrong website password",
+            await RefuseAsync(http, StatusCodes.Status401Unauthorized, WebsitePasswordProblems.Wrong, "Wrong website password",
                 "The API refused the website password. Give the website the same password as the API (docs/WEBSITE-PASSWORD.md).");
             return;
         }
@@ -294,10 +290,16 @@ public sealed partial class WebsiteAuthMiddleware
     }
 
     // No WWW-Authenticate header: a browser that wanders onto this port never shows a sign-in box.
-    private static Task RefuseAsync(HttpContext http, int status, string title, string detail) =>
-        Results.Problem(statusCode: status, title: title, detail: detail).ExecuteAsync(http);
+    private static Task RefuseAsync(HttpContext http, int status, string? problem, string title, string detail)
+    {
+        if (problem is not null)
+        {
+            http.Response.Headers[MeshHeaders.WebsitePassword] = problem;
+        }
+        return Results.Problem(statusCode: status, title: title, detail: detail).ExecuteAsync(http);
+    }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "No website password (Api:Website:Password): the internal endpoint lets programs on this computer in without one. Set one up: docs/WEBSITE-PASSWORD.md")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No website password (Api:Website:Password): the website can't use the API until it has one. Run: MeshCore.Api website-password (docs/WEBSITE-PASSWORD.md)")]
     private static partial void LogNoPassword(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Refused a wrong website password from {Address}")]

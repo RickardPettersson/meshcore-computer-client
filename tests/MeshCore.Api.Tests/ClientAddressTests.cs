@@ -8,7 +8,7 @@ namespace MeshCore.Api.Tests;
 /// <summary>
 /// Phase 9, task S-04: sign-in rate limits and the log use the real client's address. The website passes each browser's
 /// address to the API; the API believes it only from the website (S-12: a request with the website password on the internal
-/// endpoint, or while none is set up, a caller on this computer there), never from anyone else.
+/// endpoint), never from anyone else.
 /// </summary>
 public sealed class ClientAddressTests
 {
@@ -62,20 +62,6 @@ public sealed class ClientAddressTests
     }
 
     [Fact]
-    public async Task The_api_limits_each_browser_the_website_passes_on_separately()
-    {
-        using var app = new ApiFactory();
-        using var website = ApiFrom(app, IPAddress.Loopback, ApiEndpointKind.Internal);
-
-        for (var i = 0; i < 10; i++)
-        {
-            Assert.Equal(HttpStatusCode.Unauthorized, (await SignInAsync(website, forwardedFor: "192.0.2.10")).StatusCode);
-        }
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await SignInAsync(website, forwardedFor: "192.0.2.10")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await SignInAsync(website, forwardedFor: "192.0.2.11")).StatusCode);
-    }
-
-    [Fact]
     public async Task A_local_script_is_limited_too_now()
     {
         // Before S-04, loopback callers skipped the limit (they were assumed to be the website).
@@ -103,9 +89,9 @@ public sealed class ClientAddressTests
     }
 
     [Fact]
-    public async Task With_a_website_password_only_the_website_may_pass_on_an_address()
+    public async Task The_api_limits_each_browser_the_website_passes_on_separately()
     {
-        using var app = new ApiFactory { Settings = [("Api:Website:Password", ApiFactory.WebsitePassword)] };
+        using var app = new ApiFactory();
         using var website = app.WebsiteClient();
 
         for (var i = 0; i < 10; i++)

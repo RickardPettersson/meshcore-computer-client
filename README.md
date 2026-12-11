@@ -63,7 +63,7 @@ dotnet run --project src/MeshCore.Web
 The API's terminal gets a console chat: type text to send it to the current channel, or `/help` for the commands. The API
 keeps its data in `src/MeshCore.Api/data/`: the SQLite database, encryption keys, and `appsettings.auth.json` with the
 users. The website keeps its own keys and HTTPS certificate in `src/MeshCore.Web/data/`. More in
-[RUN-LOCAL.md](docs/RUN-LOCAL.md), including the relay account that live updates need for now.
+[RUN-LOCAL.md](docs/RUN-LOCAL.md), including the one-time website password that links the two programs.
 
 ## Website
 

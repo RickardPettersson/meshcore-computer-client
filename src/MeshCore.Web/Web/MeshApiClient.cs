@@ -24,7 +24,7 @@ public sealed class ApiException(HttpStatusCode status, string title, string? de
 /// and retry (<see cref="WebSetup.UseMeshCoreApiUnreachablePage"/>).
 /// </summary>
 public sealed class ApiUnreachableException(Uri? api, Exception inner)
-    : Exception($"The MeshCore API at {api} can't be reached: {inner.Message}", inner)
+    : ApiLinkException($"The MeshCore API at {api} can't be reached: {inner.Message}", inner)
 {
     public Uri? Api { get; } = api;
 }
@@ -327,7 +327,10 @@ public sealed class ClientIpHandler(IHttpContextAccessor accessor) : DelegatingH
     public static IPAddress? Normalize(IPAddress? ip) => ip is { IsIPv4MappedToIPv6: true } ? ip.MapToIPv4() : ip;
 }
 
-/// <summary>Adds the signed-in user's API token (kept inside their encrypted auth cookie) to API calls.</summary>
+/// <summary>
+/// Adds the signed-in user's API token (kept inside their encrypted auth cookie) to API calls, in
+/// <see cref="MeshHeaders.User"/>: <c>Authorization</c> carries the website password (<see cref="WebsitePasswordHandler"/>).
+/// </summary>
 public sealed class ApiTokenHandler(IHttpContextAccessor accessor) : DelegatingHandler
 {
     public const string TokenName = "access_token";
@@ -336,7 +339,8 @@ public sealed class ApiTokenHandler(IHttpContextAccessor accessor) : DelegatingH
     {
         if (accessor.HttpContext is { } http && await http.GetTokenAsync(TokenName) is { } token)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Headers.Remove(MeshHeaders.User);
+            request.Headers.TryAddWithoutValidation(MeshHeaders.User, token);
         }
         return await base.SendAsync(request, cancellationToken);
     }

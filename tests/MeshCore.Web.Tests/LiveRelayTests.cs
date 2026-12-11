@@ -11,18 +11,16 @@ namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// S-07: the website on its own has a hub for browsers (<c>/hubs/mesh</c>), fed by one relay connection to the API's hub.
+/// Since S-13 the relay signs in with the website password, so it needs no account.
 /// </summary>
 public class LiveRelayTests
 {
-    private const string RelayUser = "web-relay";
-    private const string RelayPassword = "relay secret pw 1";
-
     [Fact]
     public async Task The_website_relays_live_updates_from_the_api_to_its_browsers()
     {
         var (api, radio) = await StartApiAsync();
         using var _ = api;
-        using var web = new WebOnlyFactory(api) { RelayAccount = (RelayUser, RelayPassword) };
+        using var web = new WebOnlyFactory(api);
         await using var browser = await BrowserHubAsync(web);
 
         await WaitForAsync(() => browser.Relay.Contains(true));
@@ -37,7 +35,7 @@ public class LiveRelayTests
     public async Task Restarting_the_api_pauses_live_updates_then_they_resume_without_a_reload()
     {
         var (first, _) = await StartApiAsync();
-        using var web = new WebOnlyFactory(first) { RelayAccount = (RelayUser, RelayPassword) };
+        using var web = new WebOnlyFactory(first);
         await using var browser = await BrowserHubAsync(web);
         await WaitForAsync(() => browser.Relay.Contains(true));
 
@@ -46,7 +44,7 @@ public class LiveRelayTests
         first.Dispose();
         await WaitForAsync(() => browser.Relay.LastOrDefault() == false);
 
-        // It comes back (a new one, with new signing keys, so the relay must sign in again)...
+        // It comes back (a new one: the relay connects again with the website password)...
         var (second, radio) = await StartApiAsync();
         using var __ = second;
         web.Api = second;
@@ -59,15 +57,19 @@ public class LiveRelayTests
     }
 
     [Fact]
-    public async Task Without_a_relay_account_browsers_are_told_live_updates_are_paused()
+    public async Task When_the_api_refuses_the_relay_browsers_are_told_live_updates_are_paused()
     {
         var (api, _) = await StartApiAsync();
         using var __ = api;
         using var web = new WebOnlyFactory(api);
         await using var browser = await BrowserHubAsync(web);
+        await WaitForAsync(() => browser.Relay.Contains(true));
 
-        await WaitForAsync(() => browser.Relay.Contains(false));
-        Assert.DoesNotContain(true, browser.Relay);
+        // The API restarts with another website password: pages and the relay are refused.
+        using var other = new ApiFactory { Settings = [("Api:Website:Password", "another-website-password-0123456789")] };
+        web.Api = other;
+        api.Dispose();
+        await WaitForAsync(() => browser.Relay.LastOrDefault() == false);
     }
 
     [Fact]
@@ -88,7 +90,7 @@ public class LiveRelayTests
         Assert.False(hub.State == HubConnectionState.Connected, ex.Message);
     }
 
-    /// <summary>An API with an Admin, a relay account (a plain User whose password is set) and a scriptable radio.</summary>
+    /// <summary>An API with an Admin and a scriptable radio.</summary>
     private static async Task<(ApiFactory Api, (ConcurrentQueue<byte[]> Queue, Client.Tests.FakeRadio Fake) Radio)> StartApiAsync()
     {
         var queue = new ConcurrentQueue<byte[]>();
@@ -96,10 +98,6 @@ public class LiveRelayTests
         var api = new ApiFactory { Radio = radio };
         using var admin = await api.AdminClientAsync();
         await api.WaitForRadioAsync();
-
-        (await admin.PostAsJsonAsync("/api/v1/users", new { username = RelayUser, temporaryPassword = "temporary pass 1" })).EnsureSuccessStatusCode();
-        using var relay = await api.SignInAsync(RelayUser, "temporary pass 1");
-        (await relay.PostAsJsonAsync("/api/v1/auth/change-password", new { currentPassword = "temporary pass 1", newPassword = RelayPassword })).EnsureSuccessStatusCode();
         return (api, (queue, radio));
     }
 

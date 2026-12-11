@@ -10,17 +10,12 @@ using Microsoft.Extensions.Options;
 namespace MeshCore.Web;
 
 /// <summary>
-/// How the website's relay signs in to the API's live-update hub. Until S-13 it uses a dedicated account: an ordinary
-/// <c>User</c> account (not an Admin) whose password has been set (no pending change). From S-13 the website
-/// password replaces it (docs/WEBSITE-PASSWORD.md).
+/// How the website's relay connects to the API's live-update hub. It signs in with the website password (S-13), as the
+/// website itself rather than a user, so it needs no account of its own.
 /// </summary>
 public sealed class RelayOptions
 {
     public const string SectionName = "Web:Relay";
-
-    public string? Username { get; set; }
-
-    public string? Password { get; set; }
 
     /// <summary>Waits between attempts while the API can't be reached; the last one repeats.</summary>
     internal TimeSpan[] RetryDelays { get; set; } =
@@ -29,8 +24,6 @@ public sealed class RelayOptions
     /// <summary>Tests use long polling, which works over the in-memory test server.</summary>
     internal HttpTransportType Transports { get; set; } =
         HttpTransportType.WebSockets | HttpTransportType.ServerSentEvents | HttpTransportType.LongPolling;
-
-    internal bool IsSet => !string.IsNullOrEmpty(Username) && !string.IsNullOrEmpty(Password);
 }
 
 /// <summary>Whether the relay is connected to the API's hub right now.</summary>
@@ -66,8 +59,8 @@ public sealed class LiveHub(RelayState relay) : Hub
 /// </summary>
 public sealed partial class ApiHubRelay(
     IOptions<RelayOptions> options,
+    IOptions<WebApiOptions> webApi,
     IConfiguration configuration,
-    IServiceScopeFactory scopes,
     IHttpMessageHandlerFactory handlers,
     IHubContext<LiveHub> browsers,
     RelayState state,
@@ -80,15 +73,12 @@ public sealed partial class ApiHubRelay(
     private static readonly string[] PayloadEvents = [MeshHubNames.MessageEvent, MeshHubNames.RadioEvent];
     private static readonly string[] SignalEvents = [MeshHubNames.ContactsEvent, MeshHubNames.ChannelsEvent];
 
-    private string? _token;
-    private DateTimeOffset _tokenExpires;
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var o = options.Value;
-        if (!o.IsSet)
+        if (WebsitePasswordHandler.Header(webApi.Value) is not { } authorization)
         {
-            LogNoAccount(logger, RelayOptions.SectionName);
+            LogNoPassword(logger, WebApiOptions.PasswordKey); // pages say so too
             return;
         }
 
@@ -98,7 +88,7 @@ public sealed partial class ApiHubRelay(
         {
             try
             {
-                await using var connection = await ConnectAsync(hubUrl, o, stoppingToken);
+                await using var connection = await ConnectAsync(hubUrl, o, authorization, stoppingToken);
                 var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 connection.Closed += _ =>
                 {
@@ -123,15 +113,13 @@ public sealed partial class ApiHubRelay(
             {
                 break;
             }
+            catch (WebsitePasswordException ex)
+            {
+                LogFailed(logger, ex.Message);
+            }
             catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
             {
-                _token = null; // expired or revoked (e.g. the account's password changed): sign in again
-                LogFailed(logger, "the API refused the relay's token");
-            }
-            catch (ApiException ex)
-            {
-                _token = null;
-                LogSignInFailed(logger, o.Username!, ex.Message);
+                LogFailed(logger, "the API refused the website password");
             }
 #pragma warning disable CA1031 // any failure to reach the API means: wait, then try again
             catch (Exception ex)
@@ -154,22 +142,15 @@ public sealed partial class ApiHubRelay(
         }
     }
 
-    private async Task<HubConnection> ConnectAsync(Uri hubUrl, RelayOptions o, CancellationToken ct)
+    private async Task<HubConnection> ConnectAsync(Uri hubUrl, RelayOptions o, System.Net.Http.Headers.AuthenticationHeaderValue authorization, CancellationToken ct)
     {
-        if (_token is null || _tokenExpires - time.GetUtcNow() < TimeSpan.FromMinutes(5))
-        {
-            using var scope = scopes.CreateScope();
-            var signIn = await scope.ServiceProvider.GetRequiredService<MeshApiClient>().SignInAsync(o.Username!, o.Password!, ct);
-            (_token, _tokenExpires) = (signIn.AccessToken, signIn.ExpiresAt);
-        }
-
-        var token = _token;
         var connection = new HubConnectionBuilder()
             .WithUrl(hubUrl, c =>
             {
                 c.Transports = o.Transports;
+                // HTTP requests go through the named client (WebsitePasswordHandler); the WebSocket upgrade takes Headers.
                 c.HttpMessageHandlerFactory = _ => handlers.CreateHandler(HttpClientName);
-                c.AccessTokenProvider = () => Task.FromResult<string?>(token);
+                c.Headers["Authorization"] = authorization.ToString();
             })
             .Build();
         foreach (var name in PayloadEvents)
@@ -212,8 +193,8 @@ public sealed partial class ApiHubRelay(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Live updates are off: set {Section}:Username and {Section}:Password to an account for the website's relay (a User, not an Admin). Pages still work and update on reload.")]
-    private static partial void LogNoAccount(ILogger logger, string section);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Live updates are off: no website password ({Key}). See docs/WEBSITE-PASSWORD.md.")]
+    private static partial void LogNoPassword(ILogger logger, string key);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Live updates: connected to the API's hub at {Url}")]
     private static partial void LogConnected(ILogger logger, Uri url);
@@ -224,8 +205,6 @@ public sealed partial class ApiHubRelay(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Live updates: can't connect to the API's hub ({Reason}); retrying")]
     private static partial void LogFailed(ILogger logger, string reason);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Live updates: the relay account '{Username}' can't sign in to the API ({Reason}); retrying")]
-    private static partial void LogSignInFailed(ILogger logger, string username, string reason);
 }
 
 public static class LiveUpdatesSetup
@@ -237,7 +216,10 @@ public static class LiveUpdatesSetup
         services.Configure<RelayOptions>(configuration.GetSection(RelayOptions.SectionName));
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<RelayState>();
-        services.AddHttpClient(ApiHubRelay.HttpClientName);
+        services.Configure<WebApiOptions>(configuration.GetSection(WebApiOptions.SectionName));
+        services.TryAddSingleton<WebsiteRefusals>();
+        services.TryAddTransient<WebsitePasswordHandler>();
+        services.AddHttpClient(ApiHubRelay.HttpClientName).AddHttpMessageHandler<WebsitePasswordHandler>();
         services.AddHostedService<ApiHubRelay>();
         return services;
     }

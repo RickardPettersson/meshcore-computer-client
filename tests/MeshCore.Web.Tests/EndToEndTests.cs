@@ -22,8 +22,6 @@ public class EndToEndTests
 {
     private const string Admin = "admin";
     private const string AdminPassword = "correct horse battery";
-    private const string RelayUser = "web-relay";
-    private const string RelayPassword = "relay secret pw 1";
 
     [Fact]
     public async Task A_radio_message_reaches_a_browser_through_both_programs_over_real_sockets()
@@ -76,16 +74,11 @@ public class EndToEndTests
         await WaitForAsync(() => messages.Any(m => m.GetProperty("text").GetString() == "over real sockets"), "the message to reach the browser");
     }
 
-    /// <summary>The Admin, and the relay's account: a plain User whose password is set (S-07).</summary>
+    /// <summary>The Admin, made by a script on the API's local endpoint. The relay needs no account (S-13).</summary>
     private static async Task CreateAccountsAsync(Uri api)
     {
         using var admin = new HttpClient { BaseAddress = api };
-        await ApiFactory.AuthorizeAsync(admin, (await admin.PostAsJsonAsync("/api/v1/auth/setup", new { username = Admin, password = AdminPassword })).EnsureSuccessStatusCode());
-        (await admin.PostAsJsonAsync("/api/v1/users", new { username = RelayUser, temporaryPassword = "temporary pass 1" })).EnsureSuccessStatusCode();
-
-        using var relay = new HttpClient { BaseAddress = api };
-        await ApiFactory.AuthorizeAsync(relay, (await relay.PostAsJsonAsync("/api/v1/auth/token", new { username = RelayUser, password = "temporary pass 1" })).EnsureSuccessStatusCode());
-        (await relay.PostAsJsonAsync("/api/v1/auth/change-password", new { currentPassword = "temporary pass 1", newPassword = RelayPassword })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync("/api/v1/auth/setup", new { username = Admin, password = AdminPassword })).EnsureSuccessStatusCode();
     }
 
     private static int FreePort()
@@ -117,8 +110,7 @@ public class EndToEndTests
             builder.UseSetting("Web:Https:Enabled", "false");
             builder.UseSetting("Kestrel:Endpoints:Web:Url", $"http://127.0.0.1:{port}");
             builder.UseSetting("Web:ApiBaseUrl", api.ToString());
-            builder.UseSetting("Web:Relay:Username", RelayUser);
-            builder.UseSetting("Web:Relay:Password", RelayPassword);
+            builder.UseSetting("Web:Api:Password", ApiFactory.WebsitePassword); // the relay's WebSocket carries it in a header
             builder.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Warning));
         }
 

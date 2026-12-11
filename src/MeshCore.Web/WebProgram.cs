@@ -21,13 +21,17 @@ public sealed class WebProgram
         {
             return WebSelfCheck.Run(); // used by the release build
         }
+        if (args.Length > 0 && args[0] == ApiPasswordCommand.Name)
+        {
+            return await ApiPasswordCommand.RunAsync(args); // stores the website password (docs/WEBSITE-PASSWORD.md)
+        }
 
         var builder = WebApplication.CreateBuilder(HostingSetup.Options(args)).AddLocalSettingsFile();
         var dataDirectory = builder.DataDirectory("Web:DataDirectory");
         try
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
-            builder.UseEncryptedSettings(dataDirectory, "Web:Api:Password", "Web:Relay:Password", "Web:Https:CertificatePassword");
+            builder.UseEncryptedSettings(dataDirectory, WebApiOptions.PasswordKey, "Web:Https:CertificatePassword");
         }
         catch (SettingsException ex)
         {

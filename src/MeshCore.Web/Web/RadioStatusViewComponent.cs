@@ -19,7 +19,7 @@ public sealed class RadioStatusViewComponent(MeshApiClient api) : ViewComponent
             {
                 cached = await api.DeviceAsync(HttpContext.RequestAborted);
             }
-            catch (Exception ex) when (ex is ApiException or ApiUnreachableException)
+            catch (Exception ex) when (ex is ApiException or ApiLinkException)
             {
                 cached = null;
             }

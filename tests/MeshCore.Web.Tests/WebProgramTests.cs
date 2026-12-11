@@ -19,23 +19,25 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
     /// <summary>The API program the website talks to; null means it's down.</summary>
     internal ApiFactory? Api { get; set; } = api;
 
-    /// <summary>The relay's account (S-07); none by default, so live updates are off.</summary>
-    internal (string Username, string Password)? RelayAccount { get; init; }
-
     /// <summary>Extra settings, e.g. <c>("Images:Enabled", "false")</c>.</summary>
     internal (string Key, string Value)[] Settings { get; init; } = [];
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // Start the API before the website (as start-platform.ps1 does): the website's relay calls it at once, and the
+        // test thread may too (e.g. WaitForRadioAsync); building one factory's server from two threads makes two hosts.
+        if (Api is { } api)
+        {
+            lock (api)
+            {
+                _ = api.Server;
+            }
+        }
         builder.UseEnvironment("Development");
         builder.UseSetting("Web:DataDirectory", _dataDir);
         builder.UseSetting("Web:Https:Enabled", "false"); // no certificates needed in memory
         builder.UseSetting("Web:ApiBaseUrl", "http://localhost");
-        if (RelayAccount is { } account)
-        {
-            builder.UseSetting("Web:Relay:Username", account.Username);
-            builder.UseSetting("Web:Relay:Password", account.Password);
-        }
+        builder.UseSetting("Web:Api:Password", ApiFactory.WebsitePassword); // the same as the API's (S-13)
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);
@@ -74,9 +76,16 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var api = web.Api ?? throw new HttpRequestException("Connection refused (the API is down).", null, null);
+            // The factory builds its server on first use, and that isn't thread-safe: the relay and a page may both be first,
+            // and two API hosts on one data folder collide. Build it once, under a lock.
+            Microsoft.AspNetCore.TestHost.TestServer server;
+            lock (api)
+            {
+                server = api.Server;
+            }
             // Not disposed here: a long-polling response may still be streaming from it.
 #pragma warning disable CA2000
-            var invoker = new HttpMessageInvoker(api.Server.CreateHandler(http =>
+            var invoker = new HttpMessageInvoker(server.CreateHandler(http =>
             {
                 http.Connection.RemoteIpAddress = IPAddress.Loopback;
                 ApiFactory.ArriveOn(http, MeshCore.Api.Auth.ApiEndpointKind.Internal); // the website uses the API's internal endpoint

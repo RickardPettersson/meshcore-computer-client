@@ -46,6 +46,28 @@ public static class MeshHeaders
     /// header carries the website password there (HTTP Basic), so the user's token travels in this one.
     /// </summary>
     public const string User = "X-MeshCore-User";
+
+    /// <summary>
+    /// On the API's refusals of the website itself (not of a user): why, one of <see cref="WebsitePasswordProblems"/>. A 401
+    /// without it means the user isn't signed in.
+    /// </summary>
+    public const string WebsitePassword = "X-MeshCore-Website-Password";
+}
+
+/// <summary>Values of <see cref="MeshHeaders.WebsitePassword"/>.</summary>
+public static class WebsitePasswordProblems
+{
+    /// <summary>The API has no website password (503).</summary>
+    public const string NotSetUp = "not-set-up";
+
+    /// <summary>The request had no website password (401).</summary>
+    public const string Missing = "missing";
+
+    /// <summary>The website password was wrong (401).</summary>
+    public const string Wrong = "wrong";
+
+    /// <summary>Too many wrong passwords from this address (429).</summary>
+    public const string Blocked = "blocked";
 }
 
 public static class AuthPolicies
