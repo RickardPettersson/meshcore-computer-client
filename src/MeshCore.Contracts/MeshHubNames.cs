@@ -20,4 +20,10 @@ public static class MeshHubNames
 
     /// <summary>The channel list changed (no payload; re-fetch).</summary>
     public const string ChannelsEvent = "channels";
+
+    /// <summary>
+    /// Website only (S-07): whether its relay to the API's hub is connected. Payload: <c>{ live: bool }</c>. After a gap,
+    /// <c>live: true</c> means events may have been missed, so pages catch up.
+    /// </summary>
+    public const string RelayEvent = "relay";
 }

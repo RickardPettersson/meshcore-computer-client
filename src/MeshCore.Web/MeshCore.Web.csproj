@@ -17,6 +17,8 @@
     <ProjectReference Include="..\MeshCore.Contracts\MeshCore.Contracts.csproj" />
     <ProjectReference Include="..\MeshCore.Hosting\MeshCore.Hosting.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <!-- The relay's connection to the API's live-update hub (S-07). -->
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <!-- MeshCore.Host still runs the website next to the API until S-09 removes it. -->
     <InternalsVisibleTo Include="MeshCore.Host" />
     <InternalsVisibleTo Include="MeshCore.Host.Tests" />

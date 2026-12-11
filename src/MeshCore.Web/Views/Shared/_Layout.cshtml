@@ -76,6 +76,12 @@
     <main id="main" class="app-main">
         <div class="container-xxl py-3 py-md-4">
             <partial name="_Alerts" />
+            @if (signedIn)
+            {
+                <div class="alert alert-warning py-2 small d-none" role="status" data-live-paused>
+                    <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Live updates are paused. This page catches up by itself when they're back; reload to see new messages now.
+                </div>
+            }
             @RenderBody()
         </div>
     </main>

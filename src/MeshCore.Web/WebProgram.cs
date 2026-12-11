@@ -1,4 +1,5 @@
 using MeshCore.Host.Hosting;
+using MeshCore.Host.Realtime;
 using MeshCore.Host.Web;
 
 namespace MeshCore.Host;
@@ -27,6 +28,7 @@ public sealed class WebProgram
         var https = builder.AddMeshCoreHosting(dataDirectory); // service support, log files, HTTPS on the LAN
         builder.Services.AddMeshCoreWeb(builder.Configuration);
         builder.Services.AddMeshCoreWebAuth(dataDirectory);
+        builder.Services.AddMeshCoreLiveUpdates(builder.Configuration); // /hubs/mesh, fed by the relay from the API's hub
 
         var app = builder.Build();
         app.LogHttps(https);
@@ -54,6 +56,7 @@ public sealed class WebProgram
 
         app.MapControllers();
         app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
+        app.MapHub<LiveHub>(MeshHubNames.WebPath);
 
         await app.RunAsync();
         return 0;

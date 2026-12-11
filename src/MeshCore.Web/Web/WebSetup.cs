@@ -54,7 +54,7 @@ public static class WebSetup
     public static IServiceCollection AddMeshCoreWeb(this IServiceCollection services, IConfiguration configuration)
     {
         var options = configuration.GetSection(WebOptions.SectionName).Get<WebOptions>() ?? new WebOptions();
-        var apiBase = options.ApiBaseUrl ?? LoopbackUrl(configuration["Kestrel:Endpoints:Api:Url"]) ?? "http://127.0.0.1:5082";
+        var apiBase = ApiBaseUrl(configuration);
 
         services.Configure<WebOptions>(configuration.GetSection(WebOptions.SectionName));
         services.AddControllersWithViews();
@@ -164,6 +164,14 @@ public static class WebSetup
         }
         await next();
     });
+
+    /// <summary>Where the website reaches the API (see <see cref="WebOptions.ApiBaseUrl"/>).</summary>
+    public static string ApiBaseUrl(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return configuration[$"{WebOptions.SectionName}:{nameof(WebOptions.ApiBaseUrl)}"]
+               ?? LoopbackUrl(configuration["Kestrel:Endpoints:Api:Url"]) ?? "http://127.0.0.1:5082";
+    }
 
     /// <summary>The port of a Kestrel endpoint URL from config, if one is set.</summary>
     public static int? PortOf(string? url) =>

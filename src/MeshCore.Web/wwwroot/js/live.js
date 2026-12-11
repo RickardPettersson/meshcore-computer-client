@@ -146,18 +146,35 @@
 
     function setLive(on) {
         document.querySelectorAll('[data-live-state]').forEach(function (el) { el.classList.toggle('d-none', !on); });
+        document.querySelectorAll('[data-live-paused]').forEach(function (el) { el.classList.toggle('d-none', on); });
     }
+
+    // Catch up on whatever happened while updates weren't arriving.
+    function catchUp() {
+        document.dispatchEvent(new CustomEvent('mesh:reconnected'));
+        refreshList();
+        refreshUnread();
+    }
+
+    // The standalone website (v2) relays the API's events and says whether that relay is live. While it's paused the
+    // browser stays connected, so nothing else would tell the page it missed events.
+    var relayLive = true;
+    connection.on('relay', function (s) {
+        var wasLive = relayLive;
+        relayLive = !!(s && s.live);
+        setLive(relayLive);
+        if (relayLive && !wasLive) { catchUp(); }
+    });
 
     connection.onreconnecting(function () { setLive(false); });
     connection.onreconnected(function () {
-        setLive(true);
-        document.dispatchEvent(new CustomEvent('mesh:reconnected'));
-        refreshList();
+        setLive(relayLive);
+        catchUp();
     });
     connection.onclose(function () { setLive(false); });
 
     function start() {
-        connection.start().then(function () { setLive(true); }).catch(function () {
+        connection.start().then(function () { setLive(relayLive); }).catch(function () {
             // Signed out or server restarting: try again in a while (a reload would also do).
             setTimeout(start, 15000);
         });
@@ -166,5 +183,4 @@
 
     // chat.js marked something read (e.g. the tab became visible again): refresh the count.
     document.addEventListener('mesh:read', refreshUnread);
-    connection.onreconnected(refreshUnread);
 })();

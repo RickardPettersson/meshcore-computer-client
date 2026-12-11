@@ -8,12 +8,19 @@ using Microsoft.Extensions.Logging;
 namespace MeshCore.Host.Tests;
 
 /// <summary>
-/// Hosts <c>MeshCore.Web</c> on its own (S-06), as a separate program from the API. Its API client calls a
-/// <see cref="ApiFactory"/> (<c>MeshCore.Api</c> on its own) in memory, from loopback as in real use.
+/// Hosts <c>MeshCore.Web</c> on its own (S-06), as a separate program from the API. Its API client and its relay call
+/// <see cref="Api"/> (<c>MeshCore.Api</c> on its own) in memory, from loopback as in real use. Setting <see cref="Api"/>
+/// to a new one is like restarting the API program.
 /// </summary>
 public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebProgram>
 {
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "mcc-tests", Guid.NewGuid().ToString("N"));
+
+    /// <summary>The API program the website talks to; null means it's down.</summary>
+    internal ApiFactory? Api { get; set; } = api;
+
+    /// <summary>The relay's account (S-07); none by default, so live updates are off.</summary>
+    internal (string Username, string Password)? RelayAccount { get; init; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -21,9 +28,22 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
         builder.UseSetting("Web:DataDirectory", _dataDir);
         builder.UseSetting("Web:Https:Enabled", "false"); // no certificates needed in memory
         builder.UseSetting("Web:ApiBaseUrl", "http://localhost");
+        if (RelayAccount is { } account)
+        {
+            builder.UseSetting("Web:Relay:Username", account.Username);
+            builder.UseSetting("Web:Relay:Password", account.Password);
+        }
         builder.ConfigureLogging(l => l.SetMinimumLevel(LogLevel.Warning));
-        builder.ConfigureServices(services => services.AddHttpClient<MeshApiClient>()
-            .ConfigurePrimaryHttpMessageHandler(() => api.Server.CreateHandler(http => http.Connection.RemoteIpAddress = IPAddress.Loopback)));
+        builder.ConfigureServices(services =>
+        {
+            services.AddHttpClient<MeshApiClient>().ConfigurePrimaryHttpMessageHandler(() => new ToCurrentApi(this));
+            services.AddHttpClient(ApiHubRelay.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new ToCurrentApi(this));
+            services.PostConfigure<RelayOptions>(o =>
+            {
+                o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
+                o.RetryDelays = [TimeSpan.FromMilliseconds(100)];
+            });
+        });
     }
 
     internal Browser NewBrowser() => new(CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true }));
@@ -40,8 +60,21 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
             // Still in use for a moment on Windows; it's in %TEMP% anyway.
         }
     }
-}
 
+    /// <summary>Sends each request to whichever API is current, as a connection to its port would.</summary>
+    private sealed class ToCurrentApi(WebOnlyFactory web) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var api = web.Api ?? throw new HttpRequestException("Connection refused (the API is down).", null, null);
+            // Not disposed here: a long-polling response may still be streaming from it.
+#pragma warning disable CA2000
+            var invoker = new HttpMessageInvoker(api.Server.CreateHandler(http => http.Connection.RemoteIpAddress = IPAddress.Loopback));
+#pragma warning restore CA2000
+            return await invoker.SendAsync(request, cancellationToken);
+        }
+    }
+}
 /// <summary>S-06: the website as its own program, with its own sign-in cookie, reaching everything through the API program.</summary>
 public class WebProgramTests
 {
