@@ -37,7 +37,7 @@ public sealed class WebOptions
     }
 }
 
-public static class WebSetup
+public static partial class WebSetup
 {
     public const string AuthCookieName = "MeshCore.Auth";
 
@@ -154,6 +154,74 @@ public static class WebSetup
         }
         await next();
     });
+
+    /// <summary>
+    /// The website starts and runs while the API program is down (S-10). A request that needs the API then gets a 503
+    /// "API unreachable" page that tries again every few seconds, so the page carries on by itself once the API is up.
+    /// Calls from the pages' scripts get a JSON problem instead. Logged at most every 30 seconds.
+    /// </summary>
+    public static IApplicationBuilder UseMeshCoreApiUnreachablePage(this IApplicationBuilder app) => app.Use(async (http, next) =>
+    {
+        try
+        {
+            await next();
+        }
+        catch (ApiUnreachableException ex) when (!http.Response.HasStarted)
+        {
+            var now = Environment.TickCount64;
+            var last = Interlocked.Read(ref _lastUnreachableLog);
+            if (now - last > 30_000 && Interlocked.CompareExchange(ref _lastUnreachableLog, now, last) == last)
+            {
+                LogApiUnreachable(http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("MeshCore.Web.Api"), ex.Api, ex.InnerException?.Message);
+            }
+
+            http.Response.Clear();
+            http.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            http.Response.Headers.RetryAfter = "5";
+            http.Response.Headers.CacheControl = "no-store";
+            var fromScript = http.Request.Headers["X-Requested-With"] == "fetch"
+                             || http.Request.Headers.Accept.ToString().Contains("application/json", StringComparison.OrdinalIgnoreCase);
+            if (fromScript || !HttpMethods.IsGet(http.Request.Method))
+            {
+                await Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "API unreachable",
+                    detail: "The website can't reach the MeshCore API. Is MeshCore.Api running? Try again in a moment.").ExecuteAsync(http);
+                return;
+            }
+            http.Response.ContentType = "text/html; charset=utf-8";
+            await http.Response.WriteAsync(ApiUnreachableHtml, http.RequestAborted);
+        }
+    });
+
+    private static long _lastUnreachableLog = -60_000;
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "API unreachable at {Api}: {Reason}. Is MeshCore.Api running? Pages retry by themselves.")]
+    private static partial void LogApiUnreachable(ILogger logger, Uri? api, string? reason);
+
+    private const string ApiUnreachableHtml = """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta http-equiv="refresh" content="5">
+            <title>API unreachable · MeshCore</title>
+            <link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css">
+        </head>
+        <body class="bg-body-tertiary">
+            <main class="container py-5" style="max-width: 36rem">
+                <div class="card shadow-sm">
+                    <div class="card-body p-4">
+                        <h1 class="h4">API unreachable</h1>
+                        <p>The website is running, but it can't reach the MeshCore API, which holds the radio connection and
+                           the messages.</p>
+                        <p class="mb-0">Start <code>MeshCore.Api</code>, or wait while it starts. This page tries again every
+                           5 seconds and carries on by itself once the API answers.</p>
+                    </div>
+                </div>
+            </main>
+        </body>
+        </html>
+        """;
 
     /// <summary>Where the website reaches the API (see <see cref="WebOptions.ApiBaseUrl"/>).</summary>
     public static string ApiBaseUrl(IConfiguration configuration)

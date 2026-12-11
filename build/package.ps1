@@ -89,8 +89,9 @@ foreach ($part in @(@{ From = $apiOut; To = "api" }, @{ From = $webOut; To = "we
 }
 Copy-Item $cliExe $stage
 New-Item -ItemType Directory -Force -Path "$stage/docs" | Out-Null
-Copy-Item "docs/SETUP.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md" "$stage/docs"
+Copy-Item "docs/SETUP.md", "docs/RUN-LOCAL.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md" "$stage/docs"
 Copy-Item "README.md", "LICENSE" $stage
+if ($isWindowsBuild) { Copy-Item "start-platform.ps1" $stage } # starts both programs (docs/RUN-LOCAL.md)
 
 # A release must never ship someone's data, keys or users.
 $leaks = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match '\.(db|pfx|key)$' -or $_.Name -eq 'appsettings.auth.json' }

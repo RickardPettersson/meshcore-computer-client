@@ -1,68 +1,101 @@
 # Run the whole platform on your own computer (v2.0)
 
-> **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes the target, and is kept up to
-> date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. Since S-09 the two programs are the app: start them
-> as in [Starting them by hand](#starting-them-by-hand). Not there yet: `start-platform.ps1` (S-10), pairing and the
-> secured link (S-11 to S-14; until then the link is plain HTTP on loopback). Until S-14, live updates need a relay
-> account: set `Web:Relay:Username` and `Web:Relay:Password` as described under S-07 in SPLIT-TASKS.md.
+> **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes what works today and is
+> kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. Still to come: pairing and the secured
+> link between the two programs (S-11 to S-14). Until then the link is plain HTTP on this computer's loopback address,
+> and live updates need a [relay account](#live-updates-the-relay-account-until-s-14).
 
 From v2.0 the platform is two programs. Both run as ordinary **Windows console applications**: you start them, you
-see their log in the window, and Ctrl+C stops them. Running them as Windows services is optional ([install-windows.md](install-windows.md)).
+see their log in the window, and Ctrl+C stops them. Running them as services comes later (task S-20).
 
 | Program | What it does | Window shows |
 |---|---|---|
 | **`MeshCore.Api`** | The **only** part that talks to the radio: it holds the **TCP connection to the companion** over your network (for example `192.168.1.212:5000`), or USB. It stores messages, contacts, users and battery history, and serves the REST API. | Radio log, plus the console chat (type to send to the current channel, `/help` for commands) |
-| **`MeshCore.Web`** | The website for browsers and phones. It has no radio connection and no database: everything goes through the API over a secured local link. | Website log |
+| **`MeshCore.Web`** | The website for browsers and phones. It has no radio connection and no database: everything goes through the API on this computer. | Website log |
 
 ```
-Phone / browser ──► MeshCore.Web (5080 / 5443) ──mTLS 127.0.0.1:5082──► MeshCore.Api ──TCP 5000──► companion radio
+Phone / browser ──► MeshCore.Web (5080 / 5443) ──127.0.0.1:5082──► MeshCore.Api ──TCP 5000──► companion radio
 ```
 
 ## What you need
 
 | | From a release (recommended) | From source (developers) |
 |---|---|---|
-| Windows | Windows 10 or 11, 64-bit | Windows 10 or 11, or Linux or macOS |
+| Computer | Windows 10 or 11, 64-bit | Windows 10 or 11 (Linux and macOS work with `-SameWindow`) |
 | .NET | **Nothing**: both programs are self-contained | **.NET 10 SDK** (`dotnet --version` shows 10.x) |
-| Download | `MeshCoreComputerClient-<version>-win-x64.zip` from [Releases](https://github.com/RickardPettersson/meshcore-computer-client/releases) | `git clone https://github.com/RickardPettersson/meshcore-computer-client` |
+| Download | `MeshCoreComputerClient-<version>-win-x64.zip` from [Releases](https://github.com/RickardPettersson/meshcore-computer-client/releases), unpacked to a folder such as `C:\MeshCore` | `git clone https://github.com/RickardPettersson/meshcore-computer-client` |
 | Radio | A MeshCore companion running the **WiFi** companion firmware on your network (or USB). Only one program can use it at a time, so close the phone app's connection first. | Same, or the built-in simulator |
 | Ports free on this computer | 5080, 5443 (website), 5081, 5082 (API, this computer only) | Same |
 
+The unpacked release folder looks like this:
+
+```
+start-platform.ps1     starts everything (below)
+api\MeshCore.Api.exe   + appsettings.json: the radio address and the API's settings
+web\MeshCore.Web.exe   + appsettings.json and wwwroot\: the website
+meshcore-cli.exe       diagnostic tool for the radio
+docs\                  this guide and the others
+```
+
+## Set your radio once
+
+Open the API's settings, `api\appsettings.json` (from source: `src\MeshCore.Api\appsettings.json`), and set
+`MeshCore:Connection` to your radio:
+
+```json
+"MeshCore": {
+  "Connection": "192.168.1.212:5000",
+```
+
+Use the radio's IP address and port for WiFi (the companion firmware listens on 5000), or `COM11` for USB. You can also
+skip this and pass `-Radio <address>` each time, or try everything with `-Simulator` first.
+
 ## Quick start: one command
 
-The release zip and the repository both have **`start-platform.ps1`**. It starts both programs, each in its own
-console window, in the right order:
+The release folder and the repository both have **`start-platform.ps1`**. In a PowerShell window, in that folder:
 
 ```powershell
 .\start-platform.ps1
 ```
 
-The first time, it also:
+It:
 
-1. asks for your radio's address and writes it to the API's settings (`MeshCore:Connection`, for example `192.168.1.212:5000`);
-2. starts the API and waits until `/healthz` answers;
-3. **pairs** the website with the API (`MeshCore.Api pair-web --name local`). That creates the website's client
-   certificate in the website's data folder, readable only by your Windows user;
-4. starts the website and opens http://localhost:5080 in your browser.
+1. checks that the four ports are free;
+2. from source only: builds both programs (the first time takes a minute);
+3. starts the API in its own window and waits until it answers (`/healthz`), then shows the radio's state;
+4. starts the website in its own window and opens http://localhost:5080 in your browser.
 
-The first visit asks you to create the Admin account, as in 1.x. Close a window, or press Ctrl+C in it, to stop that program.
+The first visit asks you to create the Admin account. The website moves to HTTPS (port 5443) with its own
+certificate, so the browser warns once. To trust it on this computer and on phones, see
+[SETUP.md](SETUP.md#phones-https-and-install-as-app).
 
-Useful options:
+To stop, press **Ctrl+C** in each window (the website first), or close the windows. Both shut down cleanly.
+
+If Windows refuses to run the script ("running scripts is disabled on this system"), allow it for this one window:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+```
+
+Options:
 
 | Option | Does |
 |---|---|
-| `-Simulator` | Uses the built-in radio simulator instead of a real radio (nothing is transmitted) |
-| `-Radio 192.168.1.212:5000` | Sets or changes the radio address |
-| `-SameWindow` | Runs both in this one window with prefixed output (`[api]`, `[web]`), stopping both on Ctrl+C |
+| `-Simulator` | Uses the built-in radio simulator instead of a real radio (nothing is transmitted). Its data is kept apart, in the API's `data-sim` folder. |
+| `-Radio 192.168.1.212:5000` | Uses this radio for this run (`COM11` for USB), instead of the one in the settings |
+| `-SameWindow` | Runs both programs in this one window, and one Ctrl+C stops both. The console chat is off then (one keyboard, two programs). |
+| `-NoBrowser` | Doesn't open the browser |
+| `-PortOffset 10000` | Adds 10000 to all four ports (15080, 15443, 15081, 15082), for example to try 2.0 while 1.x still runs |
 
 ## Starting them by hand
 
-Start the **API first**, because the website needs it. Open two PowerShell windows.
+Start the **API first**, so the website can reach it. If the website starts first, its pages say "API unreachable"
+and try again every 5 seconds; they carry on by themselves once the API is up. Open two PowerShell windows.
 
 **From a release** (in the unpacked folder):
 
 ```powershell
-.\api\MeshCore.Api.exe --MeshCore:Connection=192.168.1.212:5000
+.\api\MeshCore.Api.exe
 ```
 
 ```powershell
@@ -72,44 +105,61 @@ Start the **API first**, because the website needs it. Open two PowerShell windo
 **From source** (in the repository folder):
 
 ```powershell
-dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=192.168.1.212:5000
+dotnet run --project src/MeshCore.Api
 ```
 
 ```powershell
 dotnet run --project src/MeshCore.Web
 ```
 
-Use `--MeshCore:Connection=simulator` instead of an address to try it without a radio.
+Any setting can be given on the command line, for example `--MeshCore:Connection=simulator` for the API.
 
-**Pairing by hand** (once, if you don't use `start-platform.ps1`). With the API running, open a third window and run:
+**Visual Studio:** open `MeshCore.slnx` and pick **Platform (API + website)** or **Platform with the simulator** next to the
+Start button. These are saved in `MeshCore.slnLaunch` and start both projects together (Visual Studio 2022 17.10 or
+newer). The API also has a **MeshCore.Api (simulator)** launch profile of its own.
 
-```powershell
-.\api\MeshCore.Api.exe pair-web --name local --out .\web\data\api-client.pfx
-```
+## Live updates: the relay account (until S-14)
 
-It prints a one-time password. Put it in the website's settings as `Web:Api:ClientCertificatePassword`, or answer
-the prompt the website shows on its next start. If the website starts unpaired, its window says so and tells you this command.
+Pages update live (new messages, delivery ticks, radio status) through one connection from the website to the API. Until
+the website gets its own certificate (task S-14), that connection signs in with an ordinary account. Without it, the site
+works but shows "Live updates are paused", and pages update when you reload them. To set it up, once:
+
+1. On the website, sign in as the Admin and go to **Settings → Users → Add user**. Name it, for example, `web-relay`,
+   with role **User** (not Admin).
+2. Sign in once as that user and choose its password. The relay can't use an account that still has to change its password.
+3. Give the website the account in `web\appsettings.json` (from source: `src\MeshCore.Web\appsettings.json`), under
+   `Web` → `Relay`: `Username` and `Password`. Or set the environment variables `Web__Relay__Username` and
+   `Web__Relay__Password`. Then restart the website.
+
+The website's window then says `Live updates: connected to the API's hub`.
 
 ## Settings
 
-Each program has its own `appsettings.json` next to it, and its own data folder.
+Each program has its own `appsettings.json` next to it, and its own `data` folder. In a release: `api\data` and `web\data`;
+from source: `src\MeshCore.Api\data` and `src\MeshCore.Web\data`.
 
 | Program | Setting | Default | Meaning |
 |---|---|---|---|
-| Api | `MeshCore:Connection` | (none) | Radio address: `192.168.1.212:5000` for WiFi/TCP, `COM11` for USB, `simulator` |
-| Api | `Kestrel:Endpoints:Internal:Url` | `https://127.0.0.1:5082` | The secured link the website uses |
-| Api | `Api:LocalEndpoint:Enabled` | `true` | Token-only API on `http://127.0.0.1:5081` for your own scripts |
-| Api | `MeshCore:DataDirectory` | `api\data` | Database, users, keys, internal certificates |
-| Web | `Web:ApiBaseUrl` | `https://127.0.0.1:5082` | Where the API's internal endpoint is |
-| Web | `Web:Api:ClientCertificate` | `data\api-client.pfx` | The certificate from pairing |
-| Web | `Kestrel:Endpoints:Web:Url` | `http://0.0.0.0:5080` | Website over HTTP |
+| Api | `MeshCore:Connection` | `192.168.1.212:5000` | Radio address: `IP:port` for WiFi/TCP, `COM11` for USB, `simulator` |
+| Api | `Kestrel:Endpoints:Local:Url` | `http://127.0.0.1:5081` | The REST API for your own scripts (bearer token) |
+| Api | `Kestrel:Endpoints:Internal:Url` | `http://127.0.0.1:5082` | Where the website reaches the API |
+| Api | `MeshCore:DataDirectory` | `data` | Database, users, keys, logs |
+| Web | `Web:ApiBaseUrl` | `http://127.0.0.1:5082` | Where the API's internal endpoint is |
+| Web | `Web:Relay:Username`, `Web:Relay:Password` | (none) | The [relay account](#live-updates-the-relay-account-until-s-14) for live updates |
+| Web | `Kestrel:Endpoints:Web:Url` | `http://0.0.0.0:5080` | Website over HTTP (moves browsers to HTTPS) |
 | Web | `Web:Https:Port` | `5443` | Website over HTTPS, for phones |
+| Web | `Web:DataDirectory` | `data` | The website's keys, HTTPS certificates, logs |
+
+Both write log files to `logs` in their data folder, besides the window.
 
 ## Troubleshooting
 
 | You see | Do this |
 |---|---|
-| Website: "Can't reach the API at https://127.0.0.1:5082" | Start the API first, and check its window for errors |
-| Website: "The API refused this website's certificate" | The website isn't paired, or the pairing was revoked: run `pair-web` again |
+| `start-platform.ps1`: "Ports … are already in use" | MeshCore is already running: 1.x as a window or a service, or another copy. Stop it, or use `-PortOffset 10000`. |
+| `start-platform.ps1`: "MeshCore.Api didn't answer" | Read the API's window: it says why it stopped (for example a settings file with a typo). |
+| Website: "API unreachable" | The API isn't running yet, or has stopped. Start it; the page carries on by itself. |
+| Website: "Live updates are paused" | No [relay account](#live-updates-the-relay-account-until-s-14) yet, or the API was restarted (it resumes by itself). Reloading the page also shows new messages. |
+| The browser warns about the certificate | Expected the first time: the website makes its own. See [SETUP.md](SETUP.md#phones-https-and-install-as-app) to trust it. |
 | API: "Radio busy" / reconnecting every 2 minutes | Another program (often the phone app) is using the companion. Disconnect it. |
-| "Address already in use" | 1.x is still running, as a console window or a service. Stop it first. |
+| "Running scripts is disabled on this system" | Run `Set-ExecutionPolicy -Scope Process Bypass` in that window first. |

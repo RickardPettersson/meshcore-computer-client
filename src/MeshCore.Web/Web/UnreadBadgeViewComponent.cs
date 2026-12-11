@@ -20,7 +20,7 @@ public sealed class UnreadBadgeViewComponent(MeshApiClient api) : ViewComponent
                 var chats = await api.ConversationsAsync(HttpContext.RequestAborted);
                 cached = new UnreadBadgeModel(chats.Sum(c => c.Muted ? 0 : c.Unread), string.Join(',', chats.Where(c => c.Muted).Select(c => c.Key)));
             }
-            catch (ApiException)
+            catch (Exception ex) when (ex is ApiException or ApiUnreachableException)
             {
                 cached = new UnreadBadgeModel(0, "");
             }

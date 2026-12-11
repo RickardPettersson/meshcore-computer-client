@@ -86,6 +86,35 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
 public class WebProgramTests
 {
     [Fact]
+    public async Task With_the_api_down_pages_say_so_and_carry_on_when_it_is_back()
+    {
+        using var api = new ApiFactory();
+        using var web = new WebOnlyFactory(api);
+        web.Api = null; // MeshCore.Api isn't running (yet)
+        using var browser = web.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var page = await browser.GetAsync("/");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, page.StatusCode);
+        Assert.Equal("5", page.Headers.GetValues("Retry-After").Single());
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("API unreachable", html, StringComparison.Ordinal);
+        Assert.Contains("http-equiv=\"refresh\"", html, StringComparison.Ordinal);
+
+        // A page's script gets a problem, not HTML.
+        using var fetch = new HttpRequestMessage(HttpMethod.Get, "/Account/Setup");
+        fetch.Headers.Add("X-Requested-With", "fetch");
+        var problem = await browser.SendAsync(fetch);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, problem.StatusCode);
+        Assert.Equal("application/problem+json", problem.Content.Headers.ContentType?.MediaType);
+
+        // The API starts: the same request now works, with no restart of the website.
+        web.Api = api;
+        var again = await browser.GetAsync("/");
+        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        Assert.Equal("/Account/Setup", again.Headers.Location?.OriginalString);
+    }
+
+    [Fact]
     public async Task The_website_alone_sets_up_signs_in_and_shows_pages_from_the_api_program()
     {
         using var api = new ApiFactory();

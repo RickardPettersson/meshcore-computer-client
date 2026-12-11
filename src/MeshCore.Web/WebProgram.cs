@@ -38,6 +38,7 @@ public sealed class WebProgram
         }
         app.UseStatusCodePagesWithReExecute("/Account/Status/{0}");
         app.UseMeshCoreSecurityHeaders();
+        app.UseMeshCoreApiUnreachablePage(); // the API program is down or starting: say so and retry, don't fail
         app.UseMeshCoreHttpsRedirect(https, webHttpPort: null);
         app.UseStaticFiles();
         // The REST API is another program. Say so, instead of sending the caller to the sign-in page.

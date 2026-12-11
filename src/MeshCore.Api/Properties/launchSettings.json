@@ -8,6 +8,15 @@
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       }
+    },
+    "MeshCore.Api (simulator)": {
+      "commandName": "Project",
+      "commandLineArgs": "--MeshCore:Connection=simulator --MeshCore:DataDirectory=data-sim",
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
     }
   }
 }

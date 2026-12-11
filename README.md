@@ -39,7 +39,14 @@ Developer reference for the radio protocol, with pinned firmware sources: [docs/
 
 ## Run (development)
 
-The app is two programs: `MeshCore.Api` (the radio, the database and the REST API) and `MeshCore.Web` (the website).
+The quickest way, from the repository folder (builds both programs, starts them in order, opens the browser):
+
+```powershell
+.\start-platform.ps1                          # the radio in src/MeshCore.Api/appsettings.json
+.\start-platform.ps1 -Radio 192.168.1.212:5000
+```
+
+The whole guide, for a release and from source, is [RUN-LOCAL.md](docs/RUN-LOCAL.md). By hand: the app is two programs: `MeshCore.Api` (the radio, the database and the REST API) and `MeshCore.Web` (the website).
 Start the API first, in its own terminal. Set the radio address in `src/MeshCore.Api/appsettings.json`
 (`MeshCore:Connection`), or pass it on the command line:
 
@@ -132,9 +139,15 @@ or as `?access_token=` for WebSockets. It sends `message` (new message or delive
 The built-in simulator acts like a companion radio. It has contacts, channels, nodes that chat now and then, ACKs, and occasional replies.
 Nothing is transmitted.
 
+```powershell
+.\start-platform.ps1 -Simulator
+```
+
+Or by hand, in two terminals (see [RUN-LOCAL.md](docs/RUN-LOCAL.md)):
+
 ```bash
 dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator --MeshCore:DataDirectory=data-sim
-dotnet run --project src/MeshCore.Web     # in a second terminal
+dotnet run --project src/MeshCore.Web
 ```
 
 ## Diagnostic CLI

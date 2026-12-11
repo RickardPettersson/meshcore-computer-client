@@ -8,6 +8,8 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- App code: no ConfigureAwait needed (no sync context in ASP.NET Core). -->
     <NoWarn>$(NoWarn);CA2007</NoWarn>
+    <!-- Local data folders from dotnet run (data, data-sim, ...): databases, keys, users. Never build or publish them. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);data/**;data-*/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

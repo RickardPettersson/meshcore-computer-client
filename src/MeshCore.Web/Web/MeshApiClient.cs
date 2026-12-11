@@ -19,6 +19,17 @@ public sealed class ApiException(HttpStatusCode status, string title, string? de
 }
 
 /// <summary>
+/// The API program couldn't be reached at all: not running, still starting, or not answering in time. Unlike
+/// <see cref="ApiException"/> (the API answered and refused), nothing the user did caused it; pages show "API unreachable"
+/// and retry (<see cref="WebSetup.UseMeshCoreApiUnreachablePage"/>).
+/// </summary>
+public sealed class ApiUnreachableException(Uri? api, Exception inner)
+    : Exception($"The MeshCore API at {api} can't be reached: {inner.Message}", inner)
+{
+    public Uri? Api { get; } = api;
+}
+
+/// <summary>
 /// The website's only way to data: a typed client for <c>/api/v1</c>. The MVC side is a
 /// Backend-for-Frontend; it never touches the radio or database directly.
 /// </summary>
@@ -252,7 +263,19 @@ public sealed class MeshApiClient(HttpClient http)
 
     private async Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var response = await http.SendAsync(request, ct);
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, ct);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is null)
+        {
+            throw new ApiUnreachableException(http.BaseAddress, ex); // no answer at all, e.g. connection refused
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new ApiUnreachableException(http.BaseAddress, ex); // the HttpClient's own timeout
+        }
         if (response.IsSuccessStatusCode)
         {
             return response;

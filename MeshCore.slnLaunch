@@ -1,0 +1,16 @@
+[
+  {
+    "Name": "Platform (API + website)",
+    "Projects": [
+      { "Path": "src\\MeshCore.Api\\MeshCore.Api.csproj", "Action": "Start", "DebugTarget": "MeshCore.Api" },
+      { "Path": "src\\MeshCore.Web\\MeshCore.Web.csproj", "Action": "Start", "DebugTarget": "MeshCore.Web" }
+    ]
+  },
+  {
+    "Name": "Platform with the simulator",
+    "Projects": [
+      { "Path": "src\\MeshCore.Api\\MeshCore.Api.csproj", "Action": "Start", "DebugTarget": "MeshCore.Api (simulator)" },
+      { "Path": "src\\MeshCore.Web\\MeshCore.Web.csproj", "Action": "Start", "DebugTarget": "MeshCore.Web" }
+    ]
+  }
+]
