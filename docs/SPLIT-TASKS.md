@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 7 |
+| ✅ done | 8 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 17 |
+| ⬜ to do | 16 |
 
 ---
 
@@ -69,7 +69,7 @@ Fix what it finds. Known cases:
 **Done when:** the test is in CI and passes.
 
 **Result:**
-- `tests/MeshCore.Host.Tests/WebArchitectureTests.cs` reads the compiled website code with Mono.Cecil, method bodies included:
+- `tests/MeshCore.Host.Tests/WebArchitectureTests.cs` (in `tests/MeshCore.Web.Tests` since S-08) reads the compiled website code with Mono.Cecil, method bodies included:
   - `MeshCore.Host.Web*` controllers, filters and view models;
   - the compiled Razor views.
 - It fails on any use of:
@@ -238,7 +238,7 @@ dotnet run --project src/MeshCore.Web
 - **Tests:** `LiveRelayTests`, 4 cases: events reach a browser through the relay; an API restart pauses, then resumes on
   the same browser connection; no relay account means paused; the browser hub needs a signed-in user. The first three
   were checked to fail when forwarding or sign-in is broken. All 306 pass.
-### S-08 ⬜ Split the tests
+### S-08 ✅ Split the tests (`52ded62`)
 - Create `MeshCore.Api.Tests` (the API, auth and radio tests from `MeshCore.Host.Tests`).
 - Create `MeshCore.Web.Tests` (the page tests). These host the API with `WebApplicationFactory<ApiProgram>` and point the
   website's `HttpClient` at its in-memory handler, so page tests still exercise the real API.
@@ -246,10 +246,32 @@ dotnet run --project src/MeshCore.Web
 
 **Done when:** all tests from 1.x pass in their new homes (count them: 279 at v1.4.0) and CI runs the new projects.
 
+**Result:**
+- `MeshCore.Host.Tests` is gone. Its 172 tests moved, none dropped or duplicated:
+  - **`MeshCore.Api.Tests`, 96 tests:** REST API, sign-in and rate limits, radio, store, battery log, images and the API's
+    hub. References only `MeshCore.Api`.
+  - **`MeshCore.Web.Tests`, 76 tests:** pages, the relay, the website's own code (charts, links, view models), the
+    architecture test and HTTPS certificates. References `MeshCore.Web`, plus `MeshCore.Api` only to run it in tests.
+- **Page tests run the two programs separately.** `SiteFactory` now starts `MeshCore.Api` (`ApiFactory`) and
+  `MeshCore.Web` (`WebOnlyFactory`) in memory. The website's API client and relay go to the API's in-memory handler from
+  loopback, so every page test exercises the real API.
+  - Five files mixed page and API tests, so they were split by test method. The page halves are `*PageTests.cs` and
+    `BatteryWebTests.cs`.
+  - One test changed, because it described the combined app. "The website cookie does not open the API" now checks that
+    the website answers 404 for `/api` and that the API refuses the website's cookie with 401.
+- **New `EndToEndTests`:** both programs on free loopback ports with real Kestrel sockets (`UseKestrel`, new in .NET 10).
+  A browser signs in with the website's form and opens `/hubs/mesh` over a WebSocket only. A radio message then reaches
+  it through the relay. With a wrong relay password the test fails, as it should.
+- **Counts:** Protocol 91, Client 43, Api 96, Web 77, total 307. That is the 279 from v1.4.0, plus the tests added in
+  S-03 to S-08. CI needed no change: `build/test.ps1` runs the whole solution, which lists the new projects.
+- **Not covered:** the combined `MeshCore.Host` no longer has tests of its own wiring (for example the cookie-or-bearer
+  scheme). CI still builds it, and S-09 deletes it.
+
 ### S-09 ⬜ Remove `MeshCore.Host`
 Delete the project and update `MeshCore.slnx`, `build/package.ps1`, `build/test.ps1`, `build/take-screenshots.cs` and
 both workflows so they build the two apps.
-- Rename the namespaces `MeshCore.Host.*` to `MeshCore.Api.*` and `MeshCore.Web.*`.
+- Rename the namespaces `MeshCore.Host.*` to `MeshCore.Api.*` and `MeshCore.Web.*`, including the tests' `MeshCore.Host.Tests`
+  (kept through S-08 so the split was file moves only).
 
 **Done when:** a clean clone builds and tests with `dotnet test MeshCore.slnx`, and nothing refers to `MeshCore.Host`.
 
