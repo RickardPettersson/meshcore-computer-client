@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 14 |
+| ✅ done | 15 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 8 |
+| ⬜ to do | 7 |
 | — removed | 2 |
 
 ---
@@ -572,7 +572,7 @@ changes both and the site works after the restart.
   - from source: the same, into the two `appsettings.Local.json` files. A 2 MB request to the API got 413 and
     `no-store` was there.
 - **Tests:** 360 pass, 7 of them new (`HardeningTests`, and `--status` for the website).
-### S-15 ⬜ HTTPS for two computers, and safe endpoint binding
+### S-15 ✅ HTTPS for two computers, and safe endpoint binding (`8d9778d`)
 - The API refuses to start if `Internal` binds to a non-loopback address over plain HTTP, or `Local` binds to anything
   but loopback (`Api:LocalEndpoint:Enabled`, default `true`, turns it off).
 - With HTTPS on `Internal`: the API creates its own certificate for it (separate from the LAN HTTPS certificate;
@@ -584,6 +584,42 @@ changes both and the site works after the restart.
 **Done when:** two programs on different addresses work over HTTPS with the pinned thumbprint; a wrong thumbprint
 fails with a clear message; a LAN bind over plain HTTP stops startup with a clear message.
 
+**Result:**
+- **Binding rules** (`EndpointBinding` in `MeshCore.Api/Hosting/InternalEndpoint.cs`), checked before anything starts:
+  - every endpoint but `Internal` counts as the local one (untagged connections are treated as Local), so it must
+    listen on `127.0.0.1`, `::1` or `localhost`. Wildcards (`*`, `+`, `0.0.0.0`, `::`) and names are refused;
+  - `Internal` over `http://` must be on loopback; over `https://` it may listen anywhere;
+  - `Api:LocalEndpoint:Enabled` = `false` leaves the local endpoint out of Kestrel's settings (a filtered copy, as
+    configuration keys can't be removed) and out of the check.
+- **The internal certificate** (`InternalCertificate`): ECDSA P-256, signed by a throwaway authority, ten years, in
+  `data/internal-https/internal.pfx` with its password encrypted by the API's key ring (`HostingSetup.KeyRing`, now
+  shared with the settings encryption). Its names are localhost, the loopback addresses, the computer's name, the
+  endpoint's own host and `Api:Internal:HostNames`. It's remade only when missing, within 30 days of expiry, or when
+  the names change. The API logs its thumbprint at start.
+- **Found and fixed:** Kestrel fills in a default certificate before the endpoint's own setup runs, so at first the
+  API served the .NET development certificate and the pin failed. The API's certificate now always wins, unless the
+  endpoint's settings name a certificate themselves.
+- **Commands:** `website-password` prints the thumbprint and the matching `api-password --thumbprint` line;
+  `website-password --thumbprint` prints it alone (exit code 1 when the endpoint isn't HTTPS).
+  `api-password --thumbprint <it>` stores `Web:Api:CertificateThumbprint` (normalized: no colons, upper case), and
+  `--check` says when the certificate doesn't match.
+- **The website** (`ApiCertificatePin`, `ApiCertificateHandler`): the API client's and the relay's handler accept only
+  the pinned certificate, compared in constant time; the relay's WebSocket uses the same check. Without a pin the
+  normal checks apply. A refused certificate gives the page "The API's certificate doesn't match" with both
+  thumbprints, and the website sends nothing. It refuses to start with `http://` to another computer or a malformed
+  thumbprint.
+- **Tried by hand** with both programs from source:
+  - the three refusals (API: website port on `0.0.0.0` over HTTP, scripts port on `0.0.0.0`; website: `http://` to a LAN
+    address): exit code 1 with the messages;
+  - the API's website port at `https://127.0.0.2:15082` (another address than the website's), set up with
+    `website-password --thumbprint` and the pipe with `api-password --thumbprint`: the relay connected over HTTPS,
+    pages worked, and curl without the pin was refused;
+  - a wrong thumbprint: the page with both thumbprints, the relay saying why, `--check` naming the API's thumbprint,
+    and no password reached the API.
+  - Not tried: two physical computers on the LAN (binding a LAN address could raise a Windows Firewall prompt).
+- **Tests:** 383 pass, 23 of them new (`EndpointBindingTests`, the website's link and thumbprint tests, and an
+  end-to-end test over real sockets: the right pin works for pages and the relay's WebSocket; another pin, or none,
+  gets the certificate page).
 ### S-16 ⬜ Security test suite *(parallel with S-12 … S-15, finished last)*
 `MeshCore.Security.Tests` runs both programs on real loopback sockets. It covers:
 - no password, a wrong password, a wrong username, an empty password;
