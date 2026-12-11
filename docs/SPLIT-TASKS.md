@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 6 |
+| ✅ done | 7 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 18 |
+| ⬜ to do | 17 |
 
 ---
 
@@ -202,7 +202,7 @@ dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator
 dotnet run --project src/MeshCore.Web
 ```
 
-### S-07 ⬜ Live updates through the website
+### S-07 ✅ Live updates through the website (`bf10c82`)
 - `MeshCore.Web` hosts `/hubs/mesh` for browsers (cookie auth, as today).
 - A hosted service, `ApiHubRelay`, keeps one SignalR client connection to the API hub and forwards `message`, `radio`,
   `contacts` and `channels` events to the browser hub.
@@ -212,6 +212,32 @@ dotnet run --project src/MeshCore.Web
 **Done when:** a message received by the simulator appears live in two browsers, and restarting the API shows
 "reconnecting", then live updates resume without a page reload.
 
+**Result:**
+- **`LiveHub`** (`Web/LiveUpdates.cs`) is the browsers' `/hubs/mesh` in `MeshCore.Web`, with cookie sign-in and the `User`
+  policy. A browser that connects is told at once whether live updates are flowing (the new `relay` event,
+  `{ live: true|false }`).
+- **`ApiHubRelay`** keeps one SignalR connection to the API's `/api/v1/hub` and forwards `message`, `radio`, `contacts`
+  and `channels` unchanged.
+  - When the API goes away it tells the browsers (`live: false`) and retries after 1, 2, 5, 10, then every 30 seconds.
+  - When it's back it sends `live: true`, and the pages catch up (chat, chat list, unread count).
+  - It signs in again when its token expires or is refused, for example after a password change or a new API install.
+- **Pages:** a "Live updates are paused" notice appears while updates aren't flowing, and the chat's "live" mark hides.
+  The combined `MeshCore.Host` never sends `relay`, so nothing changes there.
+- **The relay's account (until S-14):** `Web:Relay:Username` and `Web:Relay:Password`. Without them the website works,
+  logs a warning, and pages show live updates as paused. To set it up:
+  1. In the website, Settings → Users → Add user: for example `web-relay`, role **User**, not Admin.
+  2. Sign in once as that user and set its own password; the relay can't use an account with a pending change.
+  3. Give the website the account, for example as environment variables `Web__Relay__Username` and
+     `Web__Relay__Password`, and restart it.
+- **Checked by hand:** `MeshCore.Api` with the simulator and `MeshCore.Web` with a relay account, as two programs, over
+  real sockets (WebSockets).
+  - A message sent in one tab appeared live in another, and a simulator message arrived live.
+  - Stopping the API showed the paused notice; the relay logged the refused connections and retried.
+  - Starting the API again reconnected within 10 seconds. The notice went away without a reload, and the next message
+    arrived live.
+- **Tests:** `LiveRelayTests`, 4 cases: events reach a browser through the relay; an API restart pauses, then resumes on
+  the same browser connection; no relay account means paused; the browser hub needs a signed-in user. The first three
+  were checked to fail when forwarding or sign-in is broken. All 306 pass.
 ### S-08 ⬜ Split the tests
 - Create `MeshCore.Api.Tests` (the API, auth and radio tests from `MeshCore.Host.Tests`).
 - Create `MeshCore.Web.Tests` (the page tests). These host the API with `WebApplicationFactory<ApiProgram>` and point the

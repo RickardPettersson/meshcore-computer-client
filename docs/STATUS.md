@@ -16,7 +16,7 @@ Phase 5  Website (MVC BFF)           ██████████  done
 Phase 6  Live chat UI                ██████████  done
 Phase 7  Advanced radio features     ██████████  done
 Phase 8  Polish + packaging          ██████████  done
-Phase 9  Split: API + website        ░░░░░░░░░░  in progress (6 of 24 tasks)
+Phase 9  Split: API + website        ░░░░░░░░░░  in progress (7 of 24 tasks)
 ```
 
 | # | Phase | Status | Result |
@@ -29,7 +29,7 @@ Phase 9  Split: API + website        ░░░░░░░░░░  in progress
 | 6 | Live chat UI | ✅ Done | SignalR live updates, delivery ticks that update by themselves, per-user unread badges, toasts, sending without reload, catch-up after reconnect, PWA manifest + offline page, radio simulator |
 | 7 | Advanced features | ✅ Done | Node settings (name, location, LoRa, TX power, tuning, preferences), contact cards (export/import), favourites, rename, heard-nodes list, repeater login/status/telemetry/trace, remote CLI in the chat, private key backup/restore |
 | 8 | Polish | ✅ Done | HTTPS for phones (own local CA + site certificate, help page to install it), daily log files, Windows service / systemd, single-file builds for Windows, Linux and Raspberry Pi, setup guide |
-| 9 | Split: API + website | 🔄 In progress (6/24) | Two apps, `MeshCore.Api` (Web API) and `MeshCore.Web` (MVC), with a mutual-TLS link and certificate-bound tokens between them. Plan: [SPLIT-PLAN.md](SPLIT-PLAN.md), tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md). Done: S-01 (shared `MeshCore.Contracts`), S-02 (shared `MeshCore.Hosting` with a reusable certificate issuer), S-03 (architecture test: the website uses only the API), S-04 (sign-in limits per browser, no loopback exemption), S-05 (the `MeshCore.Api` program) and S-06 (the `MeshCore.Web` program). Both run on their own; `MeshCore.Host` still runs them together until S-09. Next task: **S-07** (live updates through the website) |
+| 9 | Split: API + website | 🔄 In progress (7/24) | Two apps, `MeshCore.Api` (Web API) and `MeshCore.Web` (MVC), with a mutual-TLS link and certificate-bound tokens between them. Plan: [SPLIT-PLAN.md](SPLIT-PLAN.md), tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md). Done: S-01 (shared `MeshCore.Contracts`), S-02 (shared `MeshCore.Hosting` with a reusable certificate issuer), S-03 (architecture test: the website uses only the API), S-04 (sign-in limits per browser, no loopback exemption), S-05 (the `MeshCore.Api` program), S-06 (the `MeshCore.Web` program) and S-07 (live updates through the website's relay). Both run on their own; `MeshCore.Host` still runs them together until S-09. Next task: **S-08** (split the tests) |
 
 **Since the 8 phases:** Windows releases built by GitHub Actions (no .NET needed), CI with test failures as annotations,
 the Heltec V4 WiFi guide, tap a channel sender to message them privately (with a help page for senders who aren't contacts yet),
