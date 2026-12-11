@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 5 |
+| ✅ done | 6 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 19 |
+| ⬜ to do | 18 |
 
 ---
 
@@ -151,7 +151,7 @@ existing API tests pass against it.
   - The architecture test now also forbids the website from using the `MeshCore.Api` assembly. It was checked to fail when
     a website class uses `MeshRadio`.
   - 4 new tests (`ApiProgramTests`), and all 299 pass.
-### S-06 ⬜ Create `MeshCore.Web`
+### S-06 ✅ Create `MeshCore.Web` (`5be5275`)
 New `Microsoft.NET.Sdk.Web` MVC project, with its own `--self-check` for the release smoke test.
 - Move `Web/`, `Views/`, `wwwroot/`, `libman.json`, the LAN HTTPS setup (5080/5443, `/Account/Certificate`), the
   security headers and the cookie and antiforgery setup.
@@ -161,6 +161,46 @@ New `Microsoft.NET.Sdk.Web` MVC project, with its own `--self-check` for the rel
 
 **Done when:** with the API from S-05 running, every page works in the simulator at phone and desktop size, and the
 architecture test from S-03 runs against this project.
+
+**Result:**
+- **New project `src/MeshCore.Web`** (`MeshCore.Web.exe`): `Web/`, `Views/`, `wwwroot/` and `libman.json` moved there
+  unchanged. It references only `MeshCore.Contracts` and `MeshCore.Hosting`, so the compiler now enforces what the S-03
+  test checked.
+- **`WebProgram`** is the website's entry point: LAN HTTP 5080 and HTTPS 5443 with its own certificate, the security
+  headers, the setup gate, and `/api` answered with "The REST API isn't on this port". `Web:ApiBaseUrl` defaults to the
+  API's internal endpoint, `http://127.0.0.1:5082`. Its data folder (`Web:DataDirectory`, default `data`) holds only its
+  keys, HTTPS certificates and logs.
+- **Sign-in is split:**
+  - The API accepts only bearer tokens; its cookie scheme and the bearer-or-cookie switch are gone.
+  - The website has its own cookie (`AddMeshCoreWebAuth`) and its own sign-in limit per browser.
+  - The policies come from one place, `AuthorizationSetup` in `MeshCore.Hosting`, which now references Contracts.
+- **`--self-check`** for the release smoke test: it issues an RSA site certificate and an ECDSA client certificate, and
+  counts the compiled views (37).
+- **Found by the split:** the image upload limit was a constant of the API's `ImageUploadOptions`. Constants are copied
+  into the code that uses them, so the S-03 scan couldn't see it. It is now `ImageLimits.MaxRequestBytes` in Contracts.
+- **`MeshCore.Host` stays the combined app** until S-09. It runs both programs' setups in one process, with the
+  bearer-or-cookie switch in its own `Program.cs`. `StaticWebAssetBasePath=/` serves the website's files at the root
+  there. The win-x64 and linux-x64 builds have the same files as before (69 in `wwwroot`), and `--self-check` passes.
+- **Checked by hand:**
+  - Setup: `MeshCore.Api` with the simulator and `MeshCore.Web` side by side, as two programs.
+  - All 26 pages load: the dashboard, chats, every contact and channel, the map, device, battery, settings, users and the
+    certificate help.
+  - Sending a chat message works. Phone and desktop layouts are fine, and HTTPS and the redirect work.
+  - **Not yet:** live updates. The browser's `/hubs/mesh` gives 404 until S-07 adds it to the website, so pages show
+    "not live" and update on reload.
+- **Tests:** `WebOnlyFactory` hosts `MeshCore.Web` alone against `MeshCore.Api` alone. 3 new tests (`WebProgramTests`)
+  cover setup, sign-in and pages, `/api` not served, and the sign-in limit. The architecture test now scans the whole
+  `MeshCore.Web` assembly. All 302 pass.
+
+Try it from source, in two consoles. The full guide comes to RUN-LOCAL.md in S-10. A 1.x install already uses 5080, 5081 and 5443, so stop it first or pass other ports.
+
+```powershell
+dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator
+```
+
+```powershell
+dotnet run --project src/MeshCore.Web
+```
 
 ### S-07 ⬜ Live updates through the website
 - `MeshCore.Web` hosts `/hubs/mesh` for browsers (cookie auth, as today).

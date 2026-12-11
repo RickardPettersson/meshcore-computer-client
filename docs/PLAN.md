@@ -69,9 +69,10 @@ meshcore-computer-client/
 │  ├─ MeshCore.Api/           # the API program (Phase 9, S-05): radio, auth, images, live updates
 │  │  ├─ Api/                 # REST API controllers  → /api/v1/*, and ApiServer (the whole API setup)
 │  │  └─ Auth/ Radio/ Images/ Realtime/
-│  └─ MeshCore.Host/          # the combined console app until S-09: runs the API and the website
-│     ├─ Web/                 # MVC controllers, views, BFF proxy
-│     └─ wwwroot/             # Bootstrap 5.3, Bootstrap Icons, site.js/css
+│  ├─ MeshCore.Web/           # the website program (Phase 9, S-06): pages over the API, no radio or database
+│  │  ├─ Web/ Views/          # MVC controllers, views, BFF proxy (MeshApiClient)
+│  │  └─ wwwroot/             # Bootstrap 5.3, Bootstrap Icons, site.js/css
+│  └─ MeshCore.Host/          # the combined console app until S-09: runs the API and the website in one process
 ├─ tools/
 │  └─ MeshCore.Cli/           # meshcore-cli: diagnostic console (ports, info, contacts, channels, listen, send)
 └─ tests/
