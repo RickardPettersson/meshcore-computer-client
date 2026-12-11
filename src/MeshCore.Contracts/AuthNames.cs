@@ -17,6 +17,19 @@ public static class MeshClaims
     public const string Role = "role";
     public const string SecurityStamp = "sstamp";
     public const string MustChangePassword = "mcp";
+
+    /// <summary>The website's name (<c>Api:Website:Username</c>) on the website's own identity, see <see cref="MeshRoles.Website"/>.</summary>
+    public const string ClientId = "client_id";
+}
+
+/// <summary>Roles that aren't a <see cref="UserRole"/>.</summary>
+public static class MeshRoles
+{
+    /// <summary>
+    /// The website itself, signed in to the API with the website password (no user). It may use the anonymous auth endpoints
+    /// on a browser's behalf and receive live updates, and nothing else: every user policy refuses it.
+    /// </summary>
+    public const string Website = "WebFrontend";
 }
 
 /// <summary>HTTP headers between the website and the API.</summary>
@@ -27,6 +40,12 @@ public static class MeshHeaders
     /// and believes it only from the website (see <c>ClientAddress</c> in the API).
     /// </summary>
     public const string ClientIp = "X-MeshCore-Client-IP";
+
+    /// <summary>
+    /// The signed-in user's access token, on calls from the website to the API's internal endpoint. The <c>Authorization</c>
+    /// header carries the website password there (HTTP Basic), so the user's token travels in this one.
+    /// </summary>
+    public const string User = "X-MeshCore-User";
 }
 
 public static class AuthPolicies
@@ -39,6 +58,9 @@ public static class AuthPolicies
 
     /// <summary>Signed in, even with a pending forced password change (only for change-password and "me").</summary>
     public const string SignedIn = "SignedIn";
+
+    /// <summary>Live updates (the hub): a <see cref="User"/>, or the website itself (<see cref="MeshRoles.Website"/>).</summary>
+    public const string LiveUpdates = "LiveUpdates";
 
     /// <summary>Rate-limit policy for anonymous auth endpoints.</summary>
     public const string AuthRateLimit = "auth";

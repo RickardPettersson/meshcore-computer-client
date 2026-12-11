@@ -76,7 +76,11 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
             var api = web.Api ?? throw new HttpRequestException("Connection refused (the API is down).", null, null);
             // Not disposed here: a long-polling response may still be streaming from it.
 #pragma warning disable CA2000
-            var invoker = new HttpMessageInvoker(api.Server.CreateHandler(http => http.Connection.RemoteIpAddress = IPAddress.Loopback));
+            var invoker = new HttpMessageInvoker(api.Server.CreateHandler(http =>
+            {
+                http.Connection.RemoteIpAddress = IPAddress.Loopback;
+                ApiFactory.ArriveOn(http, MeshCore.Api.Auth.ApiEndpointKind.Internal); // the website uses the API's internal endpoint
+            }));
 #pragma warning restore CA2000
             return await invoker.SendAsync(request, cancellationToken);
         }

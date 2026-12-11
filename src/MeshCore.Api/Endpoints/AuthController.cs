@@ -71,7 +71,7 @@ public sealed class AuthController(UserService users, TokenService tokens, TimeP
 
     private TokenResponse Token(UserAccount user)
     {
-        var token = tokens.Issue(user);
+        var token = tokens.Issue(user, TokenService.AudienceFor(ApiEndpoint.Of(HttpContext)));
         return new TokenResponse(token.AccessToken, "Bearer", token.ExpiresAt, UserResponse.From(user, time.GetUtcNow()));
     }
 }

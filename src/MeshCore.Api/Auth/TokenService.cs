@@ -39,9 +39,17 @@ public sealed record IssuedToken(string AccessToken, DateTimeOffset ExpiresAt);
 public sealed class TokenService(JwtKeyProvider keys, IOptions<AuthOptions> options, TimeProvider time)
 {
     public const string Issuer = "MeshCoreComputerClient";
-    public const string Audience = "MeshCore.Api";
 
-    public IssuedToken Issue(UserAccount user)
+    /// <summary>Tokens issued through the website (internal endpoint): valid only there, with the website password.</summary>
+    public const string WebsiteAudience = "meshcore-web";
+
+    /// <summary>Tokens issued to your own scripts (local endpoint): valid only there.</summary>
+    public const string LocalAudience = "meshcore-local";
+
+    public static string AudienceFor(ApiEndpointKind endpoint) =>
+        endpoint == ApiEndpointKind.Internal ? WebsiteAudience : LocalAudience;
+
+    public IssuedToken Issue(UserAccount user, string audience)
     {
         ArgumentNullException.ThrowIfNull(user);
         var now = time.GetUtcNow();
@@ -49,7 +57,7 @@ public sealed class TokenService(JwtKeyProvider keys, IOptions<AuthOptions> opti
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = Issuer,
-            Audience = Audience,
+            Audience = audience,
             IssuedAt = now.UtcDateTime,
             NotBefore = now.UtcDateTime,
             Expires = expires.UtcDateTime,
@@ -69,7 +77,7 @@ public sealed class TokenService(JwtKeyProvider keys, IOptions<AuthOptions> opti
     public TokenValidationParameters ValidationParameters() => new()
     {
         ValidIssuer = Issuer,
-        ValidAudience = Audience,
+        ValidAudiences = [WebsiteAudience, LocalAudience], // and the endpoint must match: AuthSetup
         IssuerSigningKeyResolver = (_, _, _, _) => [keys.SigningKey],
         ValidAlgorithms = [SecurityAlgorithms.HmacSha512],
         NameClaimType = MeshClaims.Username,

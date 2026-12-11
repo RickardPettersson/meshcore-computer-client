@@ -34,6 +34,41 @@ public sealed class ApiFactory : MeshAppFactory<ApiProgram>
         var token = await tokenResponse.Content.ReadFromJsonAsync<JsonElement>(Json);
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.GetProperty("accessToken").GetString());
     }
+
+    /// <summary>A password long enough for the API (tests only).</summary>
+    public const string WebsitePassword = "test-website-password-0123456789abcdef";
+
+    /// <summary>
+    /// Makes a request look as if it came in on one of the API's Kestrel endpoints (Kestrel tags the connection; the in-memory
+    /// test server has no endpoints). Untagged requests count as the local endpoint.
+    /// </summary>
+    internal static void ArriveOn(Microsoft.AspNetCore.Http.HttpContext http, Auth.ApiEndpointKind endpoint)
+    {
+        var feature = http.Features.Get<Microsoft.AspNetCore.Connections.Features.IConnectionItemsFeature>() ?? new ConnectionItems();
+        feature.Items[Auth.ApiEndpoint.ItemKey] = endpoint;
+        http.Features.Set(feature);
+    }
+
+    /// <summary>A client on the internal endpoint, from this computer, with the website password when given.</summary>
+    public HttpClient WebsiteClient(string? password = WebsitePassword, string username = "website")
+    {
+        var client = new HttpClient(Server.CreateHandler(http =>
+        {
+            http.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
+            ArriveOn(http, Auth.ApiEndpointKind.Internal);
+        })) { BaseAddress = new Uri("http://localhost") };
+        if (password is not null)
+        {
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+                Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{username}:{password}")));
+        }
+        return client;
+    }
+
+    private sealed class ConnectionItems : Microsoft.AspNetCore.Connections.Features.IConnectionItemsFeature
+    {
+        public IDictionary<object, object?> Items { get; set; } = new Dictionary<object, object?>();
+    }
 }
 
 /// <summary>

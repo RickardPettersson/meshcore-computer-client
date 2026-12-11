@@ -12,7 +12,7 @@ namespace MeshCore.Api.Realtime;
 /// Mapped twice: <c>/hubs/mesh</c> for the website (cookie) and <c>/api/v1/hub</c> for API clients
 /// (bearer token, or <c>?access_token=</c> for WebSockets).
 /// </summary>
-[Authorize(AuthPolicies.User)]
+[Authorize(AuthPolicies.LiveUpdates)] // a user, or the website itself (its relay forwards to every browser)
 public sealed class MeshHub : Hub
 {
     public const string WebPath = MeshHubNames.WebPath;

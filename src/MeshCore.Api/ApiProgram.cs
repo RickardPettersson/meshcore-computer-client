@@ -1,3 +1,4 @@
+using MeshCore.Api.Auth;
 using MeshCore.Api.Endpoints;
 using MeshCore.Api.Hosting;
 using MeshCore.Hosting;
@@ -22,13 +23,21 @@ public sealed class ApiProgram
         {
             return SelfCheck.Run(); // used by the release build: do the native libraries load on this platform?
         }
+        if (args.Length > 0 && args[0] == WebsitePasswordCommand.Name)
+        {
+            return await WebsitePasswordCommand.RunAsync(args); // makes the website password (docs/WEBSITE-PASSWORD.md)
+        }
 
         var builder = WebApplication.CreateBuilder(HostingSetup.Options(args)).AddLocalSettingsFile();
         var dataDirectory = builder.DataDirectory();
         try
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
-            builder.UseEncryptedSettings(dataDirectory, "Api:Website:Password");
+            builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey);
+            if (WebsitePassword.Problem(builder.Configuration) is { } problem)
+            {
+                throw new SettingsException(problem);
+            }
         }
         catch (SettingsException ex)
         {
@@ -37,6 +46,7 @@ public sealed class ApiProgram
         }
         builder.AddMeshCoreHosting(dataDirectory, websiteHttps: false); // service support and log files
         builder.AddMeshCoreApiServer(dataDirectory);
+        builder.TagKestrelEndpoints(); // which port a request came in on: Local (scripts) or Internal (the website)
 
         var app = builder.Build();
         app.LogEncryptedSettings();
@@ -48,6 +58,7 @@ public sealed class ApiProgram
         app.UseWhen(http => !IsApiPath(http.Request.Path), notHere => notHere.Run(http =>
             Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found",
                 detail: "This is the MeshCore API. Its endpoints are under /api/v1; the website is a separate program.").ExecuteAsync(http)));
+        app.UseMeshCoreWebsiteAuth(); // the website password on the internal endpoint, before anything else looks at the caller
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();

@@ -42,6 +42,7 @@ public static class AuthSetup
             });
 
         services.AddMeshCorePolicies();
+        services.AddMeshCoreWebsiteAuth();
 
         services.AddRateLimiter(o =>
         {
@@ -68,6 +69,14 @@ public static class AuthSetup
     /// </summary>
     private static async Task RejectRevokedTokensAsync(TokenValidatedContext context)
     {
+        // A token works only on the endpoint it was issued on, so one taken from the website is useless to a script,
+        // and the reverse.
+        var expected = TokenService.AudienceFor(ApiEndpoint.Of(context.HttpContext));
+        if (context.Principal?.FindFirst("aud")?.Value != expected)
+        {
+            context.Fail("The token was issued for the other endpoint.");
+            return;
+        }
         var users = context.HttpContext.RequestServices.GetRequiredService<UserService>();
         var id = context.Principal?.FindFirst(MeshClaims.UserId)?.Value;
         var stamp = context.Principal?.FindFirst(MeshClaims.SecurityStamp)?.Value;
