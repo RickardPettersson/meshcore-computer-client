@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 8 |
+| ✅ done | 9 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 16 |
+| ⬜ to do | 15 |
 
 ---
 
@@ -267,13 +267,44 @@ dotnet run --project src/MeshCore.Web
 - **Not covered:** the combined `MeshCore.Host` no longer has tests of its own wiring (for example the cookie-or-bearer
   scheme). CI still builds it, and S-09 deletes it.
 
-### S-09 ⬜ Remove `MeshCore.Host`
+### S-09 ✅ Remove `MeshCore.Host`
 Delete the project and update `MeshCore.slnx`, `build/package.ps1`, `build/test.ps1`, `build/take-screenshots.cs` and
 both workflows so they build the two apps.
 - Rename the namespaces `MeshCore.Host.*` to `MeshCore.Api.*` and `MeshCore.Web.*`, including the tests' `MeshCore.Host.Tests`
   (kept through S-08 so the split was file moves only).
 
 **Done when:** a clean clone builds and tests with `dotnet test MeshCore.slnx`, and nothing refers to `MeshCore.Host`.
+
+**Result:**
+- **`src/MeshCore.Host` is deleted,** with its publish profiles. The app is now `MeshCore.Api` and `MeshCore.Web`.
+- **Namespaces:**
+  - Contracts: `MeshCore.Contracts`, one namespace. Its enums keep `MeshCore.Data`, as before.
+  - Hosting: `MeshCore.Hosting`.
+  - API: `MeshCore.Api.*`. The `Api/` folder became `Endpoints/`, to avoid `MeshCore.Api.Api`.
+  - Website: `MeshCore.Web` and `MeshCore.Web.Controllers`.
+  - Tests: `MeshCore.Api.Tests` and `MeshCore.Web.Tests`.
+  - Each program and test project has `using MeshCore.Contracts` project-wide.
+- **Removed, because they only mattered with both in one program:**
+  - `Web:SeparatePorts`;
+  - the website's fallback to the API's old `Kestrel:Endpoints:Api` address (`Web:ApiBaseUrl` or `127.0.0.1:5082` now);
+  - `StaticWebAssetBasePath` (wwwroot is still served at the root, checked from source and from the package);
+  - the `MeshCore.Host` InternalsVisibleTo entries.
+- **`build/package.ps1`** publishes both programs, single-file and self-contained, into `api/` and `web/` folders,
+  plus `meshcore-cli` at the top.
+  - Smoke test: `--self-check` for both, then the API with the simulator until `/healthz` says Connected, then the
+    website until it shows its setup page (which it gets from the API).
+  - Until S-20 there are no service scripts in the package and no `.deb`. Those were built for one service, and S-20
+    rebuilds them for two. The 1.x versions stay in `tools/` until then.
+  - `release.yml` builds five packages instead of seven. S-19 finishes the 2.0 packaging and the release notes.
+- **`build/take-screenshots.cs`:** its start steps use the two programs. `build/test.ps1` and `ci.yml` needed no change.
+- **Checked:**
+  - Windows package: built and smoke-tested, 130 MB zip, 69 wwwroot files as before.
+  - Linux x64 package: built; both programs and the CLI are executable in the `.tar.gz`.
+  - A clean clone passes `dotnet test MeshCore.slnx`: 307 tests.
+- **Still naming `MeshCore.Host`, on purpose:**
+  - the 1.x install guides (`docs/install-*.md`, rewritten in S-23);
+  - the 1.x service scripts (`tools/service/`, `tools/deb/`, replaced in S-20);
+  - this plan's history.
 
 ### S-10 ⬜ Run the whole platform as two console apps *(parallel)*
 Both apps must stay easy to run as plain **Windows console applications** on one computer; services are optional.

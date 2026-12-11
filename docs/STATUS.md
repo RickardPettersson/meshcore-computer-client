@@ -16,7 +16,7 @@ Phase 5  Website (MVC BFF)           ██████████  done
 Phase 6  Live chat UI                ██████████  done
 Phase 7  Advanced radio features     ██████████  done
 Phase 8  Polish + packaging          ██████████  done
-Phase 9  Split: API + website        ░░░░░░░░░░  in progress (8 of 24 tasks)
+Phase 9  Split: API + website        ░░░░░░░░░░  in progress (9 of 24 tasks)
 ```
 
 | # | Phase | Status | Result |
@@ -29,7 +29,7 @@ Phase 9  Split: API + website        ░░░░░░░░░░  in progress
 | 6 | Live chat UI | ✅ Done | SignalR live updates, delivery ticks that update by themselves, per-user unread badges, toasts, sending without reload, catch-up after reconnect, PWA manifest + offline page, radio simulator |
 | 7 | Advanced features | ✅ Done | Node settings (name, location, LoRa, TX power, tuning, preferences), contact cards (export/import), favourites, rename, heard-nodes list, repeater login/status/telemetry/trace, remote CLI in the chat, private key backup/restore |
 | 8 | Polish | ✅ Done | HTTPS for phones (own local CA + site certificate, help page to install it), daily log files, Windows service / systemd, single-file builds for Windows, Linux and Raspberry Pi, setup guide |
-| 9 | Split: API + website | 🔄 In progress (8/24) | Two apps, `MeshCore.Api` (Web API) and `MeshCore.Web` (MVC), with a mutual-TLS link and certificate-bound tokens between them. Plan: [SPLIT-PLAN.md](SPLIT-PLAN.md), tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md). Done: S-01 (shared `MeshCore.Contracts`), S-02 (shared `MeshCore.Hosting` with a reusable certificate issuer), S-03 (architecture test: the website uses only the API), S-04 (sign-in limits per browser, no loopback exemption), S-05 (the `MeshCore.Api` program), S-06 (the `MeshCore.Web` program), S-07 (live updates through the website's relay) and S-08 (tests split into `MeshCore.Api.Tests` and `MeshCore.Web.Tests`, plus an end-to-end test over real sockets). Both run on their own; `MeshCore.Host` still runs them together until S-09. Next task: **S-09** (retire `MeshCore.Host`) |
+| 9 | Split: API + website | 🔄 In progress (9/24) | Two apps, `MeshCore.Api` (Web API) and `MeshCore.Web` (MVC), with a mutual-TLS link and certificate-bound tokens between them. Plan: [SPLIT-PLAN.md](SPLIT-PLAN.md), tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md). Done: S-01 (shared `MeshCore.Contracts`), S-02 (shared `MeshCore.Hosting` with a reusable certificate issuer), S-03 (architecture test: the website uses only the API), S-04 (sign-in limits per browser, no loopback exemption), S-05 (the `MeshCore.Api` program), S-06 (the `MeshCore.Web` program), S-07 (live updates through the website's relay), S-08 (tests split into `MeshCore.Api.Tests` and `MeshCore.Web.Tests`, plus an end-to-end test over real sockets) and S-09 (`MeshCore.Host` removed: the app is the two programs, and the release package has both). Next task: **S-10** (run the whole platform as two console apps) |
 
 **Since the 8 phases:** Windows releases built by GitHub Actions (no .NET needed), CI with test failures as annotations,
 the Heltec V4 WiFi guide, tap a channel sender to message them privately (with a help page for senders who aren't contacts yet),
@@ -78,20 +78,25 @@ Not tested over the air yet: sending a real message and receiving its ACK. The t
 
 | Project | Purpose | Files | Lines |
 |---|---|---:|---:|
-| `src/MeshCore.Protocol` | Byte-level protocol, no I/O | 19 | 1,523 |
-| `src/MeshCore.Client` | Transports, client, port discovery | 13 | 1,465 |
-| `src/MeshCore.Data` | EF Core + SQLite storage | 3 | 660 |
-| `src/MeshCore.Host` | The app: radio service, REST API, auth, website (C# + Razor), live hub, simulator, hosting, console chat | 65 | 6,452 |
-| `tools/MeshCore.Cli` | Diagnostic CLI | 1 | 332 |
-| `wwwroot` (own CSS/JS) | Layout, theme, live updates, chat, service worker | 6 | 647 |
-| **Application code** | | **107** | **11,079** |
-| `tests/*` (3 projects) | Unit and integration tests | 19 | 3,279 |
+| `src/MeshCore.Protocol` | Byte-level protocol, no I/O | 20 | 1,575 |
+| `src/MeshCore.Client` | Transports, client, port discovery | 13 | 1,473 |
+| `src/MeshCore.Data` | EF Core + SQLite storage | 3 | 729 |
+| `src/MeshCore.Contracts` | Request and response records, names shared by the two programs | 11 | 493 |
+| `src/MeshCore.Hosting` | Log files, services, HTTPS certificates, shared by the two programs | 5 | 482 |
+| `src/MeshCore.Api` | The API program: radio service, REST API, auth, live hub, images, simulator, console chat | 30 | 3,746 |
+| `src/MeshCore.Web` | The website program: pages (C# + Razor) over the API, live-update relay | 52 | 4,358 |
+| `tools/MeshCore.Cli` | Diagnostic CLI | 1 | 344 |
+| `wwwroot` (own CSS/JS) | Layout, theme, live updates, chat, service worker | 7 | 1,054 |
+| **Application code** | | **142** | **14,254** |
+| `tests/*` (4 projects) | Unit and integration tests | 38 | 5,352 |
 | `docs/` + README | Plan, protocol reference, status | 4 | ~500 |
 
 C# and Razor lines exclude generated EF migrations and the Bootstrap library files.
 
-**204 automated tests**, all passing: 78 protocol, 42 client, and 84 host tests (API, website, live hub, unread, simulator, radio features, HTTPS certificates including a real TLS handshake).
-None of them need a radio: they use a scripted fake radio, a local TCP server, in-memory SQLite, and the whole app hosted in memory.
+**307 automated tests**, all passing: 91 protocol, 43 client, 96 API (REST API, sign-in, radio features, live hub,
+unread, simulator, images) and 77 website (pages, the live-update relay, HTTPS certificates including a real TLS
+handshake, an end-to-end test of both programs over real sockets). None of them need a radio: they use a scripted fake
+radio, a local TCP server, in-memory SQLite, and the programs hosted in memory.
 
 ## Known gaps and decisions
 
