@@ -1,0 +1,263 @@
+# Tasks: split into `MeshCore.Api` and `MeshCore.Web` (Phase 9)
+
+The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This is the working list.
+
+**How to use this list**
+
+- Do the tasks in order within a phase. Tasks marked *(parallel)* can be done at the same time as the one before them.
+- When you start a task, change its status to `🔄 in progress` with your name. When it's done, change it to `✅ done`
+  with the commit hash. Use `⛔ blocked` (with a reason) if you're stuck.
+- Each task should be one commit, or a few, with all tests green (`dotnet test MeshCore.slnx`).
+- A task is done only when everything under **Done when** is true.
+- Keep [STATUS.md](STATUS.md) in step: its Phase 9 bar counts the ✅ tasks here.
+
+| Status | Count |
+|---|---|
+| ✅ done | 0 |
+| 🔄 in progress | 0 |
+| ⬜ to do | 24 |
+
+---
+
+## Phase 9A: Prepare (still one app, no behaviour change)
+
+### S-01 ⬜ Extract `MeshCore.Contracts`
+Move the request/response records and enums out of the host into a new class library with no ASP.NET dependency.
+- Move `Api/Contracts.cs` and `Api/AdvancedContracts.cs`, plus the claim, role, policy and hub event name constants
+  (`MeshClaims`, `UserRole`, `AuthPolicies` names, `MeshHub.*Event`).
+- Keep the existing namespaces at first, so the diff is only file moves and project references.
+- Any `From(...)` mapping methods that use `MeshCore.Data` or radio types stay in the API, as extension methods.
+
+**Done when:** `MeshCore.Contracts.csproj` builds with only `Microsoft.NET.Sdk`, the host references it, and all tests pass.
+
+### S-02 ⬜ Extract `MeshCore.Hosting` *(parallel)*
+Move the shared hosting helpers into a class library (`Microsoft.NET.Sdk` with a `FrameworkReference` to ASP.NET Core).
+- What moves: `HostingSetup` (Serilog log files, Windows service, systemd, app-folder paths), `AppVersion`,
+  `SelfCheck`, and the certificate code in `HttpsCertificates` (CA and certificate issuing).
+- Split `HttpsCertificates` so the "make a CA / issue a certificate" part can be reused for the internal CA (S-11).
+
+**Done when:** the host uses the library, the release self-check (`--self-check`) still passes, and all tests pass.
+
+### S-03 ⬜ Website uses only the API: architecture test
+Add a test (NetArchTest, or plain reflection) that fails if any type in `MeshCore.Host.Web` uses
+`MeshRadio`, `MeshStore`, `MeshDbContext`, `UserService`, `JwtKeyProvider` or anything in `MeshCore.Client` / `MeshCore.Data`.
+Fix what it finds. Known cases:
+- `SetupGate` and the certificate pages (`AccountController.Certificate*` use `HttpsState`, which is fine once it lives
+  in `MeshCore.Hosting`).
+- `TokenClaims` (decodes the JWT's claims for the cookie): move it to Contracts. It reads claims only and needs no key.
+
+**Done when:** the test is in CI and passes.
+
+### S-04 ⬜ Client IP and rate limits without the loopback exemption
+Today the sign-in rate limit skips loopback callers, because the website calls the API over loopback (`AuthSetup.cs`).
+That is unsafe once the website can be on another machine.
+- The website sends `X-MeshCore-Client-IP` on API calls.
+- For now the API trusts it only from loopback. S-14 changes that to "only from a paired website certificate".
+- The API rate-limits and logs by that IP.
+
+**Done when:** tests show that two browsers with different IPs get separate sign-in limits through the website, and that
+a direct API caller can't pick its own IP with the header.
+
+---
+
+## Phase 9B: Split into two apps
+
+### S-05 ⬜ Create `MeshCore.Api`
+New `Microsoft.NET.Sdk.Web` project with controllers only (no views, no `wwwroot`).
+- Move `Api/`, `Auth/`, `Radio/`, `Images/`, `Realtime/` (the API hub on `/api/v1/hub`) and `/healthz`.
+- Its own `Program.cs` and `appsettings.json` with the endpoints `Local` (`127.0.0.1:5081`) and `Internal`
+  (`127.0.0.1:5082`). Both are plain HTTP for now; S-12 secures `Internal`.
+- Keep the first-run setup endpoints, OpenAPI and Scalar (Development only, as today).
+
+**Done when:** `dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator` serves `/api/v1/device`, and the
+existing API tests pass against it.
+
+### S-06 ⬜ Create `MeshCore.Web`
+New `Microsoft.NET.Sdk.Web` MVC project.
+- Move `Web/`, `Views/`, `wwwroot/`, `libman.json`, the LAN HTTPS setup (5080/5443, `/Account/Certificate`), the
+  security headers and the cookie and antiforgery setup.
+- `Web:ApiBaseUrl` points to the API's internal endpoint (default `http://127.0.0.1:5082` until S-12).
+- References only `MeshCore.Contracts` and `MeshCore.Hosting`.
+
+**Done when:** with the API from S-05 running, every page works in the simulator at phone and desktop size, and the
+architecture test from S-03 runs against this project.
+
+### S-07 ⬜ Live updates through the website
+- `MeshCore.Web` hosts `/hubs/mesh` for browsers (cookie auth, as today).
+- A hosted service, `ApiHubRelay`, keeps one SignalR client connection to the API hub and forwards `message`, `radio`,
+  `contacts` and `channels` events to the browser hub.
+- It reconnects with backoff, and after a reconnect it tells browsers to catch up. `chat.js` already catches up on reconnect.
+- Until S-14 the relay signs in with a dedicated service account. After S-14 it uses its certificate.
+
+**Done when:** a message received by the simulator appears live in two browsers, and restarting the API shows
+"reconnecting", then live updates resume without a page reload.
+
+### S-08 ⬜ Split the tests
+- Create `MeshCore.Api.Tests` (the API, auth and radio tests from `MeshCore.Host.Tests`).
+- Create `MeshCore.Web.Tests` (the page tests). These host the API with `WebApplicationFactory<ApiProgram>` and point the
+  website's `HttpClient` at its in-memory handler, so page tests still exercise the real API.
+- Add one end-to-end test over real Kestrel sockets, for the relay.
+
+**Done when:** all tests from 1.x pass in their new homes (count them: 279 at v1.4.0) and CI runs the new projects.
+
+### S-09 ⬜ Remove `MeshCore.Host`
+Delete the project and update `MeshCore.slnx`, `build/package.ps1`, `build/test.ps1`, `build/take-screenshots.cs` and
+both workflows so they build the two apps.
+
+**Done when:** a clean clone builds and tests with `dotnet test MeshCore.slnx`, and nothing refers to `MeshCore.Host`.
+
+### S-10 ⬜ Developer experience *(parallel)*
+- A `build/run-dev.ps1` script that starts the API (simulator) and the website together and stops both on Ctrl+C.
+- Launch profiles for both apps.
+- The "Run (development)" and "Try it without a radio" sections in the README updated.
+
+**Done when:** a new developer can follow the README and get both apps running with one command.
+
+---
+
+## Phase 9C: Secure the link between the apps
+
+### S-11 ⬜ Internal certificate authority in the API
+Using the certificate code from S-02:
+- On first start, create the internal CA (ECDSA P-256, 10 years), with its private key stored encrypted with Data
+  Protection, and the API server certificate (1 year, SANs from `Api:Internal:HostNames`).
+- Keep them in `<data>/internal-pki/`, separate from the LAN HTTPS CA.
+
+**Done when:** tests show the CA key file can't be read without the key ring, and the server certificate chains to the CA.
+
+### S-12 ⬜ mTLS on the API internal endpoint
+- Kestrel on `Internal` requires TLS 1.3 and `ClientCertificateMode.RequireCertificate`.
+- The custom chain validation uses the internal CA as the only trust anchor (`X509ChainTrustMode.CustomRootTrust`), with
+  revocation checked against the API's own revocation list, not online CRL or OCSP.
+- Plus an allow-list of paired website certificates by SPKI SHA-256.
+- Refuse in the TLS handshake (`ClientCertificateValidation`), before HTTP.
+
+**Done when:** the tests in S-18 for "no certificate", "certificate from another CA", "unpaired certificate from our CA"
+and "expired certificate" all fail the handshake.
+
+### S-13 ⬜ Pairing commands and website client
+- API commands:
+  - `MeshCore.Api pair-web --name <name> --out <file.pfx>` issues a 90-day client certificate (EKU client auth only),
+    adds it to the allow-list and prints a one-time `.pfx` password;
+  - `list-webs` and `revoke-web --name <name>`.
+- Website:
+  - `Web:Api:ClientCertificate` (path and password, or a Windows certificate store reference);
+  - `Web:Api:TrustedCa` (the internal CA certificate, public part only);
+  - an `HttpClientHandler` and SignalR client that present the certificate and pin the CA and host name.
+- Nothing ever turns off certificate validation, including in Development.
+
+**Done when:** a website paired with the commands connects, and an unpaired one gets a clear error in its log and on
+its status page.
+
+### S-14 ⬜ Service identity for the website
+- A successful client-certificate handshake gives a `WebFrontend` principal (`client_id` = pairing name).
+- It may call the anonymous auth endpoints and subscribe to the hub, and nothing else without a user token.
+- `X-MeshCore-Client-IP` is trusted only from this principal (replacing the loopback rule from S-04).
+- The relay (S-07) drops its service account and uses the certificate instead.
+
+**Done when:** tests show the website certificate alone gets 401 on every user endpoint, and the relay works with no
+service password.
+
+### S-15 ⬜ Certificate-bound user tokens (RFC 8705)
+- Tokens issued over the internal endpoint carry `cnf: { "x5t#S256": <website certificate thumbprint> }`.
+- The JWT bearer handler rejects a bound token unless the current connection presents a matching client certificate.
+- Tokens from the local endpoint are unbound and are refused on the internal endpoint.
+
+**Done when:** tests show a token taken from the website is refused on the local endpoint and over a connection with
+another paired certificate.
+
+### S-16 ⬜ Local endpoint for scripts
+- `Api:LocalEndpoint:Enabled` (default `true`), bound to loopback only. The API refuses to start if it is set to
+  anything else.
+- The README REST API section describes the two endpoints.
+
+**Done when:** `curl` from the same computer works with a bearer token as in 1.x, and setting a LAN address stops
+startup with a clear message.
+
+### S-17 ⬜ Rotation, revocation and hardening
+- Rotation:
+  - the website renews its certificate over mTLS (`POST /internal/v1/renew`) at two thirds of its lifetime;
+  - the API renews its server certificate 30 days before expiry.
+- Revocation takes effect at once, for new handshakes and for tokens bound to the revoked certificate.
+- Hardening:
+  - Kestrel limits (body size, headers, request timeout) on the API;
+  - `no-store` on auth responses;
+  - startup refuses a non-loopback internal endpoint without mTLS;
+  - separate Data Protection key rings per app.
+- An audit log (its own Serilog file) records refused handshakes, refused tokens, pairing, renewal and revocation,
+  never secrets.
+
+**Done when:** a test that fakes the clock shows a website renewing without a failed request, and revocation cuts it off
+within one request.
+
+### S-18 ⬜ Security test suite *(parallel with S-12 … S-17, finished last)*
+`MeshCore.Security.Tests` runs both apps on real loopback sockets. It covers:
+- no client certificate;
+- a certificate from a different CA;
+- a certificate from our CA that was never paired;
+- revoked, expired, and server-auth-only (wrong EKU) certificates;
+- TLS 1.2 offered;
+- the website talking to a fake API with another CA (it must refuse);
+- a bound token replayed on the local endpoint;
+- a spoofed `X-MeshCore-Client-IP`;
+- a non-loopback local endpoint (startup refuses).
+
+**Done when:** all pass in CI on Windows and Linux.
+
+---
+
+## Phase 9D: Ship v2.0.0
+
+### S-19 ⬜ Packaging and release workflow
+- `build/package.ps1` puts both apps in one package per platform (`api/` and `web/` folders, single-file each).
+- `release.yml` smoke-tests both: `--self-check`, then start both with the simulator, pair, and load `/healthz` and
+  the sign-in page through the website.
+
+**Done when:** a test tag (`v2.0.0-test.1`, only when asked) produces all packages and the smoke tests pass.
+
+### S-20 ⬜ Services and installers
+Two services, `meshcore-api` and `meshcore-web`, with the website starting after the API:
+- Windows: `tools/service/install-windows-service.ps1`;
+- Linux: systemd units and `tools/deb/`;
+- macOS: launchd.
+
+The installer runs `pair-web` automatically when both are installed on the same computer, and stores the `.pfx` readable
+only by the website's service account.
+
+**Done when:** install, upgrade and uninstall work on Windows, Ubuntu (deb) and a Raspberry Pi, with both services
+running after a reboot.
+
+### S-21 ⬜ Upgrade from 1.x
+On first start of 2.0, the installer or the API moves the 1.x data folder into place:
+- the database, users, keys and JWT key go to the API;
+- the LAN HTTPS CA and certificate go to the website.
+
+The old service is removed. Everyone signs in again once.
+
+**Done when:** a copy of a real 1.4 data folder upgrades with all messages, contacts, users, battery history and mute
+settings intact, and phones still trust the site without reinstalling the certificate.
+
+### S-22 ⬜ Two-machine setup guide *(parallel)*
+New section in [SETUP.md](SETUP.md):
+- the API on the computer with the radio, the website elsewhere;
+- `Api:Internal` bind address and host names;
+- pairing and copying the `.pfx` safely, then deleting the copy;
+- firewall rule: 5082 only from the website's IP;
+- how to revoke.
+
+**Done when:** someone follows it on two real machines without asking questions.
+
+### S-23 ⬜ Documentation pass
+- Update [README.md](../README.md) (ports table, REST API, Run, Develop).
+- Update [PLAN.md](PLAN.md) §2, §4, §5, §7 and §9 to describe the two apps as built.
+- Update [STATUS.md](STATUS.md).
+- Update the install guides for Windows, Linux and macOS.
+- Mark this list complete.
+
+**Done when:** nothing in `docs/` describes the single `MeshCore.Host` as current.
+
+### S-24 ⬜ Release v2.0.0
+- Release notes: what changed, the upgrade steps, and the sign-in-again note.
+- Tag only when the owner asks.
+
+**Done when:** the release has all packages and the upgrade has been done on the owner's own install.

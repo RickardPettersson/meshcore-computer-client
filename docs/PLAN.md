@@ -4,6 +4,10 @@ A .NET 10 console app that talks to any MeshCore **companion radio**: over **WiF
 WiFi firmware (the primary setup, a Heltec V4 at `192.168.1.212:5000`), or over **USB serial** with the companion USB firmware.
 It hosts a REST API and a Bootstrap website from the same process.
 
+> **Phase 9 (planned):** the single process is being split into two apps, `MeshCore.Api` (Web API) and `MeshCore.Web`
+> (MVC), with a secured link between them. See [SPLIT-PLAN.md](SPLIT-PLAN.md) for the design and
+> [SPLIT-TASKS.md](SPLIT-TASKS.md) for the task list. Until that work is done, this document describes the 1.x app as built.
+
 ## 1. What we're talking to
 
 > Sources, firmware commit and full byte layouts: see [PROTOCOL.md](PROTOCOL.md).
@@ -280,6 +284,7 @@ Command-line overrides work out of the box, e.g. `MeshCore.Host.exe --MeshCore:C
 | 6 | Responsive Messages chat UI + SignalR live updates + ACK ticks + per-user unread + PWA manifest + radio simulator | ✅ Live chat checked at phone and desktop sizes against the simulator (PWA install not yet verified on a phone) |
 | 7 | Advanced: repeater login/status/telemetry/trace/CLI, radio settings, contact management, key import/export | ✅ All features checked against the simulator; read-only values checked on the Heltec |
 | 8 | Polish: HTTPS for LAN (own CA + site certificate), log files (Serilog), Windows service / systemd, single-file publish (win-x64, linux-x64, linux-arm64), setup guide | ✅ Published exe run from another folder: HTTPS verified with a strict client, logs written, Heltec connected |
+| 9 | Split into `MeshCore.Api` + `MeshCore.Web`: shared Contracts/Hosting libraries, browser hub relay, mTLS with a private CA, pairing, certificate-bound tokens, service identity, rotation, two services, upgrade from 1.x ([SPLIT-PLAN.md](SPLIT-PLAN.md)) | Planned: tasks S-01 … S-24 in [SPLIT-TASKS.md](SPLIT-TASKS.md), released as v2.0.0 |
 
 ## 9. Decisions
 

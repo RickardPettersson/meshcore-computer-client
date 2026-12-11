@@ -6,6 +6,10 @@ responsive website (see [docs/PLAN.md](docs/PLAN.md)).
 
 **Status:** all 8 planned phases done. See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware and code size.
 
+**Coming in v2.0 (Phase 9):** the app is being split into two ASP.NET Core apps, a Web API (`MeshCore.Api`) and an MVC
+website (`MeshCore.Web`), with a mutual-TLS link between them, so they can also run on different computers.
+The design is in [docs/SPLIT-PLAN.md](docs/SPLIT-PLAN.md), and the task list anyone can follow is in [docs/SPLIT-TASKS.md](docs/SPLIT-TASKS.md).
+
 **Installing it for real?** Download the package for your computer from
 [Releases](https://github.com/RickardPettersson/meshcore-computer-client/releases) (no .NET needed) and follow its guide:
 [Windows](docs/install-windows.md), [Linux](docs/install-linux.md) (a `.deb` for Ubuntu, Debian and Raspberry Pi OS, or a `.tar.gz`)

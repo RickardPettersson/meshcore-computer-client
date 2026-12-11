@@ -1,6 +1,6 @@
 # Project Status
 
-*Last updated: 2026-11-07 · All 8 phases done, plus releases 1.0.x and photo sharing*
+*Last updated: 2026-12-11 · All 8 phases done (v1.4.0). Phase 9, splitting the app into an API and a website, is planned.*
 
 This page shows how far the project has come: what works today, what has been tested on real hardware,
 and what's next. The full design is in [PLAN.md](PLAN.md), and the protocol reference is in [PROTOCOL.md](PROTOCOL.md).
@@ -16,6 +16,7 @@ Phase 5  Website (MVC BFF)           ██████████  done
 Phase 6  Live chat UI                ██████████  done
 Phase 7  Advanced radio features     ██████████  done
 Phase 8  Polish + packaging          ██████████  done
+Phase 9  Split: API + website        ░░░░░░░░░░  planned (0 of 24 tasks)
 ```
 
 | # | Phase | Status | Result |
@@ -28,11 +29,13 @@ Phase 8  Polish + packaging          ██████████  done
 | 6 | Live chat UI | ✅ Done | SignalR live updates, delivery ticks that update by themselves, per-user unread badges, toasts, sending without reload, catch-up after reconnect, PWA manifest + offline page, radio simulator |
 | 7 | Advanced features | ✅ Done | Node settings (name, location, LoRa, TX power, tuning, preferences), contact cards (export/import), favourites, rename, heard-nodes list, repeater login/status/telemetry/trace, remote CLI in the chat, private key backup/restore |
 | 8 | Polish | ✅ Done | HTTPS for phones (own local CA + site certificate, help page to install it), daily log files, Windows service / systemd, single-file builds for Windows, Linux and Raspberry Pi, setup guide |
+| 9 | Split: API + website | ⬜ Planned | Two apps, `MeshCore.Api` (Web API) and `MeshCore.Web` (MVC), with a mutual-TLS link and certificate-bound tokens between them. Plan: [SPLIT-PLAN.md](SPLIT-PLAN.md), tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md). Next task: **S-01** |
 
 **Since the 8 phases:** Windows releases built by GitHub Actions (no .NET needed), CI with test failures as annotations,
 the Heltec V4 WiFi guide, tap a channel sender to message them privately (with a help page for senders who aren't contacts yet),
 photo sharing (shrink, strip EXIF/GPS, upload to Litterbox/Catbox and send the short link), clickable links in messages,
-battery % next to volts, and an hourly battery history with graphs for this radio and contacts marked "my device".
+battery % next to volts, an hourly battery history with graphs for this radio and contacts marked "my device",
+the app version in the menu, a "Loading…" screen, muted chats and a contact map (v1.4.0).
 
 ## What works today
 
@@ -101,6 +104,7 @@ None of them need a radio: they use a scripted fake radio, a local TCP server, i
 - **GitHub Actions release** (`.github/workflows/release.yml`) hasn't run on GitHub yet. The same packaging script was run locally, and its zip worked with no .NET available.
 - **The service install scripts haven't been run here.** They need Administrator rights (or sudo) and change the system. The app's service support itself is in place (`UseWindowsService`, `UseSystemd`, app-folder paths).
 - **Remote repeater features haven't been tried over the air yet.** Your radio knows 6 repeaters and a room server, all with unknown routes. Status, telemetry and login send packets, so they're left for you to try. Trace needs a learned route first.
+- **The API and website run in one process.** Phase 9 splits them and secures the link between them; see [SPLIT-TASKS.md](SPLIT-TASKS.md).
 - **Live connections stay open after a user is disabled** until they reload. API calls are refused immediately; the open SignalR connection only carries notifications.
 
 ## History
