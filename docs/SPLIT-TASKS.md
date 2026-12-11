@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 2 |
+| ✅ done | 3 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 22 |
+| ⬜ to do | 21 |
 
 ---
 
@@ -58,7 +58,7 @@ Move the shared hosting helpers into a class library (`Microsoft.NET.Sdk` with a
 - 3 new tests (`CertificateIssuerTests`), and all 282 pass.
 - A published single-file build with `-p:Version=9.8.7` passes `--self-check` and reports that version.
 
-### S-03 ⬜ Website uses only the API: architecture test
+### S-03 ✅ Website uses only the API: architecture test (`fa96dc5`)
 Add a test (NetArchTest, or plain reflection) that fails if any type in `MeshCore.Host.Web` uses
 `MeshRadio`, `MeshStore`, `MeshDbContext`, `UserService`, `JwtKeyProvider` or anything in `MeshCore.Client` / `MeshCore.Data`.
 Fix what it finds. Known cases:
@@ -67,6 +67,27 @@ Fix what it finds. Known cases:
 - `TokenClaims` (decodes the JWT's claims for the cookie): move it to Contracts. It reads claims only and needs no key.
 
 **Done when:** the test is in CI and passes.
+
+**Result:**
+- `tests/MeshCore.Host.Tests/WebArchitectureTests.cs` reads the compiled website code with Mono.Cecil, method bodies included:
+  - `MeshCore.Host.Web*` controllers, filters and view models;
+  - the compiled Razor views.
+- It fails on any use of:
+  - `MeshCore.Client`, `MeshCore.Data`, EF Core, SQLite or SkiaSharp;
+  - any host type outside the website.
+- Types are judged by their assembly, so the enums that kept the `MeshCore.Data` namespace but live in Contracts are allowed.
+- A second test proves the scan really sees method bodies.
+- **Found and fixed** (both moved to Contracts, namespaces kept):
+  - `ConversationKey` (chat ids, used by the Messages controller);
+  - `ImageExpiry` / `ImageExpiries` (the photo expiry picker in the chat view).
+  - Grep had missed both.
+- **Not moved, after all:**
+  - `TokenClaims` reads only claim names from Contracts, so it stays in the website (it needs the JWT library, which the
+    website keeps).
+  - `SetupGate` already goes through the API.
+- When the website becomes its own project (S-06), point the test at `MeshCore.Web` instead. Project references enforce the
+  rest from then on.
+- All 284 tests pass.
 
 ### S-04 ⬜ Client IP and rate limits without the loopback exemption
 Today the sign-in rate limit skips loopback callers, because the website calls the API over loopback (`AuthSetup.cs`).
