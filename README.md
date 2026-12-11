@@ -7,7 +7,8 @@ responsive website (see [docs/PLAN.md](docs/PLAN.md)).
 **Status:** all 8 planned phases done. See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware and code size.
 
 **Coming in v2.0 (Phase 9):** the app is being split into two ASP.NET Core apps, a Web API (`MeshCore.Api`) and an MVC
-website (`MeshCore.Web`), with a mutual-TLS link between them, so they can also run on different computers.
+website (`MeshCore.Web`), with a mutual-TLS link between them, so they can also run on different computers. Both stay easy to run as two console apps on one Windows computer
+(the API holds the TCP connection to the companion); see [docs/RUN-LOCAL.md](docs/RUN-LOCAL.md) for what's needed and how to start them.
 The design is in [docs/SPLIT-PLAN.md](docs/SPLIT-PLAN.md), and the task list anyone can follow is in [docs/SPLIT-TASKS.md](docs/SPLIT-TASKS.md).
 
 **Installing it for real?** Download the package for your computer from

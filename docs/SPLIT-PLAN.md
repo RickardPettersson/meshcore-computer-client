@@ -8,7 +8,7 @@ connection between them.
 
 | New app | Kind | Owns |
 |---|---|---|
-| **`MeshCore.Api`** | ASP.NET Core Web API (.NET 10, controllers) | The radio connection, the SQLite database, users and passwords, JWTs, image uploads, battery logging, console chat, the API SignalR hub |
+| **`MeshCore.Api`** | ASP.NET Core Web API (.NET 10, controllers) | The **TCP connection to the companion radio** over the network (or USB). It is the only app that talks to the radio. Also the SQLite database, users and passwords, JWTs, image uploads, battery logging, console chat, the API SignalR hub |
 | **`MeshCore.Web`** | ASP.NET Core MVC (.NET 10, Razor views) | Pages, `wwwroot`, the browser's sign-in cookie, the LAN HTTPS certificate for phones, the browser SignalR hub |
 
 ## 1. Why this is a manageable change
@@ -53,7 +53,7 @@ tests/
 
 ```
                      LAN / phones                       internal link (mTLS)
-Browser ──HTTPS 5443 + cookie──► MeshCore.Web ──HTTPS 5082, client cert + user JWT──► MeshCore.Api ──► radio
+Browser ──HTTPS 5443 + cookie──► MeshCore.Web ──HTTPS 5082, client cert + user JWT──► MeshCore.Api ──TCP 5000──► companion
                                        ▲                                                   │
                                        └────── SignalR client (service identity) ◄─────────┘
 Scripts on the API computer ──bearer JWT──► 127.0.0.1:5081 (optional "local endpoint")
@@ -166,6 +166,15 @@ Each layer below works on its own; together they cover each other's gaps.
   depending on the API.
 - This is a breaking change in how the app is installed, so the release is **v2.0.0**.
 
+## 5a. Running everything on one computer
+
+Running the whole platform on your own Windows computer stays the main way to use it.
+- Both apps are plain **console applications**: start them, watch the log, and press Ctrl+C to stop.
+- `start-platform.ps1` starts both in the right order and pairs them on first run.
+- Windows services are optional.
+- What's needed and how to start them is in [RUN-LOCAL.md](RUN-LOCAL.md). Task S-10 builds it, and S-19 ships it in
+  the release zip.
+
 ## 6. Phases
 
 Each phase ends with `main` building, all tests green and the app working. Releases are only tagged when asked.
@@ -184,6 +193,8 @@ The detailed task list, with a "done when" for each task, is in [SPLIT-TASKS.md]
 | Question | Decision |
 |---|---|
 | Project names | `MeshCore.Api` and `MeshCore.Web`, plus `MeshCore.Contracts` and `MeshCore.Hosting` for shared code |
+| How it is run | Two Windows console apps on one computer, started together with `start-platform.ps1` ([RUN-LOCAL.md](RUN-LOCAL.md)). Services are optional. |
+| Who talks to the radio | Only `MeshCore.Api`, over TCP to the companion (or USB) |
 | Two machines supported? | Yes. Same machine stays the default, with the internal endpoint on loopback. |
 | Link security | mTLS with a private CA, certificate-bound user tokens, and a service identity for the website |
 | Keep a token-only API for scripts? | Yes, as the local endpoint on `127.0.0.1:5081`. It can be turned off with `Api:LocalEndpoint:Enabled=false`. |

@@ -106,12 +106,21 @@ both workflows so they build the two apps.
 
 **Done when:** a clean clone builds and tests with `dotnet test MeshCore.slnx`, and nothing refers to `MeshCore.Host`.
 
-### S-10 ⬜ Developer experience *(parallel)*
-- A `build/run-dev.ps1` script that starts the API (simulator) and the website together and stops both on Ctrl+C.
-- Launch profiles for both apps.
-- The "Run (development)" and "Try it without a radio" sections in the README updated.
+### S-10 ⬜ Run the whole platform as two console apps *(parallel)*
+Both apps must stay easy to run as plain **Windows console applications** on one computer; services are optional.
+- Both run in a console with a readable log. Ctrl+C stops them cleanly.
+  - The API keeps the console chat, and it is the only app with the TCP connection to the companion.
+  - The website starts even when the API is down. It shows "API unreachable", then connects when the API comes up.
+- `start-platform.ps1`, in the repository root and in the release zip:
+  - starts the API, waits for `/healthz`, pairs on first run (once S-13 is done), starts the website and opens the browser;
+  - options `-Simulator`, `-Radio <address>` and `-SameWindow`;
+  - works with the release's `.exe` files and with `dotnet run` from source.
+- Launch profiles for both apps, so Visual Studio can start both (multiple startup projects).
+- [RUN-LOCAL.md](RUN-LOCAL.md) matches what was built. The README's "Run (development)" and "Try it without a radio"
+  sections point to it.
 
-**Done when:** a new developer can follow the README and get both apps running with one command.
+**Done when:** on a clean Windows computer, both from the release zip with no .NET installed and from source with the
+.NET 10 SDK, `.\start-platform.ps1` brings up a working site connected to the radio by following RUN-LOCAL.md alone.
 
 ---
 
@@ -209,14 +218,15 @@ within one request.
 ## Phase 9D: Ship v2.0.0
 
 ### S-19 ⬜ Packaging and release workflow
-- `build/package.ps1` puts both apps in one package per platform (`api/` and `web/` folders, single-file each).
+- `build/package.ps1` puts both apps in one package per platform (`api/` and `web/` folders, single-file each), plus
+  `start-platform.ps1` (and a `start-platform.sh` for Linux and macOS).
 - `release.yml` smoke-tests both: `--self-check`, then start both with the simulator, pair, and load `/healthz` and
   the sign-in page through the website.
 
 **Done when:** a test tag (`v2.0.0-test.1`, only when asked) produces all packages and the smoke tests pass.
 
 ### S-20 ⬜ Services and installers
-Two services, `meshcore-api` and `meshcore-web`, with the website starting after the API:
+Optional: running as console apps (S-10) stays fully supported. Two services, `meshcore-api` and `meshcore-web`, with the website starting after the API:
 - Windows: `tools/service/install-windows-service.ps1`;
 - Linux: systemd units and `tools/deb/`;
 - macOS: launchd.
@@ -248,7 +258,8 @@ New section in [SETUP.md](SETUP.md):
 **Done when:** someone follows it on two real machines without asking questions.
 
 ### S-23 ⬜ Documentation pass
-- Update [README.md](../README.md) (ports table, REST API, Run, Develop).
+- Update [README.md](../README.md) (ports table, REST API, Run, Develop) and [RUN-LOCAL.md](RUN-LOCAL.md) (remove the
+  "applies from v2.0" note).
 - Update [PLAN.md](PLAN.md) §2, §4, §5, §7 and §9 to describe the two apps as built.
 - Update [STATUS.md](STATUS.md).
 - Update the install guides for Windows, Linux and macOS.
