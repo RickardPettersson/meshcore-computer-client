@@ -15,7 +15,8 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 |---|---|
 | ✅ done | 10 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 14 |
+| ⬜ to do | 12 |
+| — removed | 2 |
 
 ---
 
@@ -367,92 +368,109 @@ Both apps must stay easy to run as plain **Windows console applications** on one
 
 ## Phase 9C: Secure the link between the apps
 
-### S-11 ⬜ Internal certificate authority in the API
-Using the certificate code from S-02:
-- On first start, create the internal CA (ECDSA P-256, 10 years), with its private key stored encrypted with Data
-  Protection, and the API server certificate (1 year, SANs from `Api:Internal:HostNames`).
-- Keep them in `<data>/internal-pki/`, separate from the LAN HTTPS CA.
+> **Changed 2026-12-11:** this phase was planned as mutual TLS with a private certificate authority. At the owner's
+> request the link uses HTTP Basic with a generated **website password**, stored encrypted in both `appsettings.json`
+> files (design: [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link), setup:
+> [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)). The tasks below replace the old S-11 to S-18. S-17 and S-18 are
+> removed, so the numbers in Phase 9D stay as they were.
 
-**Done when:** tests show the CA key file can't be read without the key ring, and the server certificate chains to the CA.
+### S-11 ⬜ Encrypted settings values
+In `MeshCore.Hosting`, used by both programs:
+- `SettingsProtector`: encrypts a value to `enc:v1:<Data Protection payload>` (purpose `MeshCore.Settings.v1`, the
+  program's own key ring) and decrypts it.
+- A configuration step that decrypts `enc:v1:` values for the settings that hold secrets, after all sources are loaded
+  (so environment variables and the command line can use them too). A value that can't be decrypted stops startup
+  with a clear message naming the setting and the fix (make a new password), never the value.
+- **Encrypt on start:** a plain value in one of those settings is encrypted and written back to the file it came from,
+  and the log says so. If the file can't be written: a warning, and the plain value is used.
+- `JsonSettingsFile`: sets one key in a settings file and keeps the rest of the file as it was (order, other keys).
+  Writes to a temporary file first, then replaces, so a crash never leaves half a file.
+- Both programs load an optional `appsettings.Local.json` after `appsettings.json`; `.gitignore` covers it.
 
-### S-12 ⬜ mTLS on the API internal endpoint
-- Kestrel on `Internal` requires TLS 1.3 and `ClientCertificateMode.RequireCertificate`.
-- The custom chain validation uses the internal CA as the only trust anchor (`X509ChainTrustMode.CustomRootTrust`), with
-  revocation checked against the API's own revocation list, not online CRL or OCSP.
-- Plus an allow-list of paired website certificates by SPKI SHA-256.
-- Refuse in the TLS handshake (`ClientCertificateValidation`), before HTTP.
+**Done when:** tests show that a value encrypted by one key ring can't be read with another; that a plain value is
+encrypted in the file on start and the rest of the file is unchanged; and that a broken value stops startup with a
+message that contains no secret.
 
-**Done when:** the tests in S-18 for "no certificate", "certificate from another CA", "unpaired certificate from our CA"
-and "expired certificate" all fail the handshake.
+### S-12 ⬜ The API checks the website password
+- Command: `MeshCore.Api website-password` makes a 256-bit password (43 characters, base64url) and stores it
+  encrypted in `Api:Website:Password`, in `appsettings.json` (from source: `appsettings.Local.json`). It prints the
+  password once, with what to do next. `--quiet` prints only the password, for a pipe. `--file <path>` picks another
+  settings file. Then it exits.
+- A Basic authentication handler on the `Internal` endpoint only:
+  - username `Api:Website:Username` (default `website`); passwords compared in constant time (SHA-256, then
+    `FixedTimeEquals`);
+  - success gives a `WebFrontend` principal; it may call the anonymous auth endpoints and subscribe to the hub, and
+    nothing else without a user;
+  - the user's JWT comes in `X-MeshCore-User`; a user endpoint needs both;
+  - 401 with no `WWW-Authenticate` realm; 503 "website password not set up" when there is none; `/healthz` stays open;
+  - 5 wrong passwords from one IP within a minute: 429 for that IP for 5 minutes.
+- Token audiences: `meshcore-web` for tokens issued on `Internal`, `meshcore-local` for the `Local` endpoint; each
+  endpoint refuses the other's tokens. The local endpoint refuses Basic.
+- `X-MeshCore-Client-IP` is believed only with the right website password (replaces the loopback rule from S-04).
+- `Authorization` and `X-MeshCore-User` are never logged.
 
-### S-13 ⬜ Pairing commands and website client
-- API commands:
-  - `MeshCore.Api pair-web --name <name> --out <file.pfx>` issues a 90-day client certificate (EKU client auth only),
-    adds it to the allow-list and prints a one-time `.pfx` password;
-  - `list-webs` and `revoke-web --name <name>`.
-- Website:
-  - `Web:Api:ClientCertificate` (path and password, or a Windows certificate store reference);
-  - `Web:Api:TrustedCa` (the internal CA certificate, public part only);
-  - an `HttpClientHandler` and SignalR client that present the certificate and pin the CA and host name.
-- Nothing ever turns off certificate validation, including in Development.
+**Done when:** tests show: no password or a wrong one gets 401 everywhere but `/healthz`; the password alone gets 401
+on every user endpoint; a token issued through the website is refused on the local endpoint and a local token on
+the internal one; the sixth wrong try gets 429; a spoofed client IP without the password is ignored.
 
-**Done when:** a website paired with the commands connects, and an unpaired one gets a clear error in its log and on
-its status page.
+### S-13 ⬜ The website sends the website password
+- Command: `MeshCore.Web api-password` asks for the password (input hidden), or reads it with `--stdin`, checks its
+  format and stores it encrypted in `Web:Api:Password` (same file rules as S-12). `--check` then tries it against the
+  API and says whether the API accepted it.
+- `MeshApiClient` sends `Authorization: Basic` on every request, and the user's token in `X-MeshCore-User`.
+- The SignalR relay (S-07) signs in with the website password. The relay account (`Web:Relay:Username`/`Password`)
+  is removed, along with its "set up a relay user" documentation.
+- Clear pages, like the "API unreachable" page from S-10: "The website password isn't set up" (with the command to
+  run) and "The API refused the website password". Both are logged at most every 30 seconds.
 
-### S-14 ⬜ Service identity for the website
-- A successful client-certificate handshake gives a `WebFrontend` principal (`client_id` = pairing name).
-- It may call the anonymous auth endpoints and subscribe to the hub, and nothing else without a user token.
-- `X-MeshCore-Client-IP` is trusted only from this principal (replacing the loopback rule from S-04).
-- The relay (S-07) drops its service account and uses the certificate instead.
+**Done when:** with the same password on both sides every page and live updates work, with no relay account; with
+none or a wrong one, the website shows the matching page, and recovers after the fix and a restart.
 
-**Done when:** tests show the website certificate alone gets 401 on every user endpoint, and the relay works with no
-service password.
+### S-14 ⬜ One-step setup, audit log and hardening
+- `start-platform.ps1`, on first run (either side has no password): runs
+  `MeshCore.Api website-password --quiet | MeshCore.Web api-password --stdin`. The password is never shown, never on
+  a command line, never written unencrypted to disk. `-NewWebsitePassword` changes it on both sides.
+- [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md) is updated to what was built, packaged in `docs\`, and linked from
+  RUN-LOCAL.md. RUN-LOCAL.md loses the relay account section.
+- Audit log (its own Serilog file in the API's `logs`): refused passwords, blocked addresses, refused tokens, password
+  changes. Never secrets.
+- Hardening: Kestrel limits (body size, headers, request timeout) on the API; `no-store` on auth responses.
 
-### S-15 ⬜ Certificate-bound user tokens (RFC 8705)
-- Tokens issued over the internal endpoint carry `cnf: { "x5t#S256": <website certificate thumbprint> }`.
-- The JWT bearer handler rejects a bound token unless the current connection presents a matching client certificate.
-- Tokens from the local endpoint are unbound and are refused on the internal endpoint.
+**Done when:** from a fresh release folder, `.\start-platform.ps1 -Simulator` brings up a working site with both
+`appsettings.json` files holding `enc:v1:` values and no plain password anywhere on disk; `-NewWebsitePassword`
+changes both and the site works after the restart.
 
-**Done when:** tests show a token taken from the website is refused on the local endpoint and over a connection with
-another paired certificate.
-
-### S-16 ⬜ Local endpoint for scripts
-- `Api:LocalEndpoint:Enabled` (default `true`), bound to loopback only. The API refuses to start if it is set to
-  anything else.
+### S-15 ⬜ HTTPS for two computers, and safe endpoint binding
+- The API refuses to start if `Internal` binds to a non-loopback address over plain HTTP, or `Local` binds to anything
+  but loopback (`Api:LocalEndpoint:Enabled`, default `true`, turns it off).
+- With HTTPS on `Internal`: the API creates its own certificate for it (separate from the LAN HTTPS certificate;
+  SANs from `Api:Internal:HostNames`), and `website-password` prints its SHA-256 thumbprint.
+- The website pins `Web:Api:CertificateThumbprint` for an `https://` API address, and refuses any other certificate.
+  Nothing turns off certificate validation, including in Development.
 - The README REST API section describes the two endpoints.
 
-**Done when:** `curl` from the same computer works with a bearer token as in 1.x, and setting a LAN address stops
-startup with a clear message.
+**Done when:** two programs on different addresses work over HTTPS with the pinned thumbprint; a wrong thumbprint
+fails with a clear message; a LAN bind over plain HTTP stops startup with a clear message.
 
-### S-17 ⬜ Rotation, revocation and hardening
-- Rotation:
-  - the website renews its certificate over mTLS (`POST /internal/v1/renew`) at two thirds of its lifetime;
-  - the API renews its server certificate 30 days before expiry.
-- Revocation takes effect at once, for new handshakes and for tokens bound to the revoked certificate.
-- Hardening:
-  - Kestrel limits (body size, headers, request timeout) on the API;
-  - `no-store` on auth responses;
-  - startup refuses a non-loopback internal endpoint without mTLS;
-  - separate Data Protection key rings per app.
-- An audit log (its own Serilog file) records refused handshakes, refused tokens, pairing, renewal and revocation,
-  never secrets.
-
-**Done when:** a test that fakes the clock shows a website renewing without a failed request, and revocation cuts it off
-within one request.
-
-### S-18 ⬜ Security test suite *(parallel with S-12 … S-17, finished last)*
-`MeshCore.Security.Tests` runs both apps on real loopback sockets. It covers:
-- no client certificate;
-- a certificate from a different CA;
-- a certificate from our CA that was never paired;
-- revoked, expired, and server-auth-only (wrong EKU) certificates;
-- TLS 1.2 offered;
-- the website talking to a fake API with another CA (it must refuse);
-- a bound token replayed on the local endpoint;
+### S-16 ⬜ Security test suite *(parallel with S-12 … S-15, finished last)*
+`MeshCore.Security.Tests` runs both programs on real loopback sockets. It covers:
+- no password, a wrong password, a wrong username, an empty password;
+- the password alone on user endpoints;
+- tokens replayed across endpoints (both ways);
+- lockout after repeated wrong passwords, and that it ends;
 - a spoofed `X-MeshCore-Client-IP`;
-- a non-loopback local endpoint (startup refuses).
+- encrypted settings: another key ring, a broken value, plain-value encryption on start;
+- no secret in any log file after a full run (search the logs for the password and the tokens);
+- HTTPS: a pinned thumbprint that doesn't match; a non-loopback plain HTTP bind and a non-loopback local endpoint
+  (startup refuses).
 
 **Done when:** all pass in CI on Windows and Linux.
+
+### S-17 — Removed
+Was "Rotation, revocation and hardening" for certificates. Changing the password is in S-14, hardening in S-14 and S-15.
+
+### S-18 — Removed
+Was the certificate security test suite; replaced by S-16.
 
 ---
 
@@ -461,8 +479,8 @@ within one request.
 ### S-19 ⬜ Packaging and release workflow
 - `build/package.ps1` puts both apps in one package per platform (`api/` and `web/` folders, single-file each), plus
   `start-platform.ps1` (and a `start-platform.sh` for Linux and macOS).
-- `release.yml` smoke-tests both: `--self-check`, then start both with the simulator, pair, and load `/healthz` and
-  the sign-in page through the website.
+- `release.yml` smoke-tests both: `--self-check`, then start both with the simulator and load `/healthz` and
+  the sign-in page through the website, after setting the website password on both sides.
 
 **Done when:** a test tag (`v2.0.0-test.1`, only when asked) produces all packages and the smoke tests pass.
 
@@ -472,8 +490,9 @@ Optional: running as console apps (S-10) stays fully supported. Two services, `m
 - Linux: systemd units and `tools/deb/`;
 - macOS: launchd.
 
-The installer runs `pair-web` automatically when both are installed on the same computer, and stores the `.pfx` readable
-only by the website's service account.
+When both are installed on the same computer, the installer sets the website password on both sides (as in S-14).
+It runs the two commands **as each service's account**, because an encrypted value can only be read by the Windows
+user (or Linux user) that encrypted it.
 
 **Done when:** install, upgrade and uninstall work on Windows, Ubuntu (deb) and a Raspberry Pi, with both services
 running after a reboot.
@@ -492,9 +511,10 @@ settings intact, and phones still trust the site without reinstalling the certif
 New section in [SETUP.md](SETUP.md):
 - the API on the computer with the radio, the website elsewhere;
 - `Api:Internal` bind address and host names;
-- pairing and copying the `.pfx` safely, then deleting the copy;
-- firewall rule: 5082 only from the website's IP;
-- how to revoke.
+- HTTPS on the internal endpoint and the certificate thumbprint (S-15);
+- moving the website password from one computer to the other safely (typed or pasted into the prompt, never sent by
+  mail or chat), and changing it;
+- firewall rule: 5082 only from the website's IP.
 
 **Done when:** someone follows it on two real machines without asking questions.
 

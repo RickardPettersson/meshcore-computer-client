@@ -159,7 +159,7 @@ try {
     $state = try { (Invoke-RestMethod $apiHealth -TimeoutSec 5).state } catch { "unknown" }
     Write-Host "    API is up. Radio: $state"
 
-    # S-13 adds pairing here: on first run, the API issues the website's client certificate.
+    # S-14 sets the website password here: on first run, the API makes it and the website stores it (docs/WEBSITE-PASSWORD.md).
 
     Write-Host "==> Starting MeshCore.Web"
     $webProcess = Start-Program $web "MeshCore.Web"

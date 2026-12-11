@@ -1,0 +1,159 @@
+# Connect the website to the API: the website password (v2.0)
+
+> **Planned, not built yet.** This is the setup as designed in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link).
+> Tasks S-11 to S-14 in [SPLIT-TASKS.md](SPLIT-TASKS.md) build it, and S-14 updates this page to match what was built.
+> Until then the link is plain HTTP on loopback with no password, and live updates use the
+> [relay account](RUN-LOCAL.md#live-updates-the-relay-account-until-s-13).
+
+`MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
+only to a request that carries the **website password**. Both programs keep the password in their own
+`appsettings.json`, **encrypted**, so the file alone gives nothing away.
+
+The password is generated for you: 43 random characters (256 bits). You never have to choose or remember it.
+
+## On one computer: nothing to do
+
+`start-platform.ps1` sets it up the first time it runs. It makes a password and hands it straight from the API to the
+website. The password is never shown, never on a command line, and never written unencrypted to disk.
+
+```powershell
+.\start-platform.ps1
+```
+
+The first run says `Website password: set up on both sides`. That's all.
+
+To change it (for example if you think it leaked), add `-NewWebsitePassword`. Both sides get a new one, and the
+programs start with it:
+
+```powershell
+.\start-platform.ps1 -NewWebsitePassword
+```
+
+## By hand, on one computer
+
+Use this if you start the programs yourself rather than with `start-platform.ps1`. Stop both programs first. In the
+release folder, one line does both sides without showing the password:
+
+```powershell
+.\api\MeshCore.Api.exe website-password --quiet | .\web\MeshCore.Web.exe api-password --stdin
+```
+
+Then start both again. From source, build first, so no build messages get into the pipe:
+
+```powershell
+dotnet build MeshCore.slnx
+```
+
+```powershell
+dotnet run --no-build --project src/MeshCore.Api -- website-password --quiet | dotnet run --no-build --project src/MeshCore.Web -- api-password --stdin
+```
+
+## By hand, step by step (or on two computers)
+
+**1. On the API's computer**, make the password:
+
+```powershell
+.\api\MeshCore.Api.exe website-password
+```
+
+It prints something like this (with its own random password), once:
+
+```
+Website password (give this to MeshCore.Web, it isn't shown again):
+
+    Jq3vN0x7cR2kP9wT5yB1mH8sL4dF6gA0zX2eC7uV9iK
+
+Saved encrypted in api\appsettings.json (Api:Website:Password).
+Next: on the website's computer, run  MeshCore.Web.exe api-password  and paste it.
+```
+
+**2. On the website's computer**, give it the password:
+
+```powershell
+.\web\MeshCore.Web.exe api-password --check
+```
+
+It asks for the password; paste it (nothing shows while you type) and press Enter. It saves it encrypted in
+`web\appsettings.json` (`Web:Api:Password`). With `--check` it then asks the API whether it's right:
+
+```
+Saved encrypted in web\appsettings.json (Web:Api:Password).
+Checking with the API at http://127.0.0.1:5082 ... accepted.
+```
+
+**3.** Start (or restart) both programs.
+
+On two computers, carry the password over by typing or pasting it into that prompt, for example through a remote
+desktop session. Don't send it by mail or chat. The API's internal endpoint also needs HTTPS then; the two-computer
+guide (task S-22) covers that, the certificate thumbprint, and the firewall rule.
+
+## What ends up in the files
+
+After setup, the two settings files look like this (shortened):
+
+`api\appsettings.json`
+
+```json
+"Api": {
+  "Website": {
+    "Username": "website",
+    "Password": "enc:v1:CfDJ8N3kX…"
+  }
+}
+```
+
+`web\appsettings.json`
+
+```json
+"Web": {
+  "ApiBaseUrl": "http://127.0.0.1:5082",
+  "Api": {
+    "Username": "website",
+    "Password": "enc:v1:CfDJ8Ha91…"
+  }
+}
+```
+
+- The two `enc:v1:` strings differ, although they hold the same password: each program encrypts with its own keys.
+- Each can be decrypted only by **that program, on that computer, as that Windows user**. The keys are in the
+  program's `data\keys` folder, protected by Windows (DPAPI).
+- `Username` isn't a secret. Change it only if you like, and then the same on both sides.
+- **From source**, the commands write to `appsettings.Local.json` instead (next to `appsettings.json`, ignored by git),
+  so the password never ends up in a commit.
+
+### Prefer to paste it in yourself?
+
+You can also put the password **unencrypted** into either file, in place of the `enc:v1:` value:
+
+```json
+"Password": "Jq3vN0x7cR2kP9wT5yB1mH8sL4dF6gA0zX2eC7uV9iK"
+```
+
+The next time that program starts, it encrypts the value in the file and says so in its log:
+`Encrypted Web:Api:Password in appsettings.json`. A password you make up yourself must be at least 32 characters.
+Generating one is better.
+
+## When something is wrong
+
+| You see | What it means, and what to do |
+|---|---|
+| Website: "The website password isn't set up" | The website has no password. Run the setup above, then restart the website. |
+| Website: "The API refused the website password" | The two sides don't match, often after a new password on one side only. Run the setup again (both sides), then restart both. |
+| API log: "No website password: the website can't connect" | The API has no password. Same fix. |
+| "Can't decrypt Api:Website:Password" (or `Web:Api:Password`) | The file was copied from another computer or Windows user, or the `data\keys` folder was deleted. An encrypted value can't be moved. Make a new password (setup above). |
+| API: "Too many wrong website passwords from 192.168.1.50" | Something kept trying wrong passwords. That address is blocked for 5 minutes. If it's your own website, fix its password. |
+| Running as a Windows service | Run the commands **as the service's account**, or let the installer do it (task S-20): a value encrypted by your own user can't be read by the service. |
+
+## How safe is it
+
+- Anything that wants to use the API through port 5082 needs the website password, **and** for anything personal a
+  signed-in user as well. A user's token taken from the website doesn't work on the scripts' port 5081, and the
+  reverse.
+- On one computer the API's port 5082 listens only on `127.0.0.1`, so other devices can't reach it at all.
+- On two computers the link must use HTTPS, and the website accepts only the API's own certificate, so the password
+  never crosses the network readably.
+- Guessing is cut off: 5 wrong passwords from one address within a minute block it for 5 minutes. With 256 random bits,
+  guessing can't succeed anyway.
+- The password never appears in logs. The API keeps an audit log of refused passwords and password changes.
+- **Linux and macOS:** there's no DPAPI. The keys are a file only the program's user can read, so the encryption keeps
+  the password out of `appsettings.json`, but someone who can log in as that user can decrypt it.

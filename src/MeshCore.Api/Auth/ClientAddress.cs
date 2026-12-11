@@ -6,7 +6,7 @@ namespace MeshCore.Api.Auth;
 /// Who an API request really comes from, for sign-in rate limits and the log.
 /// The website calls the API for every browser, so it passes each browser's address in
 /// <see cref="MeshHeaders.ClientIp"/>. The API believes that header only from the website: for now, a caller on this
-/// computer (loopback). Phase 9 task S-14 narrows it to a paired website certificate. From anywhere else the header is
+/// computer (loopback). Phase 9 task S-12 narrows it to requests with the website password. From anywhere else the header is
 /// ignored, so a caller can't choose its own address to dodge the limit.
 /// </summary>
 public static class ClientAddress

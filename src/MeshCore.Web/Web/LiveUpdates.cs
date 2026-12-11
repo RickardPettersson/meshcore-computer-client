@@ -10,9 +10,9 @@ using Microsoft.Extensions.Options;
 namespace MeshCore.Web;
 
 /// <summary>
-/// How the website's relay signs in to the API's live-update hub. Until S-14 it uses a dedicated account: an ordinary
-/// <c>User</c> account (not an Admin) whose password has been set (no pending change). After S-14 the website's
-/// certificate replaces it.
+/// How the website's relay signs in to the API's live-update hub. Until S-13 it uses a dedicated account: an ordinary
+/// <c>User</c> account (not an Admin) whose password has been set (no pending change). From S-13 the website
+/// password replaces it (docs/WEBSITE-PASSWORD.md).
 /// </summary>
 public sealed class RelayOptions
 {

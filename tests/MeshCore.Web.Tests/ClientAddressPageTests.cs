@@ -7,7 +7,7 @@ namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// Phase 9, task S-04: sign-in rate limits and the log use the real client's address. The website passes each browser's
-/// address to the API; the API believes it only from the website (loopback until S-14), never from anyone else.
+/// address to the API; the API believes it only from the website (loopback until S-12), never from anyone else.
 /// </summary>
 public sealed class ClientAddressPageTests
 {

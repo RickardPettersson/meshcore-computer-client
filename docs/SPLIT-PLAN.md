@@ -3,8 +3,12 @@
 *Started 2026-12-11 · Target release: **v2.0.0** · Tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md)*
 
 Today `MeshCore.Host` is one ASP.NET Core process that runs both the REST API and the MVC website. This plan splits it
-into two separate applications that can run on the same computer or on two different machines, with a strongly secured
-connection between them.
+into two separate applications that can run on the same computer or on two different machines, with a secured
+connection between them: a generated website password, stored encrypted in both programs' settings (§4).
+
+> **Changed 2026-12-11:** the link was first planned as mutual TLS with a private certificate authority. At the owner's
+> request it is now HTTP Basic with a generated website password, stored encrypted in both `appsettings.json` files.
+> Phase 9C was rewritten to match (S-11 to S-16; S-17 and S-18 were removed).
 
 | New app | Kind | Owns |
 |---|---|---|
@@ -34,13 +38,13 @@ src/
 ├─ MeshCore.Data/         (unchanged; used only by MeshCore.Api)
 ├─ MeshCore.Contracts/    NEW classlib: request/response records, enums, claim/role/policy names, hub event names
 ├─ MeshCore.Hosting/      NEW classlib: Serilog log files, Windows service/systemd, AppVersion,
-│                         certificate helpers (CA + certificate issuing, used by both apps)
-├─ MeshCore.Api/          NEW Web API: Api/, Auth/, Radio/, Images/, Realtime/ (API hub), internal PKI
+│                         certificate helpers, encrypted settings (enc:v1 values, used by both apps)
+├─ MeshCore.Api/          NEW Web API: Api/, Auth/, Radio/, Images/, Realtime/ (API hub), website password check
 └─ MeshCore.Web/          NEW MVC: Web/, Views/, wwwroot/, libman.json, LAN HTTPS, browser hub + relay
 tests/
 ├─ MeshCore.Api.Tests/    API tests (moved from MeshCore.Host.Tests)
 ├─ MeshCore.Web.Tests/    page tests, with the API running in-process behind the website
-└─ MeshCore.Security.Tests/  the connection between the apps: mTLS, pinning, token binding, revocation
+└─ MeshCore.Security.Tests/  the connection between the apps: website password, token audiences, pinning, lockout
 ```
 
 `MeshCore.Host` is deleted once both new apps run (task S-09). Rules that an architecture test enforces (task S-03):
@@ -53,10 +57,10 @@ tests/
 ## 3. How the apps talk
 
 ```
-                     LAN / phones                       internal link (mTLS)
-Browser ──HTTPS 5443 + cookie──► MeshCore.Web ──HTTPS 5082, client cert + user JWT──► MeshCore.Api ──TCP 5000──► companion
-                                       ▲                                                   │
-                                       └────── SignalR client (service identity) ◄─────────┘
+                     LAN / phones                       internal link (website password)
+Browser ──HTTPS 5443 + cookie──► MeshCore.Web ──5082, Basic auth + user token──► MeshCore.Api ──TCP 5000──► companion
+                                       ▲                                              │
+                                       └────── SignalR client (website identity) ◄────┘
 Scripts on the API computer ──bearer JWT──► 127.0.0.1:5081 (optional "local endpoint")
 ```
 
@@ -64,98 +68,124 @@ Scripts on the API computer ──bearer JWT──► 127.0.0.1:5081 (optional "
 |---|---|---|---|
 | 5080 | Web | Website over HTTP (redirects to HTTPS) | all interfaces |
 | 5443 | Web | Website over HTTPS | all interfaces |
-| 5082 | Api | **Internal endpoint** for the website: TLS 1.3, client certificate required | `127.0.0.1` (set to a LAN address when the apps are on different machines) |
-| 5081 | Api | **Local endpoint** for your own scripts: bearer token, no client certificate | `127.0.0.1` only, can be turned off |
+| 5082 | Api | **Internal endpoint** for the website: every request needs the **website password** (HTTP Basic) | `127.0.0.1`. HTTPS is required when it binds to a LAN address (two computers) |
+| 5081 | Api | **Local endpoint** for your own scripts: bearer token only, the website password is refused | `127.0.0.1` only, can be turned off |
 
-**Live updates:** `MeshCore.Web` keeps one SignalR client connection to the API hub, authenticated by its
-certificate (a service identity, not a user). It forwards each event to the browsers connected to its own `/hubs/mesh`.
-Events are the same for all users today (per-user unread state is fetched through normal calls), so one relay
-connection is enough. When the relay is down, pages show "live updates paused" and reconnect with backoff.
+**Live updates:** `MeshCore.Web` keeps one SignalR client connection to the API hub. It signs in with the website
+password (the website's own identity, not a user) and forwards each event to the browsers connected to its own
+`/hubs/mesh`. Events are the same for all users today (per-user unread state is fetched through normal calls), so one
+relay connection is enough. When the relay is down, pages show "live updates paused" and reconnect with backoff.
 
 ## 4. Security design for the internal link
 
-The goal: **someone who can reach the API's internal port, or steal one token, still can't use the API.**
-Each layer below works on its own; together they cover each other's gaps.
+The goal: **someone who can reach the API's internal port, or steal one user token, still can't use the API.**
+It is kept simple enough to set up by hand: one generated password, stored encrypted on both sides.
+How to set it up: [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md).
 
-### 4.1 Mutual TLS with a private certificate authority
+### 4.1 The website password
 
-- On first start, `MeshCore.Api` creates an **internal CA** (ECDSA P-256, 10 years). It is separate from the LAN HTTPS CA
-  that phones install, so a phone-trusted certificate can never be used on the internal link.
-  - The CA private key is stored encrypted with ASP.NET Data Protection (DPAPI on Windows, a key file with owner-only
-    permissions on Linux and macOS).
-  - The CA only signs internal certificates and never leaves the API computer.
-- The CA issues the **API server certificate** (1 year, renewed automatically) with the configured host names and IPs
-  as SANs.
-- **Pairing** a website: `MeshCore.Api pair-web --name web1 --out web1.pfx` issues a **client certificate**
-  (90 days, Extended Key Usage = client authentication only) and prints a one-time password for the `.pfx`.
-  The installer runs this step automatically when both apps are on the same computer.
-- **The API internal endpoint** (Kestrel):
-  - TLS 1.3 only, and `ClientCertificateMode.RequireCertificate`.
-  - The chain is validated against the **internal CA only**, using a custom trust store. The operating system's trust
-    store is never used, so a public CA certificate is refused.
-  - Each certificate is checked against an **allow-list of paired websites** (by SPKI hash), with a revocation list.
-    A valid-looking certificate that was never paired, or was revoked, is refused during the TLS handshake,
-    before any HTTP request is read.
-- **The website side:**
-  - Its `HttpClient` and SignalR client present the client certificate.
-  - They accept the API's server certificate only if it chains to the pinned internal CA and matches the expected host.
-  - No `DangerousAcceptAnyServerCertificateValidator`, anywhere, including Development.
+- **Generated, not chosen:** `MeshCore.Api website-password` makes 32 random bytes (256 bits) and writes them as
+  43 characters (base64url). A password typed by hand is accepted only if it is at least 32 characters long.
+- **Username:** fixed per installation, `Api:Website:Username` (default `website`). It is not a secret; it makes
+  the log readable and keeps the standard Basic format.
+- **Sent as HTTP Basic** (`Authorization: Basic …`) on every request from the website to the internal endpoint,
+  including the SignalR relay. Only `/healthz` answers without it.
+- **Checked in constant time:** the API compares SHA-256 of the received and the stored password with
+  `CryptographicOperations.FixedTimeEquals`. A slow password hash isn't needed: the password is 256 random bits, not
+  something a person chose.
+- **Never logged:** the `Authorization` and `X-MeshCore-User` headers are removed from request logging, errors and the
+  audit log.
 
-### 4.2 Certificate-bound user tokens (RFC 8705)
+### 4.2 Stored encrypted in both `appsettings.json` files
 
-- Every user still signs in with username and password. The API checks them and issues the user's JWT, as today.
-- New: when the sign-in arrives over the internal endpoint, the API adds a `cnf` claim with the **thumbprint of the
-  website's client certificate** (`x5t#S256`).
-- The API accepts a bound token only over a TLS connection that presents that same certificate.
-- Result: a JWT stolen from the website's cookie, memory or logs is **useless anywhere else**, including on the local
-  endpoint.
-- Tokens issued on the local endpoint (scripts) are not bound and are refused on the internal endpoint.
+| Program | Setting | Value in the file |
+|---|---|---|
+| Api | `Api:Website:Password` | `enc:v1:CfDJ8…` |
+| Web | `Web:Api:Password` | `enc:v1:CfDJ8…` (a different string: another key ring) |
 
-### 4.3 Service identity and authorization
+- `enc:v1:` values are encrypted with **ASP.NET Data Protection**, purpose `MeshCore.Settings.v1`, using **each
+  program's own key ring** in its `data\keys` folder. On Windows the key ring is protected with **DPAPI** for the
+  Windows user the program runs as.
+- So the same password is stored as two different encrypted strings. Each can be read only by that program, on that
+  computer, as that Windows user. A copied `appsettings.json` (a backup, a screenshot, a commit) gives nothing away.
+- **Easy by hand:** a plain value (no `enc:` prefix) is accepted once: on start the program encrypts it, rewrites the
+  value in the file, and logs that it did. If the file can't be written, it logs a warning and runs with the plain
+  value.
+- **Lost keys:** if the `data\keys` folder is deleted or the program moves to another computer or user, the value can't
+  be decrypted. The program says so and how to fix it: make a new password (the old one is useless anyway).
+- **Linux and macOS:** there is no DPAPI, so the key ring is a file readable only by the program's user (permissions
+  600). The encryption still keeps the password out of `appsettings.json`, but someone who can read the `data\keys`
+  folder as that user can decrypt it. The guide says so.
+- **From source:** both programs also load an optional, git-ignored `appsettings.Local.json` (after `appsettings.json`).
+  The commands write there when run from source, so a password never lands in a tracked file.
 
-- A paired website certificate maps to a **service principal** (`client_id` = pairing name) with one role,
-  `WebFrontend`. It can:
-  - call the anonymous auth endpoints on behalf of users (setup, sign-in);
+### 4.3 Two identities on one request
+
+- The **website** is identified by the password: a `WebFrontend` principal (`client_id` = the username). With only
+  that, it may:
+  - call the anonymous auth endpoints on behalf of a browser (setup, sign-in);
   - subscribe to the hub relay.
-- It **cannot** call any user endpoint without a user's token. A compromised website can't act without a signed-in user.
-- **Client IP for lockout, rate limits and audit logs:**
-  - The website sends the browser's IP in `X-MeshCore-Client-IP`.
-  - The API trusts this header **only** from an authenticated website certificate. Everywhere else it is ignored.
-  - This replaces today's "loopback is exempt from the sign-in rate limit" rule (`AuthSetup.cs`), which would be
-    unsafe once the website runs on another machine.
+- The **user** is identified by their JWT, which the website sends in its own header, `X-MeshCore-User: <token>`
+  (the `Authorization` header carries the website password).
+- A user endpoint needs **both**. A website that knows the password still can't act without a signed-in user, and a
+  stolen user token can't be used without the password.
+- **Tokens stay where they were issued:** tokens issued over the internal endpoint get the audience `meshcore-web` and
+  are accepted only there, with the website password. Tokens from the local endpoint (scripts) get `meshcore-local`
+  and are refused on the internal endpoint. So a token taken from the website's cookie is useless on 5081.
+- **Client IP for lockout, rate limits and audit logs:** the website sends the browser's IP in `X-MeshCore-Client-IP`.
+  The API believes it **only** on a request with the right website password (replacing today's loopback rule from
+  S-04). Everywhere else it is ignored.
 
-### 4.4 Rotation and revocation
+### 4.4 Wrong, missing and changed passwords
 
-- The website renews its own client certificate over mTLS (`POST /internal/v1/renew`) after two thirds of its lifetime.
-  The old certificate stays valid until it expires, so renewal never causes an outage.
-- `MeshCore.Api revoke-web --name web1` revokes a website at once: its certificate and its bound tokens stop working.
-- The API server certificate renews 30 days before it expires. The website keeps trusting it because it pins the CA,
-  not the leaf certificate.
+- **Not set up yet:** the API logs how to make the password and answers every internal request except `/healthz`
+  with 503 "website password not set up". The website shows a page saying which command to run, like the "API
+  unreachable" page from S-10.
+- **Wrong password:** 401, with no `WWW-Authenticate` realm, so a browser that reaches 5082 never shows a sign-in box.
+  The website shows "The API refused the website password" and logs it.
+- **Guessing:** after 5 wrong passwords from one IP address within a minute, that address gets 429 for 5 minutes.
+  Every refusal goes to the audit log.
+- **Changing it (rotation):** run `website-password` again, give the website the new one, and restart both.
+  `start-platform.ps1 -NewWebsitePassword` does it all on one computer. Do it if the password may have leaked.
+  There is no grace period with two valid passwords. The restart takes a few seconds, which is fine at home.
 
-### 4.5 Hardening
+### 4.5 Transport
 
-- **Safe defaults:** the API refuses to start if the internal endpoint binds to a non-loopback address without
-  `RequireCertificate`, or if the local endpoint binds to anything but loopback.
+- **Same computer (default):** the internal endpoint is plain HTTP on `127.0.0.1`. Only programs on this computer can
+  reach it, and reading loopback traffic on Windows needs administrator rights. Those already beat any link security.
+- **Two computers:** Basic auth over plain HTTP on a network would send the password readably, so:
+  - the API **refuses to start** if the internal endpoint binds to a non-loopback address without HTTPS;
+  - with HTTPS, the API makes its own certificate for the internal endpoint (the certificate code from S-02, separate
+    from the LAN HTTPS certificate phones trust). `website-password` also prints its SHA-256 thumbprint;
+  - the website **pins** that thumbprint (`Web:Api:CertificateThumbprint`) and refuses any other certificate. Nothing
+    turns off certificate validation, including in Development;
+  - firewall guidance: allow 5082 on the API computer only from the website computer's IP.
+
+### 4.6 Hardening
+
+- **Safe defaults:** the API refuses to start if the local endpoint binds to anything but loopback, or the internal
+  endpoint binds to a LAN address without HTTPS (§4.5).
 - **Separate key rings:** each app has its own Data Protection key ring and data folder.
-  - The website's cookie keys never exist on the API computer.
+  - The website's cookie keys and its copy of the password never exist on the API computer, and the API's never on
+    the website's.
   - The API's JWT signing key never exists on the website computer.
 - **Request hygiene on the API:**
   - Kestrel request size and header limits, and a request timeout.
   - The existing problem+json errors, with no stack traces.
   - Security headers (`nosniff`, `no-store` on auth responses).
-- **Audit log:** an audit log entry for every refused handshake, refused token, pairing, renewal and revocation.
-  It never contains tokens, passwords or private keys.
-- **Firewall guidance** in the setup guide: on two machines, allow port 5082 on the API computer only from the
-  website computer's IP.
+- **Audit log:** its own log file, with an entry for every refused password, blocked address, refused token, and
+  password change. It never contains tokens or passwords.
 
-### 4.6 Considered and not chosen
+### 4.7 Considered and not chosen
 
 | Option | Why not |
 |---|---|
-| Shared API key or shared secret header | Can be copied and replayed, and is hard to rotate. mTLS gives the same identity with a key that never leaves the machine. |
-| HTTP message signing (RFC 9421) on every request | It adds little on top of mTLS plus bound tokens, and SignalR doesn't support it. |
+| Mutual TLS with a private certificate authority (the previous plan) | Strongest, but certificates, pairing, renewal and revocation are a lot to set up and understand at home. The owner chose a password that is easy to generate and set by hand. Bound to the link by §4.3 and §4.5, it covers the same threats for one computer, and for two with HTTPS. |
+| Storing only a hash of the password on the API side | The API only needs to check it, so a hash would also work. Chosen: encryption on both sides as asked, so both files look the same and one rule covers both. A DPAPI-protected key ring already keeps it from being read elsewhere. |
+| An API key in a custom header | Same strength as Basic, but non-standard. Basic is what every HTTP tool understands. |
+| HTTP message signing (RFC 9421) on every request | Adds little over a password on loopback or pinned HTTPS, and SignalR doesn't support it. |
 | Reverse proxy / VPN only | Still recommended for exposing the **website** to the internet. The internal link must be safe on its own. |
-| OAuth2 client-credentials server (IdentityServer, Keycloak) | Too heavy for a home install. The certificate is the client credential. |
+| OAuth2 client-credentials server (IdentityServer, Keycloak) | Too heavy for a home install. |
 
 ## 5. Upgrade from 1.x
 
@@ -171,7 +201,7 @@ Each layer below works on its own; together they cover each other's gaps.
 
 Running the whole platform on your own Windows computer stays the main way to use it.
 - Both apps are plain **console applications**: start them, watch the log, and press Ctrl+C to stop.
-- `start-platform.ps1` starts both in the right order and pairs them on first run.
+- `start-platform.ps1` starts both in the right order, and on first run gives both the same new website password.
 - Windows services are optional.
 - What's needed and how to start them is in [RUN-LOCAL.md](RUN-LOCAL.md). Task S-10 builds it, and S-19 ships it in
   the release zip.
@@ -184,7 +214,7 @@ Each phase ends with `main` building, all tests green and the app working. Relea
 |---|---|---|
 | **9A Prepare** | S-01 … S-04 | Shared code in its own libraries, website using only the API: still one app, no behaviour change |
 | **9B Split** | S-05 … S-10 | Two apps that run side by side over plain loopback HTTP (dev only); `MeshCore.Host` removed |
-| **9C Secure link** | S-11 … S-18 | mTLS, pinning, pairing, bound tokens, service identity, rotation, hardening, security tests |
+| **9C Secure link** | S-11 … S-16 | Encrypted settings, the website password on both sides, website identity, one-step setup, HTTPS for two computers, security tests |
 | **9D Ship** | S-19 … S-24 | Packages, services, upgrade from 1.x, documentation, v2.0.0 |
 
 The detailed task list, with a "done when" for each task, is in [SPLIT-TASKS.md](SPLIT-TASKS.md).
@@ -197,7 +227,7 @@ The detailed task list, with a "done when" for each task, is in [SPLIT-TASKS.md]
 | How it is run | Two Windows console apps on one computer, started together with `start-platform.ps1` ([RUN-LOCAL.md](RUN-LOCAL.md)). Services are optional. |
 | Who talks to the radio | Only `MeshCore.Api`, over TCP to the companion (or USB) |
 | Two machines supported? | Yes. Same machine stays the default, with the internal endpoint on loopback. |
-| Link security | mTLS with a private CA, certificate-bound user tokens, and a service identity for the website |
+| Link security | HTTP Basic with a generated website password, stored encrypted (Data Protection, DPAPI on Windows) in both `appsettings.json` files; user tokens only valid through the link they were issued on; HTTPS with a pinned certificate when the programs are on two computers |
 | Keep a token-only API for scripts? | Yes, as the local endpoint on `127.0.0.1:5081`. It can be turned off with `Api:LocalEndpoint:Enabled=false`. |
 | Who issues user tokens | Still the API. The website never sees password hashes or signing keys. |
 | Version | v2.0.0 |

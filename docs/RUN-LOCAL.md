@@ -1,9 +1,10 @@
 # Run the whole platform on your own computer (v2.0)
 
 > **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes what works today and is
-> kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. Still to come: pairing and the secured
-> link between the two programs (S-11 to S-14). Until then the link is plain HTTP on this computer's loopback address,
-> and live updates need a [relay account](#live-updates-the-relay-account-until-s-14).
+> kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. Still to come: the **website password**
+> that secures the link between the two programs (S-11 to S-14; planned setup in [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)).
+> Until then the link is plain HTTP on this computer's loopback address with no password, and live updates need a
+> [relay account](#live-updates-the-relay-account-until-s-13).
 
 From v2.0 the platform is two programs. Both run as ordinary **Windows console applications**: you start them, you
 see their log in the window, and Ctrl+C stops them. Running them as services comes later (task S-20).
@@ -118,10 +119,10 @@ Any setting can be given on the command line, for example `--MeshCore:Connection
 Start button. These are saved in `MeshCore.slnLaunch` and start both projects together (Visual Studio 2022 17.10 or
 newer). The API also has a **MeshCore.Api (simulator)** launch profile of its own.
 
-## Live updates: the relay account (until S-14)
+## Live updates: the relay account (until S-13)
 
 Pages update live (new messages, delivery ticks, radio status) through one connection from the website to the API. Until
-the website gets its own certificate (task S-14), that connection signs in with an ordinary account. Without it, the site
+the website gets its own password (task S-13), that connection signs in with an ordinary account. Without it, the site
 works but shows "Live updates are paused", and pages update when you reload them. To set it up, once:
 
 1. On the website, sign in as the Admin and go to **Settings → Users → Add user**. Name it, for example, `web-relay`,
@@ -145,7 +146,7 @@ from source: `src\MeshCore.Api\data` and `src\MeshCore.Web\data`.
 | Api | `Kestrel:Endpoints:Internal:Url` | `http://127.0.0.1:5082` | Where the website reaches the API |
 | Api | `MeshCore:DataDirectory` | `data` | Database, users, keys, logs |
 | Web | `Web:ApiBaseUrl` | `http://127.0.0.1:5082` | Where the API's internal endpoint is |
-| Web | `Web:Relay:Username`, `Web:Relay:Password` | (none) | The [relay account](#live-updates-the-relay-account-until-s-14) for live updates |
+| Web | `Web:Relay:Username`, `Web:Relay:Password` | (none) | The [relay account](#live-updates-the-relay-account-until-s-13) for live updates |
 | Web | `Kestrel:Endpoints:Web:Url` | `http://0.0.0.0:5080` | Website over HTTP (moves browsers to HTTPS) |
 | Web | `Web:Https:Port` | `5443` | Website over HTTPS, for phones |
 | Web | `Web:DataDirectory` | `data` | The website's keys, HTTPS certificates, logs |
@@ -159,7 +160,7 @@ Both write log files to `logs` in their data folder, besides the window.
 | `start-platform.ps1`: "Ports … are already in use" | MeshCore is already running: 1.x as a window or a service, or another copy. Stop it, or use `-PortOffset 10000`. |
 | `start-platform.ps1`: "MeshCore.Api didn't answer" | Read the API's window: it says why it stopped (for example a settings file with a typo). |
 | Website: "API unreachable" | The API isn't running yet, or has stopped. Start it; the page carries on by itself. |
-| Website: "Live updates are paused" | No [relay account](#live-updates-the-relay-account-until-s-14) yet, or the API was restarted (it resumes by itself). Reloading the page also shows new messages. |
+| Website: "Live updates are paused" | No [relay account](#live-updates-the-relay-account-until-s-13) yet, or the API was restarted (it resumes by itself). Reloading the page also shows new messages. |
 | The browser warns about the certificate | Expected the first time: the website makes its own. See [SETUP.md](SETUP.md#phones-https-and-install-as-app) to trust it. |
 | API: "Radio busy" / reconnecting every 2 minutes | Another program (often the phone app) is using the companion. Disconnect it. |
 | "Running scripts is disabled on this system" | Run `Set-ExecutionPolicy -Scope Process Bypass` in that window first. |
