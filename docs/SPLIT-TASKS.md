@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 3 |
+| ✅ done | 4 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 21 |
+| ⬜ to do | 20 |
 
 ---
 
@@ -89,7 +89,7 @@ Fix what it finds. Known cases:
   rest from then on.
 - All 284 tests pass.
 
-### S-04 ⬜ Client IP and rate limits without the loopback exemption
+### S-04 ✅ Client IP and rate limits without the loopback exemption (`b7b6021`)
 Today the sign-in rate limit skips loopback callers, because the website calls the API over loopback (`AuthSetup.cs`).
 That is unsafe once the website can be on another machine.
 - The website sends `X-MeshCore-Client-IP` on API calls.
@@ -98,6 +98,22 @@ That is unsafe once the website can be on another machine.
 
 **Done when:** tests show that two browsers with different IPs get separate sign-in limits through the website, and that
 a direct API caller can't pick its own IP with the header.
+
+**Result:**
+- **Website:** `ClientIpHandler` (in `Web/MeshApiClient.cs`) adds `X-MeshCore-Client-IP` with the browser's address to
+  every API call. It always replaces any value the browser sent.
+- **API:** `Auth/ClientAddress.cs` believes the header only from loopback, and only as a single valid IP. Otherwise it
+  uses the caller's own address. IPv4-mapped IPv6 addresses are normalised.
+- **Sign-in limit:** 10 a minute, keyed by that address. The loopback exemption is gone.
+  - The website pages and the API have separate buckets, so one sign-in isn't counted twice while both run in one process.
+  - Local scripts are now limited too; the README says so.
+- **Log:** signed-in and failed sign-in lines now say `from <address>`, the browser's when the call came through the website.
+- **Tests:** `ClientAddressTests`, 11 cases, and all 295 tests pass.
+  - The case "one browser using up its attempts doesn't lock out another" was checked to fail when the website stops
+    forwarding the address.
+  - Test browsers can now have their own IP, and the test website reaches the API from loopback, as in real use.
+- **Note:** a script on the API's own computer can still set the header. That is the same computer, and S-14 tightens it to
+  the paired website certificate.
 
 ---
 

@@ -93,7 +93,8 @@ The API runs on http://127.0.0.1:5081/api/v1. In Development, you can explore an
 curl -X POST http://127.0.0.1:5081/api/v1/auth/setup -H "content-type: application/json" -d "{\"username\":\"admin\",\"password\":\"choose a long password\"}"
 ```
 
-Send the returned `accessToken` as `Authorization: Bearer <token>`. Later sign-ins use `POST /api/v1/auth/token`.
+Send the returned `accessToken` as `Authorization: Bearer <token>`. Later sign-ins use `POST /api/v1/auth/token`
+(at most 10 sign-in attempts a minute per address, scripts on this computer included; reuse the token until it expires).
 Admins add more users with `POST /api/v1/users`. Each new user must change their temporary password at first sign-in.
 
 **Battery history:** `PUT /api/v1/contacts/{key}/mine`, `GET /api/v1/battery` (my devices), `GET /api/v1/battery/{node}?days=7`

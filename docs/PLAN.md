@@ -135,6 +135,9 @@ package, and don't depend on ASP.NET.
   - Claims: `sub`, `name`, `role`, `sstamp` (security stamp) and `mcp` (must change password).
   - Every request checks the security stamp against the user file. A password reset, role change or disable revokes that user's tokens immediately.
 - **Rate limit** on `setup`, `token` and `change-password`: 10 requests per minute per IP address. Accounts lock for 15 minutes after 5 wrong passwords.
+  - The website passes each browser's address in `X-MeshCore-Client-IP`, so the API limits and logs per browser.
+  - The API believes that header only from loopback (the website). From the network it is ignored.
+  - Local scripts are limited like anyone else (Phase 9, S-04).
   An unknown username takes the same time to answer as a wrong password, so usernames can't be guessed that way.
 - **OpenAPI** uses .NET 10's built-in `Microsoft.AspNetCore.OpenApi`, with a Bearer security scheme.
   The **Scalar** explorer is at `/scalar` in Development, or when `Api:EnableDocs=true`.
