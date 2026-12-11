@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -73,22 +72,25 @@ public sealed class HttpsCertificates
         var now = time.GetUtcNow();
         var names = HostNames();
 
-        var ca = LoadPfx(directory, CaFile, protector);
+        var ca = CertificateIssuer.LoadProtected(directory, CaFile, protector);
         if (ca is null || ca.NotAfter.ToUniversalTime() - now.UtcDateTime < RenewBefore)
         {
-            SavePfx(directory, CaFile, CreateAuthority(now), protector);
-            ca = LoadPfx(directory, CaFile, protector) ?? throw new InvalidOperationException("The new certificate authority couldn't be read back.");
-            DeleteIfExists(Path.Combine(directory, SiteFile)); // a new authority means a new site certificate
+            var subject = $"CN=MeshCore Computer Client local CA ({Environment.MachineName}), O=MeshCore Computer Client";
+            CertificateIssuer.SaveProtected(directory, CaFile, CertificateIssuer.CreateAuthority(subject, CaLifetime, now), protector);
+            ca = CertificateIssuer.LoadProtected(directory, CaFile, protector) ?? throw new InvalidOperationException("The new certificate authority couldn't be read back.");
+            CertificateIssuer.DeleteProtected(directory, SiteFile); // a new authority means a new site certificate
         }
 
-        var site = LoadPfx(directory, SiteFile, protector);
+        var site = CertificateIssuer.LoadProtected(directory, SiteFile, protector);
         var created = false;
         if (site is null || site.NotAfter.ToUniversalTime() - now.UtcDateTime < RenewBefore || !Covers(site, names) || site.Issuer != ca.Subject)
         {
-            SavePfx(directory, SiteFile, CreateSite(ca, names, now), protector);
+            var issued = CertificateIssuer.Issue(ca, $"CN={Environment.MachineName}, O=MeshCore Computer Client", names,
+                CertificateIssuer.ServerAuthOid, SiteLifetime, now);
+            CertificateIssuer.SaveProtected(directory, SiteFile, issued, protector);
             // Load it back from the file: a freshly created certificate's key only exists in memory, and Windows'
             // TLS stack (SChannel, used by Kestrel) can't use in-memory keys. The handshake would just fail.
-            site = LoadPfx(directory, SiteFile, protector)
+            site = CertificateIssuer.LoadProtected(directory, SiteFile, protector)
                    ?? throw new InvalidOperationException("The new HTTPS certificate couldn't be read back.");
             created = true;
         }
@@ -119,87 +121,5 @@ public sealed class HttpsCertificates
         return [.. names];
     }
 
-    internal static bool Covers(X509Certificate2 cert, IEnumerable<string> names)
-    {
-        var san = cert.Extensions.OfType<X509SubjectAlternativeNameExtension>().FirstOrDefault();
-        if (san is null)
-        {
-            return false;
-        }
-        var have = san.EnumerateDnsNames().Concat(san.EnumerateIPAddresses().Select(ip => ip.ToString())).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return names.All(have.Contains);
-    }
-
-    private static X509Certificate2 CreateAuthority(DateTimeOffset now)
-    {
-        using var key = RSA.Create(3072);
-        var request = new CertificateRequest($"CN=MeshCore Computer Client local CA ({Environment.MachineName}), O=MeshCore Computer Client",
-            key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
-        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
-        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        return request.CreateSelfSigned(now.AddDays(-1), now + CaLifetime);
-    }
-
-    private static X509Certificate2 CreateSite(X509Certificate2 ca, IReadOnlyList<string> names, DateTimeOffset now)
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest($"CN={Environment.MachineName}, O=MeshCore Computer Client", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var san = new SubjectAlternativeNameBuilder();
-        foreach (var name in names)
-        {
-            if (IPAddress.TryParse(name, out var ip))
-            {
-                san.AddIpAddress(ip);
-            }
-            else
-            {
-                san.AddDnsName(name);
-            }
-        }
-        request.CertificateExtensions.Add(san.Build());
-        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
-        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
-        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false)); // server auth
-        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
-        request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(ca, true, false));
-
-        var notAfter = now + SiteLifetime < ca.NotAfter ? now + SiteLifetime : new DateTimeOffset(ca.NotAfter);
-        var serial = RandomNumberGenerator.GetBytes(16);
-        serial[0] &= 0x7F; // positive
-        using var signed = request.Create(ca, now.AddDays(-1), notAfter, serial);
-        return signed.CopyWithPrivateKey(key);
-    }
-
-    private static X509Certificate2? LoadPfx(string directory, string file, IDataProtector protector)
-    {
-        var pfx = Path.Combine(directory, file);
-        var pass = pfx + ".key";
-        if (!File.Exists(pfx) || !File.Exists(pass))
-        {
-            return null;
-        }
-        try
-        {
-            return X509CertificateLoader.LoadPkcs12FromFile(pfx, protector.Unprotect(File.ReadAllText(pass)), X509KeyStorageFlags.Exportable);
-        }
-        catch (Exception ex) when (ex is CryptographicException or FormatException)
-        {
-            return null; // Unreadable (e.g. data protection keys lost): make a new one.
-        }
-    }
-
-    private static void SavePfx(string directory, string file, X509Certificate2 cert, IDataProtector protector)
-    {
-        var password = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
-        var pfx = Path.Combine(directory, file);
-        File.WriteAllBytes(pfx, cert.Export(X509ContentType.Pkcs12, password));
-        File.WriteAllText(pfx + ".key", protector.Protect(password));
-    }
-
-    private static void DeleteIfExists(string path)
-    {
-        File.Delete(path);
-        File.Delete(path + ".key");
-    }
+    internal static bool Covers(X509Certificate2 cert, IEnumerable<string> names) => CertificateIssuer.Covers(cert, names);
 }

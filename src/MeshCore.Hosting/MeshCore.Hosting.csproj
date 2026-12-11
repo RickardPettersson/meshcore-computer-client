@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>MeshCore.Host.Hosting</RootNamespace>
+    <Description>Hosting shared by the API and the website: Windows service / systemd, log files, app version, certificates.</Description>
+    <!-- App code: no ConfigureAwait needed (no sync context in ASP.NET Core). -->
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
+    <InternalsVisibleTo Include="MeshCore.Host.Tests" />
+  </ItemGroup>
+
+</Project>
