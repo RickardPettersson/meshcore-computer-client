@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 4 |
+| ✅ done | 5 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 20 |
+| ⬜ to do | 19 |
 
 ---
 
@@ -119,7 +119,7 @@ a direct API caller can't pick its own IP with the header.
 
 ## Phase 9B: Split into two apps
 
-### S-05 ⬜ Create `MeshCore.Api`
+### S-05 ✅ Create `MeshCore.Api` (`9aaf75c`)
 New `Microsoft.NET.Sdk.Web` project with controllers only (no views, no `wwwroot`).
 - Move `Api/`, `Auth/`, `Radio/`, `Images/`, `Realtime/` (the API hub on `/api/v1/hub`) and `/healthz`.
 - Its own `Program.cs` and `appsettings.json` with the endpoints `Local` (`127.0.0.1:5081`) and `Internal`
@@ -129,10 +129,33 @@ New `Microsoft.NET.Sdk.Web` project with controllers only (no views, no `wwwroot
 **Done when:** `dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator` serves `/api/v1/device`, and the
 existing API tests pass against it.
 
+**Result:**
+- **New project `src/MeshCore.Api`** (`MeshCore.Api.exe`): `Api/`, `Auth/`, `Radio/`, `Images/`, `Realtime/` and `SelfCheck`
+  moved there unchanged (git sees them as renames). Namespaces stay `MeshCore.Host.*` until S-09, so the move stays a pure
+  move.
+- **`ApiServer`** (`Api/ApiServer.cs`) holds the whole API setup: storage, radio, battery log, console chat, auth, REST,
+  images, the hub on `/api/v1/hub`, the API docs (Development or `Api:EnableDocs`) and `/healthz`.
+- **`ApiProgram`** is the API's entry point. It listens on `Local` (`127.0.0.1:5081`) and `Internal` (`127.0.0.1:5082`),
+  both plain HTTP until S-12. Any address outside `/api`, `/healthz`, `/openapi` and `/scalar` gets a 404 problem, not a
+  redirect to a sign-in page it doesn't have.
+- **`--self-check`** names the program it runs in (`MeshCore.Api` or `MeshCore.Host`).
+- **`MeshCore.Host` stays the combined app** until S-09: it runs `ApiServer` next to the website, with the same ports and
+  behaviour as 1.x.
+  - It references the `MeshCore.Api` program, which needs two temporary settings in its project file: the self-contained
+    check is off, and the API's own settings, runtime config and launcher are left out of its publish output.
+  - The win-x64 and linux-x64 single-file builds have the same files as before, and `--self-check` passes.
+- **Checked by hand:** `dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator` serves `/healthz`,
+  401 without a token, `/api/v1/device` on both endpoints after first-run setup, and Scalar in Development.
+- **Tests:** `ApiFactory` now hosts `MeshCore.Api` alone, so all API, auth, radio, image and hub tests run against it.
+  `SiteFactory` hosts the combined app for the page tests.
+  - The architecture test now also forbids the website from using the `MeshCore.Api` assembly. It was checked to fail when
+    a website class uses `MeshRadio`.
+  - 4 new tests (`ApiProgramTests`), and all 299 pass.
 ### S-06 ⬜ Create `MeshCore.Web`
 New `Microsoft.NET.Sdk.Web` MVC project, with its own `--self-check` for the release smoke test.
 - Move `Web/`, `Views/`, `wwwroot/`, `libman.json`, the LAN HTTPS setup (5080/5443, `/Account/Certificate`), the
   security headers and the cookie and antiforgery setup.
+- The cookie scheme then leaves the API's `AuthSetup`; the API accepts only bearer tokens.
 - `Web:ApiBaseUrl` points to the API's internal endpoint (default `http://127.0.0.1:5082` until S-12).
 - References only `MeshCore.Contracts` and `MeshCore.Hosting`.
 
@@ -160,6 +183,7 @@ architecture test from S-03 runs against this project.
 ### S-09 ⬜ Remove `MeshCore.Host`
 Delete the project and update `MeshCore.slnx`, `build/package.ps1`, `build/test.ps1`, `build/take-screenshots.cs` and
 both workflows so they build the two apps.
+- Rename the namespaces `MeshCore.Host.*` to `MeshCore.Api.*` and `MeshCore.Web.*`.
 
 **Done when:** a clean clone builds and tests with `dotnet test MeshCore.slnx`, and nothing refers to `MeshCore.Host`.
 

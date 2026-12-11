@@ -66,9 +66,11 @@ meshcore-computer-client/
 │  ├─ MeshCore.Contracts/     # API request/response records and shared names (Phase 9, S-01)
 │  ├─ MeshCore.Hosting/       # service support, log files, HTTPS, certificate issuing (Phase 9, S-02)
 │  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state
-│  └─ MeshCore.Host/          # the console app (Microsoft.NET.Sdk.Web)
-│     ├─ Api/                 # REST API controllers  → /api/v1/*
-│     ├─ Web/                 # MVC controllers, views, BFF proxy, SignalR hub
+│  ├─ MeshCore.Api/           # the API program (Phase 9, S-05): radio, auth, images, live updates
+│  │  ├─ Api/                 # REST API controllers  → /api/v1/*, and ApiServer (the whole API setup)
+│  │  └─ Auth/ Radio/ Images/ Realtime/
+│  └─ MeshCore.Host/          # the combined console app until S-09: runs the API and the website
+│     ├─ Web/                 # MVC controllers, views, BFF proxy
 │     └─ wwwroot/             # Bootstrap 5.3, Bootstrap Icons, site.js/css
 ├─ tools/
 │  └─ MeshCore.Cli/           # meshcore-cli: diagnostic console (ports, info, contacts, channels, listen, send)
