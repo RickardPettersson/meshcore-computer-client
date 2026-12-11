@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 13 |
+| ✅ done | 14 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 9 |
+| ⬜ to do | 8 |
 | — removed | 2 |
 
 ---
@@ -527,7 +527,7 @@ none or a wrong one, the website shows the matching page, and recovers after the
   page unless the password was set by hand.
 - **Tests:** 353 pass, 11 of them new (`WebsitePasswordPageTests`, `WebsitePasswordTests`); the relay and end-to-end
   tests run without a relay account.
-### S-14 ⬜ One-step setup, audit log and hardening
+### S-14 ✅ One-step setup, audit log and hardening (`fdf71c6`)
 - `start-platform.ps1`, on first run (either side has no password): runs
   `MeshCore.Api website-password --quiet | MeshCore.Web api-password --stdin`. The password is never shown, never on
   a command line, never written unencrypted to disk. `-NewWebsitePassword` changes it on both sides.
@@ -541,6 +541,37 @@ none or a wrong one, the website shows the matching page, and recovers after the
 `appsettings.json` files holding `enc:v1:` values and no plain password anywhere on disk; `-NewWebsitePassword`
 changes both and the site works after the restart.
 
+**Result:**
+- **`--status`** on both commands (`website-password`, `api-password`): exit code 0 when the program has a password it
+  can use, 3 when it has none, 4 when it has one it can't use (another key ring, or too short). It prints nothing
+  secret and changes no file (`PasswordSettingStatus` in Hosting).
+- **`start-platform.ps1`** asks both, with the settings of this run, before starting anything. If either isn't 0, or
+  with `-NewWebsitePassword`, it pipes `website-password --quiet` into `api-password --stdin` and asks again; if
+  that still fails it stops with both answers. This also covers switching between `-Simulator` and a radio: the
+  simulator's `data-sim` folder has its own keys, so the API can't read the other folder's value and gets a new one.
+- **Audit log** (`AuditFile` in Hosting): `logs/audit-YYYYMMDD.log` in the data folder, 90 days, a shared file. Events
+  of the logger category `MeshCore.Audit`: refused website passwords, blocked addresses, refused tokens (expired,
+  invalid, revoked, other endpoint; never the token), sign-ins and failed sign-ins, first-run setup, user and
+  password changes. The commands write "new website password" lines to it directly.
+- **Found and fixed:** with Serilog's default every host logged through the process-wide static logger, so hosts in
+  one process (the tests) wrote into each other's files. Each host now keeps its own (`preserveStaticLogger`).
+- **Hardening** (`ApiHardening`): request bodies up to 1 MB (the photo upload keeps its 25 MB), headers at most 32 KB
+  and 64 of them, 15 s to send them, a minimum upload rate, caps on connections and live-update connections.
+  `Cache-Control: no-store` on `/api/v1/auth` and `/api/v1/users`. A request over a limit got 500 at first; the
+  exception handler now answers with Kestrel's own status (413 "Request too large").
+- **Found and fixed:** the package script's smoke test started both programs without a website password, so since
+  S-13 it got the "not set up" page and failed (CI doesn't run it; the release workflow does). It now gives both a
+  throwaway password through environment variables, so nothing is written into the staged settings. The package also
+  has `docs/WEBSITE-PASSWORD.md`.
+- **Tried by hand** from a fresh release folder (built with `build/package.ps1`, smoke test passed), with
+  `-PortOffset 10000` next to the owner's 1.x:
+  - `-Simulator`: set the password up, both `appsettings.json` files held `enc:v1:` values, no settings file held a
+    plain one, live updates connected, the setup page loaded, and the audit log had the "new website password" line;
+  - `-Simulator` again: no setup, the value unchanged; `-NewWebsitePassword`: a new value, the site worked;
+  - `-Radio 192.0.2.1:5000` (another data folder): "can't decrypt", a new password for both, the site worked;
+  - from source: the same, into the two `appsettings.Local.json` files. A 2 MB request to the API got 413 and
+    `no-store` was there.
+- **Tests:** 360 pass, 7 of them new (`HardeningTests`, and `--status` for the website).
 ### S-15 ⬜ HTTPS for two computers, and safe endpoint binding
 - The API refuses to start if `Internal` binds to a non-loopback address over plain HTTP, or `Local` binds to anything
   but loopback (`Api:LocalEndpoint:Enabled`, default `true`, turns it off).
