@@ -275,3 +275,32 @@ public class RadioApiTests
         Assert.Equal(HttpStatusCode.BadRequest, badSecret.StatusCode);
     }
 }
+
+/// <summary>S-05: <c>MeshCore.Api</c> runs on its own, without the website.</summary>
+public class ApiProgramTests
+{
+    [Fact]
+    public async Task The_api_alone_serves_the_api_and_health()
+    {
+        using var app = new ApiFactory();
+        using var admin = await app.AdminClientAsync();
+        await app.WaitForRadioAsync();
+
+        var device = await admin.GetFromJsonAsync<JsonElement>("/api/v1/device", ApiFactory.Json);
+        Assert.Equal("Connected", device.GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await app.CreateClient().GetAsync("/healthz")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/Account/Login")]
+    [InlineData("/hubs/mesh/negotiate")]
+    public async Task Website_addresses_are_not_found_instead_of_asking_to_sign_in(string path)
+    {
+        using var app = new ApiFactory();
+        var response = await app.CreateClient(new() { AllowAutoRedirect = false }).GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+}

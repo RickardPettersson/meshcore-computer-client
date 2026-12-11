@@ -36,8 +36,8 @@ public static class HostingSetup
         return new WebApplicationOptions { Args = args, ContentRootPath = useAppFolder ? appFolder : null };
     }
 
-    /// <summary>Service support, log files, and HTTPS for the website.</summary>
-    public static HttpsState AddMeshCoreHosting(this WebApplicationBuilder builder, string dataDirectory)
+    /// <summary>Service support, log files, and (for the website) HTTPS on the LAN.</summary>
+    public static HttpsState AddMeshCoreHosting(this WebApplicationBuilder builder, string dataDirectory, bool websiteHttps = true)
     {
         ArgumentNullException.ThrowIfNull(builder);
 
@@ -61,6 +61,10 @@ public static class HostingSetup
 
         var https = builder.Configuration.GetSection(HttpsOptions.SectionName).Get<HttpsOptions>() ?? new HttpsOptions();
         HttpsCertificates? certificates = null;
+        if (!websiteHttps)
+        {
+            https = new HttpsOptions { Enabled = false };
+        }
         if (https.Enabled)
         {
             // Same key folder and application name as the app's own Data Protection setup, so both share one key ring.

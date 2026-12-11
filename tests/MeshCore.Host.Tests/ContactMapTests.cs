@@ -9,7 +9,7 @@ public class ContactMapTests
     [Fact]
     public async Task Contact_list_has_a_map_box_per_contact_and_a_map_button()
     {
-        using var app = new ApiFactory { UseSimulator = true };
+        using var app = new SiteFactory { UseSimulator = true };
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -24,7 +24,7 @@ public class ContactMapTests
     [Fact]
     public async Task Map_shows_all_contacts_when_none_are_ticked_and_only_the_ticked_ones_otherwise()
     {
-        using var app = new ApiFactory { UseSimulator = true };
+        using var app = new SiteFactory { UseSimulator = true };
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();

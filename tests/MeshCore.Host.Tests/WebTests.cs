@@ -6,7 +6,7 @@ namespace MeshCore.Host.Tests;
 
 /// <summary>A browser-like session: keeps cookies, doesn't follow redirects, fills in antiforgery tokens.</summary>
 /// <param name="from">The browser's IP address as the website sees it; none by default (TestServer sets none).</param>
-internal sealed partial class Browser(ApiFactory app, IPAddress? from = null)
+internal sealed partial class Browser(SiteFactory app, IPAddress? from = null)
 {
     private readonly HttpClient _http = from is null
         ? app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true })
@@ -81,7 +81,7 @@ public partial class WebTests
     [Fact]
     public async Task A_fresh_install_sends_every_page_to_setup()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
 
         Assert.Equal("/Account/Setup", Location(await browser.GetAsync("/")));
@@ -92,7 +92,7 @@ public partial class WebTests
     [Fact]
     public async Task Setup_signs_the_admin_in_with_a_locked_down_cookie()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await app.WaitForRadioAsync();
 
@@ -113,7 +113,7 @@ public partial class WebTests
     [Fact]
     public async Task Setup_form_validates_and_keeps_the_user_on_the_page()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
 
         var response = await browser.SubmitAsync("/Account/Setup", "/Account/Setup",
@@ -126,7 +126,7 @@ public partial class WebTests
     [Fact]
     public async Task Admin_adds_a_user_who_signs_in_and_must_choose_a_password()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var admin = new Browser(app);
         await admin.SetupAsync();
 
@@ -155,7 +155,7 @@ public partial class WebTests
     [Fact]
     public async Task Wrong_password_shows_a_message_without_saying_which_part_was_wrong()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         await new Browser(app).SetupAsync();
 
         var response = await new Browser(app).LoginAsync("admin", "not it at all");
@@ -167,7 +167,7 @@ public partial class WebTests
     [Fact]
     public async Task Forms_without_an_antiforgery_token_are_rejected()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
 
@@ -179,7 +179,7 @@ public partial class WebTests
     [Fact]
     public async Task The_website_cookie_does_not_open_the_api()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
 
@@ -189,7 +189,7 @@ public partial class WebTests
     [Fact]
     public async Task Disabling_a_user_ends_their_browser_session()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var admin = new Browser(app);
         await admin.SetupAsync();
         await admin.SubmitAsync("/Settings/CreateUser", "/Settings/CreateUser", ("Username", "guest"), ("TemporaryPassword", "temporary pass 1"), ("Role", "User"));
@@ -210,7 +210,7 @@ public partial class WebTests
     [Fact]
     public async Task Pages_send_strict_security_headers()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
 
         var response = await new Browser(app).GetAsync("/Account/Setup");
 
@@ -222,7 +222,7 @@ public partial class WebTests
     [Fact]
     public async Task Chat_page_sends_through_the_api_and_shows_the_message()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -240,7 +240,7 @@ public partial class WebTests
     [Fact]
     public async Task Radio_offline_still_renders_pages_with_a_warning()
     {
-        using var app = new ApiFactory { Radio = null };
+        using var app = new SiteFactory { Radio = null };
         var browser = new Browser(app);
         await browser.SetupAsync();
 
@@ -254,7 +254,7 @@ public partial class WebTests
     [Fact]
     public async Task Unknown_pages_get_a_friendly_404()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
 
@@ -270,7 +270,7 @@ public partial class WebTests
     [Fact]
     public async Task No_website_page_links_or_posts_to_the_api()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await app.WaitForRadioAsync();
         await browser.SetupAsync();

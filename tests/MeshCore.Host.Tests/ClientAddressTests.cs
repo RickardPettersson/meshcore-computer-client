@@ -86,7 +86,7 @@ public sealed class ClientAddressTests
     [Fact]
     public async Task One_browser_using_up_its_sign_in_attempts_does_not_lock_out_another()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         using var admin = await app.AdminClientAsync(); // the sign-in page needs an Admin to exist
         var first = new Browser(app, IPAddress.Parse("192.0.2.20"));
         var second = new Browser(app, IPAddress.Parse("192.0.2.21"));

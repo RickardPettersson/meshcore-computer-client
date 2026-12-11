@@ -14,10 +14,13 @@ namespace MeshCore.Host.Tests;
 /// </remarks>
 public sealed class WebArchitectureTests
 {
-    /// <summary>Assemblies the website may never use: the radio, the database and the image processing belong to the API.</summary>
+    /// <summary>
+    /// Assemblies the website may never use: the API program itself (since S-05), and the radio, the database and the
+    /// image processing, which belong to the API.
+    /// </summary>
     private static readonly string[] ForbiddenAssemblies =
     [
-        "MeshCore.Client", "MeshCore.Data", "Microsoft.Data.Sqlite", "SkiaSharp",
+        "MeshCore.Api", "MeshCore.Client", "MeshCore.Data", "Microsoft.Data.Sqlite", "SkiaSharp",
     ];
 
     private static readonly string[] ForbiddenAssemblyPrefixes = ["Microsoft.EntityFrameworkCore"];
@@ -25,7 +28,7 @@ public sealed class WebArchitectureTests
     [Fact]
     public void Website_code_uses_only_the_api_contracts_and_shared_libraries()
     {
-        var violations = Scan(IsWebsiteType);
+        var violations = Scan(typeof(Web.MeshApiClient).Assembly, IsWebsiteType);
 
         Assert.True(violations.Count == 0,
             "The website must use only MeshApiClient, MeshCore.Contracts, MeshCore.Hosting and MeshCore.Protocol. "
@@ -36,7 +39,7 @@ public sealed class WebArchitectureTests
     public void The_scan_does_see_dependencies_inside_method_bodies()
     {
         // Guards against a scan that passes because it looks at nothing: the API side does use the database and radio.
-        var api = Scan(t => TopNamespace(t).StartsWith("MeshCore.Host.Api", StringComparison.Ordinal));
+        var api = Scan(typeof(ApiProgram).Assembly, t => TopNamespace(t).StartsWith("MeshCore.Host.Api", StringComparison.Ordinal));
 
         Assert.Contains(api, v => v.Contains("(MeshCore.Data)", StringComparison.Ordinal));
         Assert.Contains(api, v => v.Contains("MeshCore.Host.Radio.MeshRadio", StringComparison.Ordinal));
@@ -58,9 +61,9 @@ public sealed class WebArchitectureTests
                || ns == "System.Text.RegularExpressions.Generated"; // [GeneratedRegex] source generator output
     }
 
-    private static List<string> Scan(Func<TypeDefinition, bool> include)
+    private static List<string> Scan(System.Reflection.Assembly assembly, Func<TypeDefinition, bool> include)
     {
-        var path = typeof(Web.MeshApiClient).Assembly.Location;
+        var path = assembly.Location;
         using var module = ModuleDefinition.ReadModule(path, new ReaderParameters { ReadSymbols = false });
         var found = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var type in module.Types.Where(include))

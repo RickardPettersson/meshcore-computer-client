@@ -7,19 +7,18 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- App code: no ConfigureAwait needed (no sync context in ASP.NET Core). -->
     <NoWarn>$(NoWarn);CA2007</NoWarn>
+    <!--
+      Until S-09 removes this project, it runs MeshCore.Api (another program) in-process next to the website, so it
+      references that program. Its self-contained release build may: it carries the API's code along.
+    -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\MeshCore.Client\MeshCore.Client.csproj" />
+    <ProjectReference Include="..\MeshCore.Api\MeshCore.Api.csproj" />
     <ProjectReference Include="..\MeshCore.Contracts\MeshCore.Contracts.csproj" />
-    <ProjectReference Include="..\MeshCore.Data\MeshCore.Data.csproj" />
     <ProjectReference Include="..\MeshCore.Hosting\MeshCore.Hosting.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
-    <PackageReference Include="Scalar.AspNetCore" />
-    <PackageReference Include="SkiaSharp" />
-    <!-- Linux/Raspberry Pi builds; Windows' native library comes with SkiaSharp itself. -->
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <InternalsVisibleTo Include="MeshCore.Host.Tests" />
     <Content Update="libman.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
@@ -29,6 +28,20 @@
   <Target Name="DropNativeSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    This app has its own settings and launcher. Leave out the ones MeshCore.Api brings along (settings, runtime config,
+    MeshCore.Api.exe); only its code is needed here. Goes away with this project in S-09.
+  -->
+  <Target Name="DropApiProgramFilesFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <PropertyGroup>
+      <_ApiFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'MeshCore.Api'))</_ApiFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="$([System.String]::Copy('%(FullPath)').StartsWith('$(_ApiFolder)', StringComparison.OrdinalIgnoreCase)) And ('%(Extension)' == '.json' Or '%(Extension)' == '.exe' Or '%(Extension)' == '')" />
     </ItemGroup>
   </Target>
 

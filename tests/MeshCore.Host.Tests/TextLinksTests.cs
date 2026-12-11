@@ -74,7 +74,7 @@ public class MessageLinkPageTests
     [Fact]
     public async Task Chat_page_shows_links_in_messages()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();

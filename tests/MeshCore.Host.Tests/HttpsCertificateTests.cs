@@ -160,7 +160,7 @@ public class CertificatePageTests
     [Fact]
     public async Task Certificate_help_is_reachable_before_setup_and_without_signing_in()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
 
         var page = await browser.GetAsync("/Account/Certificate");

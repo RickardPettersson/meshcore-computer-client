@@ -5,7 +5,7 @@ public class BatteryPageTests
     [Fact]
     public async Task Device_page_and_dashboard_show_percentage_and_volts()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -23,7 +23,7 @@ public class BatteryPageTests
     [Fact]
     public async Task Sidebar_shows_the_app_version()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
 

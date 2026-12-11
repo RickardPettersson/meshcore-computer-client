@@ -169,7 +169,7 @@ public class RadioFeatureTests
     [Fact]
     public async Task Contact_details_page_shows_repeater_tools_and_results()
     {
-        using var app = new ApiFactory { UseSimulator = true };
+        using var app = new SiteFactory { UseSimulator = true };
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -187,7 +187,7 @@ public class RadioFeatureTests
     [Fact]
     public async Task Reset_route_on_the_contact_page_makes_it_flood_until_a_route_is_learned_again()
     {
-        using var app = new ApiFactory { UseSimulator = true };
+        using var app = new SiteFactory { UseSimulator = true };
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();

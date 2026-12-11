@@ -169,7 +169,7 @@ public class BatteryWebTests
     [Fact]
     public async Task Mark_a_contact_and_see_its_history_graph()
     {
-        using var app = new ApiFactory
+        using var app = new SiteFactory
         {
             Radio = ApiFactory.DefaultRadio().On(0x27, _ => [Concat([0x06, 0x00], U32(1), U32(0)), Concat([0x8B, 0], Key(10)[..6], [1, 116, 0x01, 0x9F])]),
         };
@@ -210,7 +210,7 @@ public class BatteryWebTests
     [Fact]
     public async Task My_devices_is_in_the_menu_and_hides_temperature_when_there_is_none()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -229,7 +229,7 @@ public class BatteryWebTests
     [Fact]
     public async Task This_radio_has_a_history_page_linked_from_the_device_page()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();

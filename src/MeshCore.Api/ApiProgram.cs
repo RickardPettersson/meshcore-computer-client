@@ -1,0 +1,53 @@
+using MeshCore.Host.Api;
+using MeshCore.Host.Hosting;
+
+namespace MeshCore.Host;
+
+/// <summary>
+/// <c>MeshCore.Api</c>: the only program with the TCP connection to the companion radio. It serves the REST API and the
+/// live-update hub on two endpoints: <c>Local</c> (127.0.0.1:5081) for your own scripts, and <c>Internal</c>
+/// (127.0.0.1:5082) for the website. Public so integration tests can host it with WebApplicationFactory.
+/// </summary>
+public sealed class ApiProgram
+{
+    private ApiProgram()
+    {
+    }
+
+    public static async Task<int> Main(string[] args)
+    {
+        ApiServer.UseInvariantCulture();
+        if (args.Contains(SelfCheck.Argument))
+        {
+            return SelfCheck.Run(); // used by the release build: do the native libraries load on this platform?
+        }
+
+        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args));
+        var dataDirectory = builder.DataDirectory();
+        builder.AddMeshCoreHosting(dataDirectory, websiteHttps: false); // service support and log files
+        builder.AddMeshCoreApiServer(dataDirectory);
+
+        var app = builder.Build();
+        await app.PrepareMeshCoreApiServerAsync();
+
+        app.UseExceptionHandler();
+        app.UseStatusCodePages();
+        // No website here: a page address gets a plain 404, not a redirect to a sign-in page this program doesn't have.
+        app.UseWhen(http => !IsApiPath(http.Request.Path), notHere => notHere.Run(http =>
+            Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found",
+                detail: "This is the MeshCore API. Its endpoints are under /api/v1; the website is a separate program.").ExecuteAsync(http)));
+        app.UseRouting();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseRateLimiter();
+        app.MapMeshCoreApiServer();
+
+        await app.WarnIfNoUsersAsync();
+        await app.RunAsync();
+        return 0;
+    }
+
+    private static bool IsApiPath(PathString path) =>
+        path.StartsWithSegments("/api") || path.StartsWithSegments("/healthz")
+        || path.StartsWithSegments("/openapi") || path.StartsWithSegments("/scalar");
+}

@@ -185,7 +185,7 @@ public class ImageApiTests
     [Fact]
     public async Task Turned_off_means_no_button_and_403()
     {
-        using var app = new ApiFactory { Settings = [("Images:Enabled", "false")] };
+        using var app = new SiteFactory { Settings = [("Images:Enabled", "false")] };
         var admin = await app.AdminClientAsync();
         var browser = new Browser(app);
         await browser.LoginAsync("admin", "correct horse battery");
@@ -205,7 +205,7 @@ public class ImageWebTests
     [Fact]
     public async Task Chat_page_uploads_through_the_website_and_gets_the_link()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -230,7 +230,7 @@ public class ImageWebTests
     [Fact]
     public async Task Upload_errors_reach_the_page_as_json()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();

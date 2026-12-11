@@ -1,17 +1,10 @@
-using MeshCore.Data;
 using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
 using MeshCore.Host.Hosting;
-using MeshCore.Host.Images;
-using MeshCore.Host.Radio;
 using MeshCore.Host.Realtime;
 using MeshCore.Host.Web;
-using Microsoft.EntityFrameworkCore;
 
-// One number format everywhere (pages, logs, JSON): "4.05 V", not "4,05 V" depending on the server's Windows locale.
-// Times are rendered in UTC and shown in each viewer's own time zone by site.js.
-System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+// Until S-09 this is the combined app: the API (from MeshCore.Api) and the website in one program.
+ApiServer.UseInvariantCulture(); // times are rendered in UTC and shown in each viewer's own time zone by site.js
 
 if (args.Contains(SelfCheck.Argument))
 {
@@ -19,60 +12,20 @@ if (args.Contains(SelfCheck.Argument))
 }
 
 var builder = WebApplication.CreateBuilder(HostingSetup.Options(args));
-
-// ---- Configuration ----------------------------------------------------------
-builder.Services.AddOptions<RadioOptions>()
-    .Bind(builder.Configuration.GetSection(RadioOptions.SectionName))
-    .Validate(o => o.ReconnectDelays.Length > 0, "MeshCore:ReconnectDelays needs at least one value.")
-    .ValidateOnStart();
-
-var radioOptions = builder.Configuration.GetSection(RadioOptions.SectionName).Get<RadioOptions>() ?? new RadioOptions();
-var dataDirectory = Path.GetFullPath(radioOptions.DataDirectory, builder.Environment.ContentRootPath);
-Directory.CreateDirectory(dataDirectory);
+var dataDirectory = builder.DataDirectory();
 
 // ---- Hosting: service support, log files, HTTPS ---------------------------------
 var https = builder.AddMeshCoreHosting(dataDirectory);
 
-// ---- Storage ------------------------------------------------------------------
-var connectionString = builder.Configuration.GetConnectionString("Mesh")
-                       ?? $"Data Source={Path.Combine(dataDirectory, "meshcore.db")}";
-builder.Services.AddDbContextFactory<MeshDbContext>(o => o.UseSqlite(connectionString));
-builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<MeshStore>();
-
-// ---- Radio --------------------------------------------------------------------
-builder.Services.AddSingleton<MeshRadio>();
-builder.Services.AddSingleton<RadioConnectionService>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<RadioConnectionService>());
-
-// Battery history of "my devices": checked once an hour.
-builder.Services.AddOptions<BatteryLogOptions>()
-    .Bind(builder.Configuration.GetSection(BatteryLogOptions.SectionName))
-    .Validate(o => o.Interval >= TimeSpan.FromSeconds(10), "BatteryLog:Interval must be at least 10 seconds.")
-    .ValidateOnStart();
-builder.Services.AddSingleton<BatteryLogService>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<BatteryLogService>());
-
-var consoleChat = builder.Configuration.GetValue<bool?>("MeshCore:ConsoleChat")
-                  ?? (Environment.UserInteractive && !Console.IsInputRedirected);
-if (consoleChat)
-{
-    builder.Services.AddHostedService<ConsoleChatService>();
-}
-
-// ---- Auth & API ---------------------------------------------------------------
-builder.Services.AddMeshCoreAuth(builder.Configuration, dataDirectory);
-builder.Services.AddMeshCoreApi();
-builder.Services.AddMeshCoreImages(builder.Configuration);
+// ---- The API: storage, radio, auth, REST, images, live updates ------------------
+builder.AddMeshCoreApiServer(dataDirectory);
 
 // ---- Website (MVC Backend-for-Frontend over the API) -------------------------
 builder.Services.AddMeshCoreWeb(builder.Configuration);
-builder.Services.AddMeshCoreRealtime();
 
 var app = builder.Build();
 
-await app.Services.GetRequiredService<MeshStore>().MigrateAsync();
-await app.Services.GetRequiredService<JwtKeyProvider>().InitializeAsync();
+await app.PrepareMeshCoreApiServerAsync();
 app.LogHttps(https);
 
 // The API listens on loopback (5081) and the website on the LAN (5080 for HTTP, 5443 for HTTPS). With SeparatePorts
@@ -114,42 +67,21 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
-
-var apiEndpoints = app.MapControllers();
+var api = app.MapMeshCoreApiServer(); // also maps the website's controllers: MapControllers maps them all
 var webEndpoints = app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
 var webHub = app.MapHub<MeshHub>(MeshHub.WebPath);
-var apiHub = app.MapHub<MeshHub>(MeshHub.ApiPath);
-if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Api:EnableDocs"))
-{
-    app.MapMeshCoreApiDocs();
-}
-
-// Minimal, unauthenticated liveness probe; details are behind GET /api/v1/device.
-var health = app.MapGet("/healthz", (MeshRadio radio) => Results.Ok(new { radio.Status.State }))
-    .AllowAnonymous()
-    .ExcludeFromDescription();
 
 if (separatePorts)
 {
-    apiEndpoints.RequireHost($"*:{apiPort}");
-    health.RequireHost($"*:{apiPort}");
+    api.Controllers.RequireHost($"*:{apiPort}");
+    api.Health.RequireHost($"*:{apiPort}");
+    api.Hub.RequireHost($"*:{apiPort}");
     webEndpoints.RequireHost(webHosts);
     webHub.RequireHost(webHosts);
-    apiHub.RequireHost($"*:{apiPort}");
 }
 
-if (await app.Services.GetRequiredService<UserService>().IsSetupRequiredAsync())
-{
-    StartupLog.NoUsers(app.Logger);
-}
-
+await app.WarnIfNoUsersAsync();
 await app.RunAsync();
 
 /// <summary>Entry point; public so integration tests can host the app with WebApplicationFactory.</summary>
 public partial class Program;
-
-internal static partial class StartupLog
-{
-    [LoggerMessage(Level = LogLevel.Warning, Message = "No users yet. Create the first Admin with POST /api/v1/auth/setup (or the website from Phase 5).")]
-    public static partial void NoUsers(ILogger logger);
-}

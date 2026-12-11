@@ -16,17 +16,50 @@ using Microsoft.Extensions.Options;
 
 namespace MeshCore.Host.Tests;
 
-/// <summary>
-/// Hosts the real app in memory with its own temp data folder (DB, keys, users) and a scripted
-/// radio instead of the network. Set <see cref="Radio"/> to null to simulate "radio not connected".
-/// </summary>
-public sealed class ApiFactory : WebApplicationFactory<Program>
+/// <summary>Hosts <c>MeshCore.Api</c> on its own (no website), as it runs since S-05.</summary>
+public sealed class ApiFactory : MeshAppFactory<ApiProgram>
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
+    internal static FakeRadio DefaultRadio() => new FakeRadio().WithHandshake("Base", maxChannels: 4)
+        .On(0x04, [0x02, 1, 0, 0, 0], FakeRadio.Contact(10, "Alice"), [0x04, 0, 0, 0, 0])
+        .On(0x1F, cmd => [cmd[1] == 0 ? FakeRadio.ChannelInfo(0, "Public") : FakeRadio.ChannelInfo(cmd[1], "")])
+        .On(0x0A, [0x0A])
+        .On(0x14, FakeRadio.Concat([0x0C, 0xAC, 0x0F], FakeRadio.U32(12), FakeRadio.U32(3000)))
+        .On(0x02, FakeRadio.Concat([0x06, 0x00], FakeRadio.U32(0xACE), FakeRadio.U32(8000)))
+        .On(0x03, FakeRadio.Ok);
+
+    public static async Task AuthorizeAsync(HttpClient client, HttpResponseMessage tokenResponse)
+    {
+        var token = await tokenResponse.Content.ReadFromJsonAsync<JsonElement>(Json);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.GetProperty("accessToken").GetString());
+    }
+}
+
+/// <summary>
+/// Hosts the combined app (website and API in one program, until S-09). The website's API client calls the in-memory
+/// server from loopback, as in real use.
+/// </summary>
+public sealed class SiteFactory : MeshAppFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureServices(services => services.AddHttpClient<Web.MeshApiClient>()
+            .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<IServer>())
+                .CreateHandler(http => http.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback)));
+    }
+}
+
+/// <summary>
+/// Hosts a real app in memory with its own temp data folder (DB, keys, users) and a scripted
+/// radio instead of the network. Set <see cref="Radio"/> to null to simulate "radio not connected".
+/// </summary>
+public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntryPoint> where TEntryPoint : class
+{
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "mcc-tests", Guid.NewGuid().ToString("N"));
 
-    internal FakeRadio? Radio { get; init; } = DefaultRadio();
+    internal FakeRadio? Radio { get; init; } = ApiFactory.DefaultRadio();
 
     /// <summary>Stands in for catbox.moe / litterbox.catbox.moe. Default: answers every upload with a fixed link.</summary>
     internal FakeImageHost ImageHost { get; init; } = new();
@@ -36,14 +69,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     /// <summary>Use the built-in radio simulator instead of <see cref="Radio"/> (no chatter during tests).</summary>
     internal bool UseSimulator { get; init; }
-
-    internal static FakeRadio DefaultRadio() => new FakeRadio().WithHandshake("Base", maxChannels: 4)
-        .On(0x04, [0x02, 1, 0, 0, 0], FakeRadio.Contact(10, "Alice"), [0x04, 0, 0, 0, 0])
-        .On(0x1F, cmd => [cmd[1] == 0 ? FakeRadio.ChannelInfo(0, "Public") : FakeRadio.ChannelInfo(cmd[1], "")])
-        .On(0x0A, [0x0A])
-        .On(0x14, FakeRadio.Concat([0x0C, 0xAC, 0x0F], FakeRadio.U32(12), FakeRadio.U32(3000)))
-        .On(0x02, FakeRadio.Concat([0x06, 0x00], FakeRadio.U32(0xACE), FakeRadio.U32(8000)))
-        .On(0x03, FakeRadio.Ok);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -74,10 +99,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                 return service;
             });
             services.PostConfigure<RadioOptions>(o => o.ReconnectDelays = [TimeSpan.FromMilliseconds(200)]);
-            // The website's API client calls the in-memory server instead of the network, from loopback as in real use.
-            services.AddHttpClient<Web.MeshApiClient>()
-                .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<IServer>())
-                    .CreateHandler(http => http.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback));
             // Never upload to the real image host from tests.
             services.AddHttpClient<Images.ImageHostClient>().ConfigurePrimaryHttpMessageHandler(() => ImageHost);
         });
@@ -101,7 +122,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         var client = CreateClient();
         var response = await client.PostAsJsonAsync("/api/v1/auth/setup", new { username, password });
         response.EnsureSuccessStatusCode();
-        await AuthorizeAsync(client, response);
+        await ApiFactory.AuthorizeAsync(client, response);
         return client;
     }
 
@@ -110,14 +131,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         var client = CreateClient();
         var response = await client.PostAsJsonAsync("/api/v1/auth/token", new { username, password });
         response.EnsureSuccessStatusCode();
-        await AuthorizeAsync(client, response);
+        await ApiFactory.AuthorizeAsync(client, response);
         return client;
-    }
-
-    public static async Task AuthorizeAsync(HttpClient client, HttpResponseMessage tokenResponse)
-    {
-        var token = await tokenResponse.Content.ReadFromJsonAsync<JsonElement>(Json);
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.GetProperty("accessToken").GetString());
     }
 
     protected override void Dispose(bool disposing)

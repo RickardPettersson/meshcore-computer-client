@@ -124,7 +124,7 @@ public class UnreadTests
     {
         var queue = new ConcurrentQueue<byte[]>([ChannelMessage(0, "Bob: one"), ChannelMessage(0, "Bob: two")]);
         var radio = ApiFactory.DefaultRadio().On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
-        using var app = new ApiFactory { Radio = radio };
+        using var app = new SiteFactory { Radio = radio };
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -221,7 +221,7 @@ public class LiveWebTests
     [Fact]
     public async Task Chat_page_sends_with_fetch_and_gets_json_back()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -237,7 +237,7 @@ public class LiveWebTests
     [Fact]
     public async Task Fetch_send_errors_come_back_as_json()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -254,7 +254,7 @@ public class LiveWebTests
     {
         var queue = new ConcurrentQueue<byte[]>([ChannelMessage(0, "Bob: unread one")]);
         var radio = ApiFactory.DefaultRadio().On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
-        using var app = new ApiFactory { Radio = radio };
+        using var app = new SiteFactory { Radio = radio };
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -274,7 +274,7 @@ public class LiveWebTests
     [Fact]
     public async Task Pages_include_the_live_script_and_pwa_manifest()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
 
@@ -318,7 +318,7 @@ public class ChannelSenderTests
     [Fact]
     public async Task Channel_senders_who_are_contacts_link_to_a_private_chat()
     {
-        using var app = new ApiFactory();
+        using var app = new SiteFactory();
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
@@ -338,7 +338,7 @@ public class ChannelSenderTests
     [Fact]
     public async Task Unknown_sender_page_explains_how_to_reach_them_and_contacts_go_straight_to_chat()
     {
-        using var app = new ApiFactory { Radio = ApiFactory.DefaultRadio().On(0x07, Ok) };
+        using var app = new SiteFactory { Radio = ApiFactory.DefaultRadio().On(0x07, Ok) };
         var browser = new Browser(app);
         await browser.SetupAsync();
         await app.WaitForRadioAsync();

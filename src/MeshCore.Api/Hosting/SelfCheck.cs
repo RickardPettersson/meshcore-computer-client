@@ -7,7 +7,7 @@ using SkiaSharp;
 namespace MeshCore.Host.Hosting;
 
 /// <summary>
-/// <c>MeshCore.Host --self-check</c>: loads the native libraries a published build depends on (SQLite, SkiaSharp), does a tiny
+/// <c>MeshCore.Api --self-check</c>: loads the native libraries a published build depends on (SQLite, SkiaSharp), does a tiny
 /// bit of work with each, prints the result and exits. The release build runs it on every platform it ships.
 /// </summary>
 internal static class SelfCheck
@@ -17,7 +17,7 @@ internal static class SelfCheck
     public static int Run()
     {
         var version = AppVersion.Current;
-        Console.WriteLine($"MeshCore.Host {version} on {RuntimeInformation.RuntimeIdentifier} ({RuntimeInformation.OSDescription})");
+        Console.WriteLine($"{Assembly.GetEntryAssembly()?.GetName().Name ?? "MeshCore"} {version} on {RuntimeInformation.RuntimeIdentifier} ({RuntimeInformation.OSDescription})");
         var ok = Check("SQLite", () =>
         {
             using var db = new SqliteConnection("Data Source=:memory:");
