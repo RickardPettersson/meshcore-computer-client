@@ -77,14 +77,13 @@ public static class AuthSetup
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(AuthPolicies.AuthRateLimit, http =>
             {
-                var ip = http.Connection.RemoteIpAddress;
-                // The website calls the API over loopback for every browser, and limits per browser IP itself.
-                // Limiting loopback here would make all web users share one bucket. Account lockout still applies.
-                var websiteToApi = ip is not null && System.Net.IPAddress.IsLoopback(ip) && http.Request.Path.StartsWithSegments("/api");
-                return websiteToApi
-                    ? RateLimitPartition.GetNoLimiter("loopback")
-                    : RateLimitPartition.GetFixedWindowLimiter(ip?.ToString() ?? "unknown",
-                        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+                // Per client: on the API, the browser's address the website passes on (or the caller's own, see
+                // ClientAddress); on the website's own pages, the browser's. Separate buckets, so one sign-in through the
+                // website isn't counted twice while both run in one process. Account lockout applies as well.
+                var api = http.Request.Path.StartsWithSegments("/api");
+                var ip = api ? ClientAddress.Of(http) : ClientAddress.Normalize(http.Connection.RemoteIpAddress);
+                return RateLimitPartition.GetFixedWindowLimiter((api ? "api:" : "web:") + (ip?.ToString() ?? "unknown"),
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
             });
         });
 

@@ -78,7 +78,8 @@ public sealed partial class UserService(IUserStore store, IOptions<AuthOptions> 
         return user;
     }
 
-    public async Task<LoginResult> LoginAsync(string username, string password, CancellationToken cancellationToken = default)
+    /// <param name="from">The client's address, for the log (the browser's, when the call comes through the website).</param>
+    public async Task<LoginResult> LoginAsync(string username, string password, string? from = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(password);
         var now = time.GetUtcNow();
@@ -123,11 +124,11 @@ public sealed partial class UserService(IUserStore store, IOptions<AuthOptions> 
 
         if (result.Outcome == LoginOutcome.Success)
         {
-            LogLogin(result.User!.Username);
+            LogLogin(result.User!.Username, from ?? "unknown");
         }
         else
         {
-            LogLoginFailed(username, result.Outcome);
+            LogLoginFailed(username, from ?? "unknown", result.Outcome);
         }
         return result;
     }
@@ -288,11 +289,11 @@ public sealed partial class UserService(IUserStore store, IOptions<AuthOptions> 
     [LoggerMessage(Level = LogLevel.Warning, Message = "First-run setup completed: Admin '{Username}' created")]
     private partial void LogSetup(string username);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "User '{Username}' signed in")]
-    private partial void LogLogin(string username);
+    [LoggerMessage(Level = LogLevel.Information, Message = "User '{Username}' signed in from {Client}")]
+    private partial void LogLogin(string username, string client);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed sign-in for '{Username}': {Outcome}")]
-    private partial void LogLoginFailed(string username, LoginOutcome outcome);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed sign-in for '{Username}' from {Client}: {Outcome}")]
+    private partial void LogLoginFailed(string username, string client, LoginOutcome outcome);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "User '{Username}' changed their password")]
     private partial void LogPasswordChanged(string username);

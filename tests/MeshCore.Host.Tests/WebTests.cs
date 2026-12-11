@@ -5,9 +5,15 @@ using Microsoft.AspNetCore.Mvc.Testing;
 namespace MeshCore.Host.Tests;
 
 /// <summary>A browser-like session: keeps cookies, doesn't follow redirects, fills in antiforgery tokens.</summary>
-internal sealed partial class Browser(ApiFactory app)
+/// <param name="from">The browser's IP address as the website sees it; none by default (TestServer sets none).</param>
+internal sealed partial class Browser(ApiFactory app, IPAddress? from = null)
 {
-    private readonly HttpClient _http = app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+    private readonly HttpClient _http = from is null
+        ? app.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true })
+        : new HttpClient(new Microsoft.AspNetCore.Mvc.Testing.Handlers.CookieContainerHandler
+        {
+            InnerHandler = app.Server.CreateHandler(http => http.Connection.RemoteIpAddress = from),
+        }) { BaseAddress = new Uri("http://localhost") };
 
     public Task<HttpResponseMessage> GetAsync(string url) => _http.GetAsync(url);
 

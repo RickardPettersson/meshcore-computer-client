@@ -44,7 +44,7 @@ public sealed class AuthController(UserService users, TokenService tokens, TimeP
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status423Locked)]
     public async Task<IActionResult> Token(CredentialsRequest request, CancellationToken ct)
     {
-        var result = await users.LoginAsync(request.Username, request.Password, ct);
+        var result = await users.LoginAsync(request.Username, request.Password, ClientAddress.Of(HttpContext)?.ToString(), ct);
         return result.Outcome switch
         {
             LoginOutcome.Success => Ok(Token(result.User!)),

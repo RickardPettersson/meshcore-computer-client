@@ -55,13 +55,15 @@ public static class WebSetup
         services.AddControllersWithViews();
         services.AddHttpContextAccessor();
         services.AddTransient<ApiTokenHandler>();
+        services.AddTransient<ClientIpHandler>();
         services.AddHttpClient<MeshApiClient>(c =>
             {
                 c.BaseAddress = new Uri(apiBase.TrimEnd('/') + "/api/v1/");
                 // Radio calls time out sooner on the API side; this mostly bounds image uploads (shrink + upload).
                 c.Timeout = TimeSpan.FromSeconds(90);
             })
-            .AddHttpMessageHandler<ApiTokenHandler>();
+            .AddHttpMessageHandler<ApiTokenHandler>()
+            .AddHttpMessageHandler<ClientIpHandler>();
 
         services.AddSingleton<SetupGate>();
         services.AddScoped<ForcePasswordChangeFilter>();

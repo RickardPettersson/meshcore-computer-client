@@ -74,9 +74,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                 return service;
             });
             services.PostConfigure<RadioOptions>(o => o.ReconnectDelays = [TimeSpan.FromMilliseconds(200)]);
-            // The website's API client calls the in-memory server instead of the network.
+            // The website's API client calls the in-memory server instead of the network, from loopback as in real use.
             services.AddHttpClient<Web.MeshApiClient>()
-                .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<IServer>()).CreateHandler());
+                .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<IServer>())
+                    .CreateHandler(http => http.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback));
             // Never upload to the real image host from tests.
             services.AddHttpClient<Images.ImageHostClient>().ConfigurePrimaryHttpMessageHandler(() => ImageHost);
         });

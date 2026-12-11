@@ -285,6 +285,25 @@ public sealed class MeshApiClient(HttpClient http)
     private sealed record Problem(string? Title = null, string? Detail = null, Dictionary<string, string[]>? Errors = null);
 }
 
+/// <summary>
+/// Adds the browser's IP address to API calls (<see cref="MeshHeaders.ClientIp"/>), so the API can rate-limit and log
+/// sign-ins per browser rather than per website. A value the browser itself sent is always replaced.
+/// </summary>
+public sealed class ClientIpHandler(IHttpContextAccessor accessor) : DelegatingHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        request.Headers.Remove(MeshHeaders.ClientIp);
+        if (accessor.HttpContext?.Connection.RemoteIpAddress is { } ip)
+        {
+            var address = ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip;
+            request.Headers.TryAddWithoutValidation(MeshHeaders.ClientIp, address.ToString());
+        }
+        return base.SendAsync(request, cancellationToken);
+    }
+}
+
 /// <summary>Adds the signed-in user's API token (kept inside their encrypted auth cookie) to API calls.</summary>
 public sealed class ApiTokenHandler(IHttpContextAccessor accessor) : DelegatingHandler
 {
