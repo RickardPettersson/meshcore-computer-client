@@ -33,7 +33,7 @@ src/
 ├─ MeshCore.Client/       (unchanged)
 ├─ MeshCore.Data/         (unchanged; used only by MeshCore.Api)
 ├─ MeshCore.Contracts/    NEW classlib: request/response records, enums, claim/role/policy names, hub event names
-├─ MeshCore.Hosting/      NEW classlib: Serilog log files, Windows service/systemd, AppVersion, SelfCheck,
+├─ MeshCore.Hosting/      NEW classlib: Serilog log files, Windows service/systemd, AppVersion,
 │                         certificate helpers (CA + certificate issuing, used by both apps)
 ├─ MeshCore.Api/          NEW Web API: Api/, Auth/, Radio/, Images/, Realtime/ (API hub), internal PKI
 └─ MeshCore.Web/          NEW MVC: Web/, Views/, wwwroot/, libman.json, LAN HTTPS, browser hub + relay

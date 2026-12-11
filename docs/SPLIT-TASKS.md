@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 1 |
+| ✅ done | 2 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 23 |
+| ⬜ to do | 22 |
 
 ---
 
@@ -39,13 +39,24 @@ Move the request/response records and enums out of the host into a new class lib
 - The `From(...)` mappings are C# 14 static extension members in `MeshCore.Host/Api/ContractMappings.cs`, so no caller changed.
 - All 279 tests pass.
 
-### S-02 ⬜ Extract `MeshCore.Hosting` *(parallel)*
+### S-02 ✅ Extract `MeshCore.Hosting` (`a44ecbd`)
 Move the shared hosting helpers into a class library (`Microsoft.NET.Sdk` with a `FrameworkReference` to ASP.NET Core).
 - What moves: `HostingSetup` (Serilog log files, Windows service, systemd, app-folder paths), `AppVersion`,
   `SelfCheck`, and the certificate code in `HttpsCertificates` (CA and certificate issuing).
 - Split `HttpsCertificates` so the "make a CA / issue a certificate" part can be reused for the internal CA (S-11).
 
 **Done when:** the host uses the library, the release self-check (`--self-check`) still passes, and all tests pass.
+
+**Result:**
+- Moved: `HostingSetup` (service support, log files, website HTTPS setup), `AppVersion` and `HttpsCertificates`.
+- New `CertificateIssuer`:
+  - creates an authority, and issues server or client certificates (RSA, or ECDSA P-256 for the internal link);
+  - saves and loads them with a Data Protection-protected password;
+  - `HttpsCertificates` uses it, with the same subjects, lifetimes and files as before.
+- **`SelfCheck` stays with the host** and will move to `MeshCore.Api` in S-05. It checks SQLite and SkiaSharp, which only the
+  API uses. The website gets its own small self-check in S-06.
+- 3 new tests (`CertificateIssuerTests`), and all 282 pass.
+- A published single-file build with `-p:Version=9.8.7` passes `--self-check` and reports that version.
 
 ### S-03 ⬜ Website uses only the API: architecture test
 Add a test (NetArchTest, or plain reflection) that fails if any type in `MeshCore.Host.Web` uses
@@ -82,7 +93,7 @@ New `Microsoft.NET.Sdk.Web` project with controllers only (no views, no `wwwroot
 existing API tests pass against it.
 
 ### S-06 ⬜ Create `MeshCore.Web`
-New `Microsoft.NET.Sdk.Web` MVC project.
+New `Microsoft.NET.Sdk.Web` MVC project, with its own `--self-check` for the release smoke test.
 - Move `Web/`, `Views/`, `wwwroot/`, `libman.json`, the LAN HTTPS setup (5080/5443, `/Account/Certificate`), the
   security headers and the cookie and antiforgery setup.
 - `Web:ApiBaseUrl` points to the API's internal endpoint (default `http://127.0.0.1:5082` until S-12).
