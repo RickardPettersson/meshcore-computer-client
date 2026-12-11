@@ -267,7 +267,7 @@ dotnet run --project src/MeshCore.Web
 - **Not covered:** the combined `MeshCore.Host` no longer has tests of its own wiring (for example the cookie-or-bearer
   scheme). CI still builds it, and S-09 deletes it.
 
-### S-09 ✅ Remove `MeshCore.Host`
+### S-09 ✅ Remove `MeshCore.Host` (`a69b27b`)
 Delete the project and update `MeshCore.slnx`, `build/package.ps1`, `build/test.ps1`, `build/take-screenshots.cs` and
 both workflows so they build the two apps.
 - Rename the namespaces `MeshCore.Host.*` to `MeshCore.Api.*` and `MeshCore.Web.*`, including the tests' `MeshCore.Host.Tests`
