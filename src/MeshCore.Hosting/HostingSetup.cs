@@ -92,6 +92,20 @@ public static class HostingSetup
         return folder;
     }
 
+    /// <summary>
+    /// The program's key ring outside the host (commands, startup): the same keys and application name as
+    /// <see cref="AddMeshCoreDataProtection"/>, so values protected here can be read there and the other way round.
+    /// </summary>
+    public static Microsoft.AspNetCore.DataProtection.IDataProtectionProvider KeyRing(string dataDirectory) =>
+        Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dataDirectory, "keys")), o =>
+        {
+            o.SetApplicationName(DataProtectionApplicationName);
+            if (OperatingSystem.IsWindows())
+            {
+                o.ProtectKeysWithDpapi();
+            }
+        });
+
     /// <summary>Data Protection keys in the data folder (encrypted with DPAPI on Windows).</summary>
     public static IServiceCollection AddMeshCoreDataProtection(this IServiceCollection services, string dataDirectory)
     {

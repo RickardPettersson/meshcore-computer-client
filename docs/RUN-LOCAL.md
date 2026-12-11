@@ -160,6 +160,9 @@ from source: `src\MeshCore.Api\data` and `src\MeshCore.Web\data`.
 | Api | `MeshCore:DataDirectory` | `data` | Database, users, keys, logs |
 | Web | `Web:ApiBaseUrl` | `http://127.0.0.1:5082` | Where the API's internal endpoint is |
 | Web | `Web:Api:Password` | (none) | The [website password](#the-website-password-once), encrypted |
+| Web | `Web:Api:CertificateThumbprint` | (none) | For an `https://` API address: the API certificate's SHA-256 thumbprint, the only one accepted ([two computers](WEBSITE-PASSWORD.md#two-computers-https-and-the-certificate-thumbprint)) |
+| Api | `Api:LocalEndpoint:Enabled` | `true` | `false` turns off the scripts' endpoint (5081) |
+| Api | `Api:Internal:HostNames` | (none) | Extra names and addresses for the internal endpoint's own HTTPS certificate |
 | Api | `Api:Website:Password` | (none) | The same password on the API's side, encrypted |
 | Web | `Kestrel:Endpoints:Web:Url` | `http://0.0.0.0:5080` | Website over HTTP (moves browsers to HTTPS) |
 | Web | `Web:Https:Port` | `5443` | Website over HTTPS, for phones |

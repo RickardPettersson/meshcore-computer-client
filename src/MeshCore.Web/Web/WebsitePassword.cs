@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Security;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using MeshCore.Hosting;
 using Microsoft.Extensions.Options;
@@ -12,6 +15,7 @@ public sealed class WebApiOptions
 {
     public const string SectionName = "Web:Api";
     public const string PasswordKey = SectionName + ":Password";
+    public const string ThumbprintKey = SectionName + ":CertificateThumbprint";
 
     /// <summary>Must match the API's <c>Api:Website:Username</c>. Not a secret.</summary>
     public string Username { get; set; } = "website";
@@ -19,7 +23,121 @@ public sealed class WebApiOptions
     /// <summary>The website password, decrypted at startup from its <c>enc:v1:</c> value.</summary>
     public string? Password { get; set; }
 
+    /// <summary>
+    /// For an <c>https://</c> API address: the SHA-256 thumbprint of the API's own certificate (from
+    /// <c>MeshCore.Api website-password</c>). The website then accepts that certificate and no other. Not a secret.
+    /// </summary>
+    public string? CertificateThumbprint { get; set; }
+
     internal bool HasPassword => !string.IsNullOrEmpty(Password) && !SettingsProtector.IsEncrypted(Password);
+}
+
+/// <summary>
+/// The website's check of the API's HTTPS certificate (S-15). With <see cref="WebApiOptions.CertificateThumbprint"/> set,
+/// only the certificate with that SHA-256 thumbprint is accepted, whoever signed it; without it, the normal checks
+/// apply. Certificate checking is never switched off, in Development neither.
+/// </summary>
+public sealed class ApiCertificatePin
+{
+    private readonly string? _expected;
+
+    public ApiCertificatePin(IOptions<WebApiOptions> options)
+        : this(options?.Value ?? throw new ArgumentNullException(nameof(options)))
+    {
+    }
+
+    public ApiCertificatePin(WebApiOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _expected = Normalize(options.CertificateThumbprint);
+    }
+
+    /// <summary>The pinned thumbprint (64 upper-case hex digits), or null.</summary>
+    public string? Expected => _expected;
+
+    /// <summary>The thumbprint of the last certificate that didn't match the pin.</summary>
+    public string? LastMismatch { get; private set; }
+
+    public bool Validate(object? sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
+    {
+        if (_expected is null)
+        {
+            return errors == SslPolicyErrors.None;
+        }
+        if (certificate is null)
+        {
+            return false;
+        }
+        var actual = Convert.ToHexString(SHA256.HashData(certificate.GetRawCertData()));
+        if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(actual), Encoding.ASCII.GetBytes(_expected)))
+        {
+            return true;
+        }
+        LastMismatch = actual;
+        return false;
+    }
+
+    /// <summary>The handler at the bottom of every client that talks to the API.</summary>
+    public SocketsHttpHandler CreateHandler() => new()
+    {
+        SslOptions = new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = Validate },
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    };
+
+    /// <summary>64 hex digits, upper case, without the colons or spaces it's often written with; null for empty input.</summary>
+    public static string? Normalize(string? thumbprint)
+    {
+        if (string.IsNullOrWhiteSpace(thumbprint))
+        {
+            return null;
+        }
+        var hex = new string([.. thumbprint.Where(c => c is not (':' or ' ' or '-'))]).ToUpperInvariant();
+        return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex : throw new FormatException(
+            $"{WebApiOptions.ThumbprintKey} isn't a SHA-256 thumbprint (64 hex digits): get it with MeshCore.Api website-password --thumbprint");
+    }
+}
+
+/// <summary>
+/// The API's HTTPS certificate isn't the pinned one (<see cref="WebApiOptions.CertificateThumbprint"/>), or, with no pin,
+/// isn't trusted (the API's own certificate always needs the pin).
+/// </summary>
+public sealed class ApiCertificateException(string? expected, string? actual, Exception inner)
+    : ApiLinkException(expected is null
+        ? $"The API's HTTPS certificate isn't trusted, and {WebApiOptions.ThumbprintKey} isn't set. The API's own certificate "
+          + "is accepted only by its thumbprint."
+        : $"The API's HTTPS certificate doesn't match {WebApiOptions.ThumbprintKey}: expected {expected}, got {actual ?? "an unknown certificate"}.", inner)
+{
+    public string? Expected { get; } = expected;
+
+    public string? Actual { get; } = actual;
+}
+
+/// <summary>Turns a refused certificate into <see cref="ApiCertificateException"/>, so pages can say what's wrong.</summary>
+public sealed class ApiCertificateHandler(ApiCertificatePin pin) : DelegatingHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await base.SendAsync(request, cancellationToken);
+        }
+        catch (HttpRequestException ex) when (IsCertificateFailure(ex))
+        {
+            throw new ApiCertificateException(pin.Expected, pin.LastMismatch, ex);
+        }
+    }
+
+    internal static bool IsCertificateFailure(Exception ex)
+    {
+        for (var e = ex.InnerException; e is not null; e = e.InnerException)
+        {
+            if (e is AuthenticationException)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }
 
 /// <summary>
@@ -128,7 +246,7 @@ public static class ApiPasswordCommand
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         bool stdin = false, check = false, status = false;
-        string? file = null;
+        string? file = null, thumbprint = null;
         var rest = new List<string>();
         for (var i = 1; i < args.Length; i++)
         {
@@ -146,8 +264,11 @@ public static class ApiPasswordCommand
                 case "--file" when i + 1 < args.Length:
                     file = args[++i];
                     break;
+                case "--thumbprint" when i + 1 < args.Length:
+                    thumbprint = args[++i];
+                    break;
                 case "--help" or "-h" or "/?":
-                    await output.WriteLineAsync("Usage: MeshCore.Web api-password [--stdin] [--check] [--file <settings file>] | --status");
+                    await output.WriteLineAsync("Usage: MeshCore.Web api-password [--stdin] [--check] [--thumbprint <API certificate>] [--file <settings file>] | --status");
                     return 0;
                 default:
                     rest.Add(args[i]); // settings such as --Web:DataDirectory=...
@@ -169,6 +290,17 @@ public static class ApiPasswordCommand
                 await error.WriteLineAsync($"MeshCore.Web api-password: {ex.Message}");
                 return 1;
             }
+        }
+
+        string? pin;
+        try
+        {
+            pin = ApiCertificatePin.Normalize(thumbprint);
+        }
+        catch (FormatException ex)
+        {
+            await error.WriteLineAsync($"MeshCore.Web api-password: {ex.Message}");
+            return 1;
         }
 
         string? password;
@@ -200,6 +332,12 @@ public static class ApiPasswordCommand
                 : Path.Combine(root, builder.Environment.IsDevelopment() ? HostingSetup.LocalSettingsFile : "appsettings.json");
             JsonSettingsFile.SetString(target, WebApiOptions.PasswordKey, SettingsProtector.ForDataDirectory(dataDirectory).Protect(password));
             AuditFile.Write(dataDirectory, "The website password was saved encrypted in {File}", target);
+            if (pin is not null)
+            {
+                JsonSettingsFile.SetString(target, WebApiOptions.ThumbprintKey, pin);
+                AuditFile.Write(dataDirectory, "The API's certificate thumbprint {Thumbprint} was saved in {File}", pin, target);
+            }
+            pin ??= builder.Configuration[WebApiOptions.ThumbprintKey];
             apiBase = WebSetup.ApiBaseUrl(builder.Configuration);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SettingsException or CryptographicException)
@@ -207,14 +345,16 @@ public static class ApiPasswordCommand
             await error.WriteLineAsync($"MeshCore.Web api-password: {ex.Message}");
             return 1;
         }
-        await output.WriteLineAsync($"Saved encrypted in {Path.GetRelativePath(Directory.GetCurrentDirectory(), target)} ({WebApiOptions.PasswordKey}). Restart MeshCore.Web to use it.");
+        await output.WriteLineAsync($"Saved encrypted in {Path.GetRelativePath(Directory.GetCurrentDirectory(), target)} ({WebApiOptions.PasswordKey}"
+                                    + (thumbprint is null ? "" : $", and {WebApiOptions.ThumbprintKey}") + "). Restart MeshCore.Web to use it.");
 
         if (!check)
         {
             return 0;
         }
         await output.WriteAsync($"Checking with the API at {apiBase} ... ");
-        var (ok, verdict) = await CheckAsync(new Uri(apiBase.TrimEnd('/') + "/api/v1/auth/setup-required"), new WebApiOptions { Password = password });
+        var (ok, verdict) = await CheckAsync(new Uri(apiBase.TrimEnd('/') + "/api/v1/auth/setup-required"),
+            new WebApiOptions { Password = password, CertificateThumbprint = pin });
         await output.WriteLineAsync(verdict);
         return ok ? 0 : 2;
     }
@@ -222,7 +362,16 @@ public static class ApiPasswordCommand
     /// <summary>Asks the API whether it accepts the password. A new password on the API takes a restart of the API first.</summary>
     internal static async Task<(bool Ok, string Verdict)> CheckAsync(Uri url, WebApiOptions options, HttpMessageHandler? handler = null)
     {
-        using var client = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        ApiCertificatePin pin;
+        try
+        {
+            pin = new ApiCertificatePin(options);
+        }
+        catch (FormatException ex)
+        {
+            return (false, ex.Message);
+        }
+        using var client = handler is null ? new HttpClient(pin.CreateHandler()) : new HttpClient(handler, disposeHandler: false);
         client.Timeout = TimeSpan.FromSeconds(10);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Authorization = WebsitePasswordHandler.Header(options);
@@ -238,6 +387,14 @@ public static class ApiPasswordCommand
                 (_, WebsitePasswordProblems.Wrong or WebsitePasswordProblems.Missing) => (false, "refused: it isn't the API's password. If you just made a new one, restart MeshCore.Api first."),
                 _ => (false, $"unexpected answer {(int)response.StatusCode} {response.ReasonPhrase}."),
             };
+        }
+        catch (HttpRequestException ex) when (ApiCertificateHandler.IsCertificateFailure(ex))
+        {
+            return (false, pin.Expected is null
+                ? $"the API's HTTPS certificate isn't trusted ({ex.InnerException?.Message}). Give the website its thumbprint: "
+                  + "MeshCore.Api website-password --thumbprint, then MeshCore.Web api-password --thumbprint <it>."
+                : $"the API's HTTPS certificate doesn't match the thumbprint: it has {pin.LastMismatch ?? "another one"}. "
+                  + "Check it with MeshCore.Api website-password --thumbprint on the API's computer.");
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {

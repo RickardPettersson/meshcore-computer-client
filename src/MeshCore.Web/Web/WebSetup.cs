@@ -54,6 +54,8 @@ public static partial class WebSetup
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<WebsiteRefusals>();
         services.TryAddTransient<WebsitePasswordHandler>();
+        services.TryAddSingleton<ApiCertificatePin>();
+        services.TryAddTransient<ApiCertificateHandler>();
         services.AddTransient<ApiTokenHandler>();
         services.AddTransient<ClientIpHandler>();
         services.AddHttpClient<MeshApiClient>(c =>
@@ -62,6 +64,8 @@ public static partial class WebSetup
                 // Radio calls time out sooner on the API side; this mostly bounds image uploads (shrink + upload).
                 c.Timeout = TimeSpan.FromSeconds(90);
             })
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ApiCertificatePin>().CreateHandler()) // pinned HTTPS (S-15)
+            .AddHttpMessageHandler<ApiCertificateHandler>()
             .AddHttpMessageHandler<WebsitePasswordHandler>()
             .AddHttpMessageHandler<ApiTokenHandler>()
             .AddHttpMessageHandler<ClientIpHandler>();
@@ -227,6 +231,22 @@ public static partial class WebSetup
 
         public static LinkPage For(ApiLinkException ex) => ex switch
         {
+            ApiCertificateException c => new("The API's certificate doesn't match",
+                c.Message + " The website accepts only the API certificate it was given.",
+                $"""
+                <p>The website reaches the API over HTTPS and accepts only the certificate whose SHA-256 thumbprint is in
+                   <code>{WebApiOptions.ThumbprintKey}</code>. The API answered with another one, so the website didn't
+                   send it anything.</p>
+                <dl class="small">
+                  <dt>Expected</dt><dd><code>{c.Expected ?? "(not set)"}</code></dd>
+                  <dt>The API has</dt><dd><code>{System.Net.WebUtility.HtmlEncode(c.Actual ?? "(unknown)")}</code></dd>
+                </dl>
+                <p>On the API's computer, <code>MeshCore.Api website-password --thumbprint</code> shows its thumbprint. If
+                   that's the one the API has, give it to the website (<code>MeshCore.Web api-password --thumbprint &lt;it&gt;</code>,
+                   or edit <code>{WebApiOptions.ThumbprintKey}</code>) and restart it. If it isn't, something else answers
+                   at the API's address: check <code>Web:ApiBaseUrl</code>.</p>
+                <p class="mb-0 text-body-secondary small">This page checks again by itself.</p>
+                """, 10),
             ApiUnreachableException => new("API unreachable",
                 "The website can't reach the MeshCore API. Is MeshCore.Api running? Try again in a moment.",
                 """
@@ -281,6 +301,34 @@ public static partial class WebSetup
     }
 
     /// <summary>Where the website reaches the API (see <see cref="WebOptions.ApiBaseUrl"/>).</summary>
+    /// <summary>
+    /// Why the website mustn't start with this link to the API, or null (S-15): the website password may cross the
+    /// network only over HTTPS, and a pinned thumbprint must be one.
+    /// </summary>
+    public static string? ApiLinkProblem(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        try
+        {
+            ApiCertificatePin.Normalize(configuration[WebApiOptions.ThumbprintKey]);
+        }
+        catch (FormatException ex)
+        {
+            return ex.Message;
+        }
+        var url = ApiBaseUrl(configuration);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var api) || api.Scheme is not ("http" or "https"))
+        {
+            return $"Web:ApiBaseUrl isn't an http:// or https:// address: {url}";
+        }
+        if (api.Scheme == "http" && !api.IsLoopback)
+        {
+            return $"Web:ApiBaseUrl is {url}: plain HTTP to another computer would send the website password readably. "
+                   + "Use https:// (the API's own certificate, pinned with Web:Api:CertificateThumbprint). See docs/WEBSITE-PASSWORD.md.";
+        }
+        return null;
+    }
+
     public static string ApiBaseUrl(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);

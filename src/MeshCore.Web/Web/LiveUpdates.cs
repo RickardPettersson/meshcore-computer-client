@@ -62,6 +62,7 @@ public sealed partial class ApiHubRelay(
     IOptions<WebApiOptions> webApi,
     IConfiguration configuration,
     IHttpMessageHandlerFactory handlers,
+    ApiCertificatePin pin,
     IHubContext<LiveHub> browsers,
     RelayState state,
     TimeProvider time,
@@ -151,6 +152,8 @@ public sealed partial class ApiHubRelay(
                 // HTTP requests go through the named client (WebsitePasswordHandler); the WebSocket upgrade takes Headers.
                 c.HttpMessageHandlerFactory = _ => handlers.CreateHandler(HttpClientName);
                 c.Headers["Authorization"] = authorization.ToString();
+                // The WebSocket itself checks the API's certificate the same way (pinned thumbprint, S-15).
+                c.WebSocketConfiguration = ws => ws.RemoteCertificateValidationCallback = pin.Validate;
             })
             .Build();
         foreach (var name in PayloadEvents)
@@ -219,7 +222,12 @@ public static class LiveUpdatesSetup
         services.Configure<WebApiOptions>(configuration.GetSection(WebApiOptions.SectionName));
         services.TryAddSingleton<WebsiteRefusals>();
         services.TryAddTransient<WebsitePasswordHandler>();
-        services.AddHttpClient(ApiHubRelay.HttpClientName).AddHttpMessageHandler<WebsitePasswordHandler>();
+        services.TryAddSingleton<ApiCertificatePin>();
+        services.TryAddTransient<ApiCertificateHandler>();
+        services.AddHttpClient(ApiHubRelay.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ApiCertificatePin>().CreateHandler()) // pinned HTTPS (S-15)
+            .AddHttpMessageHandler<ApiCertificateHandler>()
+            .AddHttpMessageHandler<WebsitePasswordHandler>();
         services.AddHostedService<ApiHubRelay>();
         return services;
     }

@@ -103,7 +103,21 @@ For phones, use **HTTPS on port 5443**. The app makes its own certificate; open 
 
 ## REST API
 
-The API runs on http://127.0.0.1:5081/api/v1. In Development, you can explore and try every endpoint at http://127.0.0.1:5081/scalar.
+`MeshCore.Api` listens on two endpoints with the same `/api/v1` routes:
+
+| Endpoint | Address | Who | Sign-in |
+|---|---|---|---|
+| **Local** | http://127.0.0.1:5081 | your own scripts on this computer | a bearer token, nothing else |
+| **Internal** | http://127.0.0.1:5082 | the website (`MeshCore.Web`) | the website password, plus the signed-in user's token |
+
+- The local endpoint only ever listens on this computer: the API won't start if `Kestrel:Endpoints:Local:Url` points
+  anywhere else. Set `Api:LocalEndpoint:Enabled` to `false` to turn it off.
+- The internal endpoint may listen on the network only over **HTTPS**: then the API makes its own certificate for it
+  and the website pins its thumbprint. Over plain HTTP it must stay on 127.0.0.1. See
+  [docs/WEBSITE-PASSWORD.md](docs/WEBSITE-PASSWORD.md).
+- A token works only on the endpoint that issued it. Scripts use the local endpoint; the rest of this section does.
+
+In Development, you can explore and try every endpoint at http://127.0.0.1:5081/scalar.
 
 ```bash
 # First run: create the Admin (only works once)

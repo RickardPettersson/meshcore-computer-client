@@ -138,6 +138,57 @@ public sealed class WebsitePasswordPageTests
     }
 
     [Theory]
+    [InlineData("http://127.0.0.1:5082", null, null)]
+    [InlineData("http://localhost:5082", null, null)]
+    [InlineData("https://192.168.1.10:5082", "ab:cd:ef:01:23:45:67:89:ab:cd:ef:01:23:45:67:89:ab:cd:ef:01:23:45:67:89:ab:cd:ef:01:23:45:67:89", null)]
+    [InlineData("http://192.168.1.10:5082", null, "plain HTTP to another computer")]
+    [InlineData("https://192.168.1.10:5082", "not-a-thumbprint", "isn't a SHA-256 thumbprint")]
+    public void The_website_refuses_an_unsafe_link_to_the_api(string url, string? thumbprint, string? problem)
+    {
+        var settings = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Web:ApiBaseUrl"] = url,
+            [WebApiOptions.ThumbprintKey] = thumbprint,
+        }).Build();
+
+        var found = WebSetup.ApiLinkProblem(settings);
+
+        if (problem is null)
+        {
+            Assert.Null(found);
+        }
+        else
+        {
+            Assert.Contains(problem, found, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task The_command_stores_the_api_certificate_thumbprint_with_the_password()
+    {
+        var folder = Directory.CreateTempSubdirectory("meshcore-api-password-").FullName;
+        try
+        {
+            var settings = Path.Combine(folder, "appsettings.json");
+            await File.WriteAllTextAsync(settings, "{}");
+            var written = "ab:cd:ef:01:23:45:67:89:ab:cd:ef:01:23:45:67:89:ab:cd:ef:01:23:45:67:89:ab:cd:ef:01:23:45:67:89";
+
+            var exit = await ApiPasswordCommand.RunAsync(["api-password", "--stdin", "--thumbprint", written, "--file", settings,
+                $"--Web:DataDirectory={Path.Combine(folder, "data")}"], new StringReader(ApiFactory.WebsitePassword), TextWriter.Null, TextWriter.Null);
+
+            Assert.Equal(0, exit);
+            var stored = new ConfigurationBuilder().AddJsonFile(settings).Build();
+            Assert.Equal(written.Replace(":", "", StringComparison.Ordinal).ToUpperInvariant(), stored[WebApiOptions.ThumbprintKey]);
+            Assert.Equal(1, await ApiPasswordCommand.RunAsync(["api-password", "--stdin", "--thumbprint", "1234", "--file", settings],
+                new StringReader(ApiFactory.WebsitePassword), TextWriter.Null, TextWriter.Null));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("short")]
     [InlineData("a password with spaces in it that is long enough")]

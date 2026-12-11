@@ -10,7 +10,7 @@ namespace MeshCore.Api;
 /// live-update hub on two endpoints: <c>Local</c> (127.0.0.1:5081) for your own scripts, and <c>Internal</c>
 /// (127.0.0.1:5082) for the website. Public so integration tests can host it with WebApplicationFactory.
 /// </summary>
-public sealed class ApiProgram
+public sealed partial class ApiProgram
 {
     private ApiProgram()
     {
@@ -38,6 +38,11 @@ public sealed class ApiProgram
             {
                 throw new SettingsException(problem);
             }
+            // Scripts' port on this computer only; the website's port on the network only over HTTPS (S-15).
+            if (EndpointBinding.Problem(builder.Configuration) is { } binding)
+            {
+                throw new SettingsException(binding);
+            }
         }
         catch (SettingsException ex)
         {
@@ -46,11 +51,20 @@ public sealed class ApiProgram
         }
         builder.AddMeshCoreHosting(dataDirectory, websiteHttps: false); // service support and log files
         builder.AddMeshCoreApiServer(dataDirectory);
-        builder.TagKestrelEndpoints(); // which port a request came in on: Local (scripts) or Internal (the website)
+        // Over HTTPS the website's port has the API's own certificate, which the website pins by its thumbprint.
+        var internalCertificate = EndpointBinding.InternalIsHttps(builder.Configuration)
+            ? InternalCertificate.LoadOrCreate(dataDirectory, builder.Configuration, DateTimeOffset.UtcNow)
+            : default((System.Security.Cryptography.X509Certificates.X509Certificate2, bool)?);
+        builder.TagKestrelEndpoints(internalCertificate?.Item1); // which port a request came in on: Local (scripts) or Internal (the website)
         builder.AddApiLimits(); // request size, header and timeout limits (S-14)
 
         var app = builder.Build();
         app.LogEncryptedSettings();
+        if (internalCertificate is var (certificate, created))
+        {
+            var thumbprint = InternalCertificate.Thumbprint(certificate);
+            LogInternalCertificate(app.Logger, thumbprint, created ? " (new: give it to the website as Web:Api:CertificateThumbprint)" : "");
+        }
         await app.PrepareMeshCoreApiServerAsync();
 
         app.UseNoStoreForAuth();
@@ -71,6 +85,9 @@ public sealed class ApiProgram
         await app.RunAsync();
         return 0;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The website's endpoint uses HTTPS with the API's own certificate, SHA-256 thumbprint {Thumbprint}{Note}")]
+    private static partial void LogInternalCertificate(ILogger logger, string thumbprint, string note);
 
     private static bool IsApiPath(PathString path) =>
         path.StartsWithSegments("/api") || path.StartsWithSegments("/healthz")

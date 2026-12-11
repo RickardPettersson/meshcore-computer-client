@@ -32,6 +32,10 @@ public sealed class WebProgram
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
             builder.UseEncryptedSettings(dataDirectory, WebApiOptions.PasswordKey, "Web:Https:CertificatePassword");
+            if (WebSetup.ApiLinkProblem(builder.Configuration) is { } link)
+            {
+                throw new SettingsException(link);
+            }
         }
         catch (SettingsException ex)
         {

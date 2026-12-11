@@ -52,14 +52,43 @@ public static class ApiEndpoint
             : ApiEndpointKind.Local;
     }
 
-    /// <summary>Tags each connection with the Kestrel endpoint (<c>Kestrel:Endpoints:Local</c> or <c>Internal</c>) it arrived on.</summary>
-    public static void TagKestrelEndpoints(this WebApplicationBuilder builder)
+    /// <summary>
+    /// Tags each connection with the Kestrel endpoint (<c>Kestrel:Endpoints:Local</c> or <c>Internal</c>) it arrived on.
+    /// Over HTTPS, the internal endpoint uses <paramref name="internalCertificate"/> unless the settings name a certificate
+    /// of their own. With <c>Api:LocalEndpoint:Enabled</c> false the local endpoint is left out (S-15).
+    /// </summary>
+    public static void TagKestrelEndpoints(this WebApplicationBuilder builder, System.Security.Cryptography.X509Certificates.X509Certificate2? internalCertificate = null)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.WebHost.ConfigureKestrel((context, kestrel) => kestrel
-            .Configure(context.Configuration.GetSection("Kestrel"), reloadOnChange: true)
-            .Endpoint(InternalName, e => e.ListenOptions.Use(Tag(ApiEndpointKind.Internal)))
-            .Endpoint(LocalName, e => e.ListenOptions.Use(Tag(ApiEndpointKind.Local))));
+        builder.WebHost.ConfigureKestrel((context, kestrel) =>
+        {
+            var section = context.Configuration.GetSection("Kestrel");
+            var loader = Hosting.EndpointBinding.LocalEnabled(context.Configuration)
+                ? kestrel.Configure(section, reloadOnChange: true)
+                : kestrel.Configure(WithoutEndpoint(section, LocalName));
+            loader
+                .Endpoint(InternalName, e =>
+                {
+                    // Kestrel may already have filled in a default (e.g. the .NET development certificate), so only a
+                    // certificate named in this endpoint's own settings wins over the API's.
+                    if (e.IsHttps && internalCertificate is not null && !e.ConfigSection.GetSection("Certificate").Exists())
+                    {
+                        e.HttpsOptions.ServerCertificate = internalCertificate;
+                        e.HttpsOptions.ServerCertificateSelector = null;
+                    }
+                    e.ListenOptions.Use(Tag(ApiEndpointKind.Internal));
+                })
+                .Endpoint(LocalName, e => e.ListenOptions.Use(Tag(ApiEndpointKind.Local)));
+        });
+    }
+
+    /// <summary>The Kestrel settings without one endpoint (configuration keys can't be removed, so a filtered copy).</summary>
+    private static IConfiguration WithoutEndpoint(IConfigurationSection kestrel, string name)
+    {
+        var skip = $"Endpoints:{name}";
+        return new ConfigurationBuilder().AddInMemoryCollection(kestrel.AsEnumerable(makePathsRelative: true)
+            .Where(p => p.Value is not null && !p.Key.Equals(skip, StringComparison.OrdinalIgnoreCase)
+                        && !p.Key.StartsWith(skip + ":", StringComparison.OrdinalIgnoreCase))).Build();
     }
 
     private static Func<Microsoft.AspNetCore.Connections.ConnectionDelegate, Microsoft.AspNetCore.Connections.ConnectionDelegate> Tag(ApiEndpointKind kind) =>
@@ -359,7 +388,7 @@ public static class WebsitePasswordCommand
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        bool quiet = false, status = false;
+        bool quiet = false, status = false, thumbprint = false;
         string? file = null;
         var rest = new List<string>();
         for (var i = 1; i < args.Length; i++)
@@ -372,11 +401,14 @@ public static class WebsitePasswordCommand
                 case "--status":
                     status = true;
                     break;
+                case "--thumbprint":
+                    thumbprint = true;
+                    break;
                 case "--file" when i + 1 < args.Length:
                     file = args[++i];
                     break;
                 case "--help" or "-h" or "/?":
-                    await output.WriteLineAsync("Usage: MeshCore.Api website-password [--quiet] [--file <settings file>] | --status");
+                    await output.WriteLineAsync("Usage: MeshCore.Api website-password [--quiet] [--file <settings file>] | --status | --thumbprint");
                     return 0;
                 default:
                     rest.Add(args[i]); // settings such as --MeshCore:DataDirectory=...
@@ -394,6 +426,27 @@ public static class WebsitePasswordCommand
                 var (code, message) = PasswordSettingStatus.Of(builder, dataDirectory, WebsiteOptions.PasswordKey);
                 await output.WriteLineAsync(message);
                 return code;
+            }
+            // Over HTTPS the website pins the internal endpoint's certificate (S-15): its thumbprint goes with the password.
+            string? pin = null;
+            if (Hosting.EndpointBinding.InternalIsHttps(builder.Configuration))
+            {
+                var (certificate, _) = Hosting.InternalCertificate.LoadOrCreate(dataDirectory, builder.Configuration, DateTimeOffset.UtcNow);
+                using (certificate)
+                {
+                    pin = Hosting.InternalCertificate.Thumbprint(certificate);
+                }
+            }
+            if (thumbprint)
+            {
+                if (pin is null)
+                {
+                    await error.WriteLineAsync($"MeshCore.Api website-password: the website's endpoint ({Hosting.EndpointBinding.InternalUrlKey}) "
+                                               + "doesn't use HTTPS, so there's no certificate to pin.");
+                    return 1;
+                }
+                await output.WriteLineAsync(pin);
+                return 0;
             }
             var root = builder.Environment.ContentRootPath;
             // From source (Development) into the git-ignored local file, so a password never lands in a commit.
@@ -419,6 +472,17 @@ public static class WebsitePasswordCommand
                 Next: on the website's computer run  MeshCore.Web api-password  and paste it.
                 On one computer, one line does both:  MeshCore.Api website-password --quiet | MeshCore.Web api-password --stdin
                 """);
+            if (pin is not null)
+            {
+                await output.WriteLineAsync($"""
+
+                    The website's endpoint uses HTTPS with this API's own certificate. Its SHA-256 thumbprint (not a secret):
+
+                        {pin}
+
+                    On the website's computer:  MeshCore.Web api-password --thumbprint {pin}
+                    """);
+            }
             return 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SettingsException or CryptographicException)

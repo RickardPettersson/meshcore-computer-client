@@ -1,8 +1,8 @@
 # Connect the website to the API: the website password (v2.0)
 
 > Applies from v2.0. The design is in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link); tasks
-> S-11 to S-14 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it. **Still to come:** HTTPS for the link between two computers
-> (S-15, with the two-computer guide in S-22) and the installers doing this for a Windows service (S-20).
+> S-11 to S-15 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it. **Still to come:** the full two-computer guide (S-22) and
+> the installers doing this for a Windows service (S-20).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own
@@ -94,8 +94,45 @@ Checking with the API at http://127.0.0.1:5082 ... accepted.
 **3.** Start (or restart) both programs.
 
 On two computers, carry the password over by typing or pasting it into that prompt, for example through a remote
-desktop session. Don't send it by mail or chat. The API's internal endpoint also needs HTTPS then; the two-computer
-guide (task S-22) covers that, the certificate thumbprint, and the firewall rule.
+desktop session. Don't send it by mail or chat.
+
+## Two computers: HTTPS and the certificate thumbprint
+
+Over the network the link must use HTTPS, or the password would cross it readably. Both programs refuse to start
+otherwise: the API when `Kestrel:Endpoints:Internal:Url` listens beyond `127.0.0.1` over `http://`, the website when
+`Web:ApiBaseUrl` is `http://` to another computer.
+
+**On the API's computer**, in `api\appsettings.json`:
+
+```json
+"Kestrel": { "Endpoints": { "Internal": { "Url": "https://0.0.0.0:5082" } } },
+"Api": { "Internal": { "HostNames": [ "192.168.1.20", "api.home.lan" ] } }
+```
+
+The API then makes its own certificate for that endpoint, in `data\internal-https`, valid ten years. It is separate
+from the website's certificate that phones trust. `HostNames` (optional) are the names and addresses it carries. Its
+SHA-256 thumbprint is printed by `website-password` with the password, logged when the API starts, and shown on its own
+with:
+
+```powershell
+.\api\MeshCore.Api.exe website-password --thumbprint
+```
+
+**On the website's computer**, give it both, with the API's address in `Web:ApiBaseUrl` (for example
+`https://192.168.1.20:5082`):
+
+```powershell
+.\web\MeshCore.Web.exe api-password --thumbprint <the thumbprint> --check
+```
+
+It stores the thumbprint in `Web:Api:CertificateThumbprint` (not a secret; colons and lower case are fine). The website
+then accepts that one certificate and no other, whoever signed it, for pages and live updates alike. Nothing turns
+certificate checking off, in Development neither. If the API answers with another certificate, the website sends it
+nothing and its pages say "The API's certificate doesn't match", with both thumbprints. A new certificate, and so a new
+thumbprint, comes only if you change `HostNames` or the endpoint's address, or after ten years.
+
+Allow port 5082 in the API computer's firewall from the website computer's address only. The full two-computer guide
+comes with task S-22.
 
 ## What ends up in the files
 
@@ -152,6 +189,8 @@ Generating one is better.
 | API log: "No website password: the website can't connect" | The API has no password. Same fix. |
 | "Can't decrypt Api:Website:Password" (or `Web:Api:Password`) | The file was copied from another computer or Windows user, or the `data\keys` folder was deleted. An encrypted value can't be moved. Make a new password (setup above). |
 | API: "Too many wrong website passwords from 192.168.1.50" | Something kept trying wrong passwords. That address is blocked for 5 minutes. If it's your own website, fix its password. |
+| "The API's certificate doesn't match" | `Web:Api:CertificateThumbprint` isn't the API's. Compare with `MeshCore.Api website-password --thumbprint` on the API's computer. If they differ, give the website the right one; if the API's own is the one shown as "expected", something else answers at `Web:ApiBaseUrl`. |
+| API won't start: "listens on the network over plain HTTP" | Use `https://` for `Kestrel:Endpoints:Internal:Url`, or `127.0.0.1` when the website runs on the same computer. |
 | Running as a Windows service | Run the commands **as the service's account**, or let the installer do it (task S-20): a value encrypted by your own user can't be read by the service. |
 
 ## How safe is it

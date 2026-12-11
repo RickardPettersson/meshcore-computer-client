@@ -32,15 +32,7 @@ public sealed class SettingsProtector
     }
 
     /// <summary>The same key ring as <see cref="HostingSetup.AddMeshCoreDataProtection"/> for this data folder.</summary>
-    public static SettingsProtector ForDataDirectory(string dataDirectory) =>
-        new(DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dataDirectory, "keys")), o =>
-        {
-            o.SetApplicationName(HostingSetup.DataProtectionApplicationName);
-            if (OperatingSystem.IsWindows())
-            {
-                o.ProtectKeysWithDpapi();
-            }
-        }));
+    public static SettingsProtector ForDataDirectory(string dataDirectory) => new(HostingSetup.KeyRing(dataDirectory));
 
     public static bool IsEncrypted(string? value) => value?.StartsWith(Prefix, StringComparison.Ordinal) == true;
 
