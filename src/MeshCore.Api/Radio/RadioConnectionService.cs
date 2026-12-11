@@ -4,7 +4,7 @@ using MeshCore.Client.Discovery;
 using MeshCore.Client.Transport;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Radio;
+namespace MeshCore.Api.Radio;
 
 /// <summary>
 /// Keeps the app connected to the radio: connects, hands the client to <see cref="MeshRadio"/>,

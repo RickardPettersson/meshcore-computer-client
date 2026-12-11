@@ -1,9 +1,9 @@
 using System.Threading.RateLimiting;
-using MeshCore.Host.Auth;
+using MeshCore.Api.Auth;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Images;
+namespace MeshCore.Api.Images;
 
 public static class ImageSetup
 {

@@ -4,7 +4,7 @@ using MeshCore.Protocol;
 using MeshCore.Protocol.Models;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Radio;
+namespace MeshCore.Api.Radio;
 
 /// <summary>Battery history (<c>BatteryLog</c> in appsettings.json).</summary>
 public sealed class BatteryLogOptions

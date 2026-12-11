@@ -5,7 +5,7 @@ using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
 using MeshCore.Protocol.Models;
 
-namespace MeshCore.Host.Radio;
+namespace MeshCore.Api.Radio;
 
 /// <summary>Result of a trace: the route out and back with the SNR each hop heard, and the round trip.</summary>
 public sealed record TraceResult(IReadOnlyList<string> HopHashes, IReadOnlyList<double> HopSnrs, double FinalSnr, TimeSpan RoundTrip);

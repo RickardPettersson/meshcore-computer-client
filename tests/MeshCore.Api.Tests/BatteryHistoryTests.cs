@@ -3,8 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using MeshCore.Client.Tests;
 using MeshCore.Data;
-using MeshCore.Host.Api;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Endpoints;
+using MeshCore.Api.Radio;
 using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
 using MeshCore.Protocol.Models;
@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 public class BatteryStoreTests
 {

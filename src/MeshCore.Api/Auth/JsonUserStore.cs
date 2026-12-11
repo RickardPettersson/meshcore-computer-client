@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace MeshCore.Host.Auth;
+namespace MeshCore.Api.Auth;
 
 /// <summary>Where users and the protected JWT key live. Swappable (e.g. for SQLite) without touching callers.</summary>
 public interface IUserStore

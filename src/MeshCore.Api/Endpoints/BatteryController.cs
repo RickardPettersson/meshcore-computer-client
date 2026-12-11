@@ -1,12 +1,12 @@
 using MeshCore.Data;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Auth;
+using MeshCore.Api.Radio;
 using MeshCore.Protocol;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 /// <summary>
 /// Battery history of "my devices": this radio plus the contacts marked as yours, checked once an hour.

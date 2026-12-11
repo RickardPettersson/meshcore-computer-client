@@ -3,8 +3,6 @@
   <PropertyGroup>
     <RootNamespace>MeshCore.Contracts</RootNamespace>
     <Description>Request and response records, enums and names shared by the API and the website. No ASP.NET dependency.</Description>
-    <!-- The records keep the namespaces they had in MeshCore.Host, so moving them changed no callers. -->
-    <NoWarn>$(NoWarn);CA1724</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

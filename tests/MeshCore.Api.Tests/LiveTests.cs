@@ -5,14 +5,14 @@ using System.Text.Json;
 using MeshCore.Client;
 using MeshCore.Client.Tests;
 using MeshCore.Data;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Radio;
 using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 public class UnreadTests
 {

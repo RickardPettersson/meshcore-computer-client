@@ -2,7 +2,7 @@ using MeshCore.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 /// <summary>An in-memory SQLite database with the real migrations applied. Lives as long as the instance.</summary>
 internal sealed class TestDb : IDbContextFactory<MeshDbContext>, IAsyncDisposable

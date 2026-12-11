@@ -5,14 +5,14 @@ using System.Text.Json;
 using MeshCore.Client;
 using MeshCore.Client.Tests;
 using MeshCore.Data;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Radio;
 using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 public class UnreadPageTests
 {
@@ -170,7 +170,7 @@ public class ChannelSenderTests
     [Fact]
     public void Senders_are_matched_by_exact_unique_name()
     {
-        static Host.Api.ContactResponse C(string key, string name) =>
+        static ContactResponse C(string key, string name) =>
             new(key, key[..12], name, AdvertType.Chat, false, null, 0, 0, DateTimeOffset.UnixEpoch, null, true);
 
         var senders = Web.ChatViewModel.SendersFrom([C("aa".PadRight(64, '1'), "Alice"), C("bb".PadRight(64, '2'), " Twin "), C("cc".PadRight(64, '3'), "Twin"), C("dd".PadRight(64, '4'), "")]);

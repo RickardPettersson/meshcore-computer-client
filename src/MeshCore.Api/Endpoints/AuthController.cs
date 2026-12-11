@@ -1,10 +1,10 @@
 using System.Security.Claims;
-using MeshCore.Host.Auth;
+using MeshCore.Api.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 internal static class PrincipalExtensions
 {

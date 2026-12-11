@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using MeshCore.Client.Tests;
 using MeshCore.Client.Transport;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Radio;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 /// <summary>Hosts <c>MeshCore.Api</c> on its own (no website), as it runs since S-05.</summary>
 public sealed class ApiFactory : MeshAppFactory<ApiProgram>
@@ -62,9 +62,7 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
         builder.UseSetting("MeshCore:Connection", "192.0.2.1:5000");
         builder.UseSetting("MeshCore:ConsoleChat", "false");
         builder.UseSetting("MeshCore:ReconnectDelays:0", "00:00:00.200");
-        builder.UseSetting("Web:SeparatePorts", "false"); // TestServer has no ports
         builder.UseSetting("Web:Https:Enabled", "false"); // no certificates needed in memory
-        builder.UseSetting("Web:ApiBaseUrl", "http://localhost");
         builder.UseSetting("BatteryLog:Enabled", "false"); // tests run checks themselves (BatteryLogService.RunOnceAsync)
         builder.UseSetting("BatteryLog:DelayBetweenDevices", "00:00:00");
         foreach (var (key, value) in Settings)

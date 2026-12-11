@@ -1,6 +1,6 @@
 using SkiaSharp;
 
-namespace MeshCore.Host.Images;
+namespace MeshCore.Api.Images;
 
 /// <summary>A photo ready to upload: re-encoded JPEG with no metadata.</summary>
 public sealed record ProcessedImage(byte[] Jpeg, int Width, int Height);

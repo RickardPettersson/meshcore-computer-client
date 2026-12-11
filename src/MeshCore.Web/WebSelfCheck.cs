@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using MeshCore.Host.Hosting;
+using MeshCore.Hosting;
 
-namespace MeshCore.Host;
+namespace MeshCore.Web;
 
 /// <summary>
 /// <c>MeshCore.Web --self-check</c>: checks what a published website build depends on (creating its HTTPS certificates, and

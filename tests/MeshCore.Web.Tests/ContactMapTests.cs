@@ -1,4 +1,4 @@
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 public class ContactMapTests
 {

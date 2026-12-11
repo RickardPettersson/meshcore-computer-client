@@ -2,7 +2,7 @@
 @{
     ViewData["Title"] = "Dashboard";
     var d = Model.Device;
-    var connected = d.State == MeshCore.Host.Radio.RadioState.Connected;
+    var connected = d.State == MeshCore.Contracts.RadioState.Connected;
 }
 <partial name="_PageHeader" model="@(("Dashboard", (string?)$"Signed in as {User.Identity!.Name}"))" />
 

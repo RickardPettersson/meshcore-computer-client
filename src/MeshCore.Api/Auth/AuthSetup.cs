@@ -1,8 +1,8 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using MeshCore.Host.Hosting;
+using MeshCore.Hosting;
 
-namespace MeshCore.Host.Auth;
+namespace MeshCore.Api.Auth;
 
 public static class AuthSetup
 {
@@ -49,7 +49,7 @@ public static class AuthSetup
             o.AddPolicy(AuthPolicies.AuthRateLimit, http =>
             {
                 // Per client: on the API, the browser's address the website passes on (or the caller's own, see
-                // ClientAddress). Account lockout applies as well. Until S-09 the combined MeshCore.Host uses this policy
+                // ClientAddress). Account lockout applies as well. The website uses this policy
                 // for the website's own pages too, with the browser's address in a separate bucket, so one sign-in through
                 // the website isn't counted twice.
                 var api = http.Request.Path.StartsWithSegments("/api");

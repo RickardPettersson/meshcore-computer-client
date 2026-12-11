@@ -148,7 +148,7 @@
                 <label for="image-expiry"><i class="bi bi-image" aria-hidden="true"></i> photos kept</label>
                 <select id="image-expiry" class="form-select form-select-sm py-0 w-auto" data-image-expiry data-default="@images.DefaultExpiry"
                         title="How long a shared photo stays online. Anyone with the link can open it; it isn't listed anywhere.">
-                    @foreach (var e in MeshCore.Host.Images.ImageExpiries.All)
+                    @foreach (var e in MeshCore.Contracts.ImageExpiries.All)
                     {
                         <option value="@e.Value" selected="@(e.Value == images.DefaultExpiry)">@e.Label</option>
                     }

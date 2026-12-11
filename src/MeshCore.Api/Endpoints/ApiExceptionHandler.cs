@@ -1,10 +1,10 @@
 using MeshCore.Client;
-using MeshCore.Host.Auth;
+using MeshCore.Api.Auth;
 using MeshCore.Protocol;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 /// <summary>Turns radio and account errors into RFC 9457 problem responses with the right status code.</summary>
 internal sealed partial class ApiExceptionHandler(IProblemDetailsService problems, ILogger<ApiExceptionHandler> logger) : IExceptionHandler

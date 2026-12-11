@@ -1,9 +1,7 @@
-using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MeshCore.Host.Web.Controllers;
+namespace MeshCore.Web.Controllers;
 
 public sealed record BatteryDevicesViewModel(IReadOnlyList<MyDeviceResponse> Devices, bool CanCheck);
 

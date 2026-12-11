@@ -1,7 +1,7 @@
 // Shared between MeshCore.Api and MeshCore.Web (Phase 9, task S-01): plain records, no behaviour.
-// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Host/Api/ContractMappings.cs.
+// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Api/Endpoints/ContractMappings.cs.
 
-namespace MeshCore.Host.Realtime;
+namespace MeshCore.Contracts;
 
 /// <summary>SignalR paths and event names, for the hub and its clients (the website's live.js, API clients).</summary>
 public static class MeshHubNames

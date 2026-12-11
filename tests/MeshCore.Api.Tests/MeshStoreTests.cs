@@ -5,7 +5,7 @@ using MeshCore.Protocol.Models;
 using Microsoft.Extensions.Time.Testing;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 public class MeshStoreTests
 {

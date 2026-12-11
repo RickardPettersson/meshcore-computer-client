@@ -1,13 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using MeshCore.Data;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Radio;
 using MeshCore.Protocol;
 
 // Shared between MeshCore.Api and MeshCore.Web (Phase 9, task S-01): plain records, no behaviour.
-// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Host/Api/ContractMappings.cs.
+// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Api/Endpoints/ContractMappings.cs.
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Contracts;
 
 // ---- Auth & users -------------------------------------------------------------
 

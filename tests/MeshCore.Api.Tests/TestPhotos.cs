@@ -3,10 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using MeshCore.Host.Images;
+using MeshCore.Api.Images;
 using SkiaSharp;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 /// <summary>Test photos: a red left half and a blue right half, optionally with an EXIF block (orientation + a secret).</summary>
 internal static class TestPhotos

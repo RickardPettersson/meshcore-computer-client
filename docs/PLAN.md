@@ -67,12 +67,11 @@ meshcore-computer-client/
 │  ├─ MeshCore.Hosting/       # service support, log files, HTTPS, certificate issuing (Phase 9, S-02)
 │  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state
 │  ├─ MeshCore.Api/           # the API program (Phase 9, S-05): radio, auth, images, live updates
-│  │  ├─ Api/                 # REST API controllers  → /api/v1/*, and ApiServer (the whole API setup)
+│  │  ├─ Endpoints/           # REST API controllers  → /api/v1/*, and ApiServer (the whole API setup)
 │  │  └─ Auth/ Radio/ Images/ Realtime/
 │  ├─ MeshCore.Web/           # the website program (Phase 9, S-06): pages over the API, no radio or database
 │  │  ├─ Web/ Views/          # MVC controllers, views, BFF proxy (MeshApiClient)
 │  │  └─ wwwroot/             # Bootstrap 5.3, Bootstrap Icons, site.js/css
-│  └─ MeshCore.Host/          # the combined console app until S-09: runs the API and the website in one process
 ├─ tools/
 │  └─ MeshCore.Cli/           # meshcore-cli: diagnostic console (ports, info, contacts, channels, listen, send)
 └─ tests/
@@ -278,7 +277,7 @@ The interface is designed for the phone first and scaled up to desktop, so it wo
 Users and the encrypted JWT key are written by the app to `appsettings.auth.json` (see §5). That file is listed in `.gitignore`.
 
 `Connection` takes any address `MeshCoreEndpoint` understands: `192.168.1.212:5000`, `COM11`, or `auto` to probe USB.
-Command-line overrides work out of the box, e.g. `MeshCore.Host.exe --MeshCore:Connection=COM7`.
+Command-line overrides work out of the box, e.g. `MeshCore.Api.exe --MeshCore:Connection=COM7`.
 
 ## 8. Build phases
 

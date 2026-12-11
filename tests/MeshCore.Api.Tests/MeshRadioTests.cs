@@ -3,13 +3,13 @@ using MeshCore.Client;
 using MeshCore.Client.Tests;
 using MeshCore.Client.Transport;
 using MeshCore.Data;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Radio;
 using MeshCore.Protocol.Models;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 public class MeshRadioTests
 {

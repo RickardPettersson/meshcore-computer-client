@@ -1,10 +1,9 @@
 using System.Net;
-using MeshCore.Host.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
-namespace MeshCore.Host.Web.Controllers;
+namespace MeshCore.Web.Controllers;
 
 /// <summary>First-run setup, sign-in, sign-out and password changes.</summary>
 public sealed class AccountController(MeshApiClient api, SetupGate gate) : WebController

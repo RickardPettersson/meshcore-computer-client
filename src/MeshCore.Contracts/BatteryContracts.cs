@@ -1,9 +1,9 @@
 using MeshCore.Protocol;
 
 // Shared between MeshCore.Api and MeshCore.Web (Phase 9, task S-01): plain records, no behaviour.
-// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Host/Api/ContractMappings.cs.
+// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Api/Endpoints/ContractMappings.cs.
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Contracts;
 
 /// <param name="Millivolts">Null when the device didn't answer.</param>
 /// <param name="Note">How it was read (<c>radio</c>, <c>telemetry</c>, <c>status</c>) or why not (<c>no answer</c>, …).</param>

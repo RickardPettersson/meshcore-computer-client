@@ -1,7 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Realtime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
@@ -9,7 +7,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 /// <summary>
 /// How the website's relay signs in to the API's live-update hub. Until S-14 it uses a dedicated account: an ordinary

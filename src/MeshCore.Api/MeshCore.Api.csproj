@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <RootNamespace>MeshCore.Host</RootNamespace>
+    <RootNamespace>MeshCore.Api</RootNamespace>
     <AssemblyName>MeshCore.Api</AssemblyName>
     <Description>MeshCore Computer Client API: the radio connection, the REST API and live updates.</Description>
-    <StartupObject>MeshCore.Host.ApiProgram</StartupObject>
+    <StartupObject>MeshCore.Api.ApiProgram</StartupObject>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- App code: no ConfigureAwait needed (no sync context in ASP.NET Core). -->
     <NoWarn>$(NoWarn);CA2007</NoWarn>
@@ -22,10 +22,9 @@
     <!-- Linux/Raspberry Pi builds; Windows' native library comes with SkiaSharp itself. -->
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
-    <!-- MeshCore.Host still runs the API next to the website until S-09 removes it. -->
-    <InternalsVisibleTo Include="MeshCore.Host" />
     <InternalsVisibleTo Include="MeshCore.Api.Tests" />
     <InternalsVisibleTo Include="MeshCore.Web.Tests" />
+    <Using Include="MeshCore.Contracts" />
   </ItemGroup>
 
   <!-- SkiaSharp ships an 84 MB native debug-symbols file (libSkiaSharp.pdb); nobody needs it at runtime. -->

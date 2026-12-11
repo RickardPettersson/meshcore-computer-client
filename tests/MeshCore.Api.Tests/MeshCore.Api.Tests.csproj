@@ -8,6 +8,7 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <!-- Reuse the scripted radio from the client tests. -->
     <Compile Include="..\MeshCore.Client.Tests\FakeRadio.cs" Link="FakeRadio.cs" />
+    <Using Include="MeshCore.Contracts" />
   </ItemGroup>
 
 </Project>

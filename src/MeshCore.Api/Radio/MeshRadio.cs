@@ -5,7 +5,7 @@ using MeshCore.Protocol.Binary;
 using MeshCore.Protocol.Frames;
 using MeshCore.Protocol.Models;
 
-namespace MeshCore.Host.Radio;
+namespace MeshCore.Api.Radio;
 
 public sealed class MessageEventArgs(MessageEntity message, bool isNew) : EventArgs
 {

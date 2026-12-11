@@ -1,10 +1,8 @@
 using System.Net;
-using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MeshCore.Host.Web.Controllers;
+namespace MeshCore.Web.Controllers;
 
 /// <summary>Node settings (Admin) and the contact card (everyone).</summary>
 public sealed partial class DeviceController
@@ -77,7 +75,7 @@ public sealed partial class DeviceController
     private async Task<NodeSettingsViewModel> SettingsModelAsync(string? privateKey, CancellationToken ct)
     {
         var device = await api.DeviceAsync(ct);
-        var tuning = device.State == Radio.RadioState.Connected ? await HomeController.TryAsync(() => api.TuningAsync(ct)) : null;
+        var tuning = device.State == RadioState.Connected ? await HomeController.TryAsync(() => api.TuningAsync(ct)) : null;
         return new NodeSettingsViewModel(device, tuning, privateKey);
     }
 }

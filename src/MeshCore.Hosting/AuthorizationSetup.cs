@@ -1,8 +1,8 @@
-using MeshCore.Host.Auth;
+using MeshCore.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace MeshCore.Host.Hosting;
+namespace MeshCore.Hosting;
 
 /// <summary>The authorization policies, the same in the API (bearer token) and the website (cookie).</summary>
 public static class AuthorizationSetup

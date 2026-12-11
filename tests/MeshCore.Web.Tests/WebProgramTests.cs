@@ -1,11 +1,11 @@
 using System.Net;
-using MeshCore.Host.Web;
+using MeshCore.Web;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// Hosts <c>MeshCore.Web</c> on its own (S-06), as a separate program from the API. Its API client and its relay call

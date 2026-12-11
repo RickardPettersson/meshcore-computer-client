@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 
-namespace MeshCore.Host.Hosting;
+namespace MeshCore.Hosting;
 
 /// <summary>The <c>Web:Https</c> configuration section.</summary>
 public sealed class HttpsOptions

@@ -1,7 +1,6 @@
-using MeshCore.Host.Api;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 /// <param name="Total">Unread messages in chats that aren't muted.</param>
 /// <param name="MutedKeys">Comma-separated keys of the muted chats, so live.js shows no pop-ups for them.</param>

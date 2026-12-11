@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Auth;
+namespace MeshCore.Api.Auth;
 
 public enum AuthError
 {

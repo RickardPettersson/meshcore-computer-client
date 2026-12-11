@@ -1,9 +1,9 @@
-using MeshCore.Host.Images;
+using MeshCore.Api.Images;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 /// <summary>
 /// Share a photo in a chat: it's shrunk, stripped of EXIF (including GPS location) and uploaded to an image host,

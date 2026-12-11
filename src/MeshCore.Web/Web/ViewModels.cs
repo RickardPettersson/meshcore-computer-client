@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 public sealed class SetupViewModel
 {

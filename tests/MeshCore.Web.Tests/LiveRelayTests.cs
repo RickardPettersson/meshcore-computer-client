@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.SignalR.Client;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// S-07: the website on its own has a hub for browsers (<c>/hubs/mesh</c>), fed by one relay connection to the API's hub.

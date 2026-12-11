@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using System.Text.Unicode;
 using Microsoft.AspNetCore.Html;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 /// <summary>
 /// Turns web addresses in message text into links that open in a new tab. Everything else stays plain,

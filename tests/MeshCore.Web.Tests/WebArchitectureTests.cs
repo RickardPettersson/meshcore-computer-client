@@ -1,7 +1,7 @@
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// Phase 9, task S-03: the website must reach data only through the REST API (<c>MeshApiClient</c>). Since S-06 it is its
@@ -17,12 +17,12 @@ namespace MeshCore.Host.Tests;
 public sealed class WebArchitectureTests
 {
     /// <summary>
-    /// Assemblies the website may never use: the API program, the combined app, and the radio, the database and the
-    /// image processing, which belong to the API.
+    /// Assemblies the website may never use: the API program, and the radio, the database and the image processing,
+    /// which belong to the API.
     /// </summary>
     private static readonly string[] ForbiddenAssemblies =
     [
-        "MeshCore.Api", "MeshCore.Host", "MeshCore.Client", "MeshCore.Data", "Microsoft.Data.Sqlite", "SkiaSharp",
+        "MeshCore.Api", "MeshCore.Client", "MeshCore.Data", "Microsoft.Data.Sqlite", "SkiaSharp",
     ];
 
     private static readonly string[] ForbiddenAssemblyPrefixes = ["Microsoft.EntityFrameworkCore"];
@@ -43,10 +43,10 @@ public sealed class WebArchitectureTests
     public void The_scan_does_see_dependencies_inside_method_bodies()
     {
         // Guards against a scan that passes because it looks at nothing: the API side does use the database and radio.
-        var api = Scan(typeof(ApiProgram).Assembly, t => TopNamespace(t).StartsWith("MeshCore.Host.Api", StringComparison.Ordinal));
+        var api = Scan(typeof(MeshCore.Api.ApiProgram).Assembly, t => TopNamespace(t).StartsWith("MeshCore.Api.Endpoints", StringComparison.Ordinal));
 
         Assert.Contains(api, v => v.Contains("(MeshCore.Data)", StringComparison.Ordinal));
-        Assert.Contains(api, v => v.Contains("MeshCore.Host.Radio.MeshRadio", StringComparison.Ordinal));
+        Assert.Contains(api, v => v.Contains("MeshCore.Api.Radio.MeshRadio", StringComparison.Ordinal));
     }
 
     private static List<string> Scan(System.Reflection.Assembly assembly, Func<TypeDefinition, bool> include)

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <RootNamespace>MeshCore.Host.Hosting</RootNamespace>
+    <RootNamespace>MeshCore.Hosting</RootNamespace>
     <Description>Hosting shared by the API and the website: Windows service / systemd, log files, app version, certificates.</Description>
     <!-- App code: no ConfigureAwait needed (no sync context in ASP.NET Core). -->
     <NoWarn>$(NoWarn);CA2007</NoWarn>

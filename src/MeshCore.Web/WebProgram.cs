@@ -1,8 +1,7 @@
-using MeshCore.Host.Hosting;
-using MeshCore.Host.Realtime;
-using MeshCore.Host.Web;
+using MeshCore.Hosting;
+using MeshCore.Web;
 
-namespace MeshCore.Host;
+namespace MeshCore.Web;
 
 /// <summary>
 /// <c>MeshCore.Web</c>: the website. It has no radio and no database; it reaches everything through the API program

@@ -1,7 +1,6 @@
-using MeshCore.Host.Api;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 /// <summary>The little radio status pill in the navigation (via the API, like everything else).</summary>
 public sealed class RadioStatusViewComponent(MeshApiClient api) : ViewComponent

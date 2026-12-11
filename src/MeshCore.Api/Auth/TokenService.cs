@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
-namespace MeshCore.Host.Auth;
+namespace MeshCore.Api.Auth;
 
 /// <summary>
 /// The HMAC key that signs access tokens. Generated on first run, stored in the user file encrypted

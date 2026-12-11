@@ -1,8 +1,10 @@
 # Run the whole platform on your own computer (v2.0)
 
-> **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). Until task S-09 in [SPLIT-TASKS.md](SPLIT-TASKS.md)
-> is done, the app is still the single `MeshCore.Host`; start it as described in the [README](../README.md#run-development).
-> This page describes the target, and is kept up to date as the tasks are done.
+> **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes the target, and is kept up to
+> date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. Since S-09 the two programs are the app: start them
+> as in [Starting them by hand](#starting-them-by-hand). Not there yet: `start-platform.ps1` (S-10), pairing and the
+> secured link (S-11 to S-14; until then the link is plain HTTP on loopback). Until S-14, live updates need a relay
+> account: set `Web:Relay:Username` and `Web:Relay:Password` as described under S-07 in SPLIT-TASKS.md.
 
 From v2.0 the platform is two programs. Both run as ordinary **Windows console applications**: you start them, you
 see their log in the window, and Ctrl+C stops them. Running them as Windows services is optional ([install-windows.md](install-windows.md)).

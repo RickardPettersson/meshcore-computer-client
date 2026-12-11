@@ -1,15 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <RootNamespace>MeshCore.Host</RootNamespace>
+    <RootNamespace>MeshCore.Web</RootNamespace>
     <AssemblyName>MeshCore.Web</AssemblyName>
     <Description>MeshCore Computer Client website: the pages, over the MeshCore API.</Description>
-    <StartupObject>MeshCore.Host.WebProgram</StartupObject>
+    <StartupObject>MeshCore.Web.WebProgram</StartupObject>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <!-- App code: no ConfigureAwait needed (no sync context in ASP.NET Core). -->
     <NoWarn>$(NoWarn);CA2007</NoWarn>
-    <!-- Serve wwwroot at the site root also when another app uses this one (MeshCore.Host, until S-09). -->
-    <StaticWebAssetBasePath>/</StaticWebAssetBasePath>
   </PropertyGroup>
 
   <!-- No radio, no database, no image processing: those belong to MeshCore.Api. -->
@@ -19,10 +17,9 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <!-- The relay's connection to the API's live-update hub (S-07). -->
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
-    <!-- MeshCore.Host still runs the website next to the API until S-09 removes it. -->
-    <InternalsVisibleTo Include="MeshCore.Host" />
     <InternalsVisibleTo Include="MeshCore.Web.Tests" />
     <Content Update="libman.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <Using Include="MeshCore.Contracts" />
   </ItemGroup>
 
 </Project>

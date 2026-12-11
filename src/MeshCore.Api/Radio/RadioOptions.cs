@@ -1,4 +1,4 @@
-namespace MeshCore.Host.Radio;
+namespace MeshCore.Api.Radio;
 
 /// <summary>The <c>MeshCore</c> configuration section.</summary>
 public sealed class RadioOptions

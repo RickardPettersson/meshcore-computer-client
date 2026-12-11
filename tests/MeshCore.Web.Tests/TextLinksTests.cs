@@ -1,10 +1,10 @@
 using MeshCore.Data;
 using MeshCore.Protocol;
-using MeshCore.Host.Web;
+using MeshCore.Web;
 using Microsoft.Extensions.DependencyInjection;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 public class TextLinksTests
 {

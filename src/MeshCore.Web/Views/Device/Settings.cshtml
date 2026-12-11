@@ -2,7 +2,7 @@
 @{
     ViewData["Title"] = "Node settings";
     var n = Model.Device.Node!; // only used when connected (checked below)
-    var connected = Model.Device.State == MeshCore.Host.Radio.RadioState.Connected && Model.Device.Node is not null;
+    var connected = Model.Device.State == MeshCore.Contracts.RadioState.Connected && Model.Device.Node is not null;
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
 <div class="d-flex align-items-center gap-2 mb-3">

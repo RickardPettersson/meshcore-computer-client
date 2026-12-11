@@ -2,10 +2,12 @@
 #:property JsonSerializerIsReflectionEnabledByDefault=true
 // Takes the README screenshots (docs/screenshots/v<version>-*.png) with headless Edge, at exact sizes, in dark mode.
 //
-// 1. Start the simulator with its own data folder (never your real radio: keys, names and messages would show):
-//      dotnet run --project src/MeshCore.Host -- --MeshCore:Connection=simulator --MeshCore:DataDirectory=data-shots
-//    create the Admin at http://localhost:5080, send a message in Public and to Alice, and let the nodes chat for a minute.
-//    For the capture, restart it with --MeshCore:SimulatorMessageInterval=01:00:00 so no new messages pop up.
+// 1. Start the API with the simulator and its own data folder (never your real radio: keys, names and messages would
+//    show), and the website in a second console:
+//      dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator --MeshCore:DataDirectory=data-shots
+//      dotnet run --project src/MeshCore.Web -- --Web:DataDirectory=data-shots-web --Web:Https:Enabled=false
+//    Create the Admin at http://localhost:5080, send a message in Public and to Alice, and let the nodes chat for a minute.
+//    For the capture, restart the API with --MeshCore:SimulatorMessageInterval=01:00:00 so no new messages pop up.
 // 2. dotnet run build/take-screenshots.cs -- http://localhost:5080 <user> <password> docs/screenshots v1.2.0
 // 3. Look at every image, then point the README's Screenshots section at the new files.
 using System.Diagnostics;

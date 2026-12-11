@@ -3,10 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using MeshCore.Host.Images;
+using MeshCore.Api.Images;
 using SkiaSharp;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 public class ImageSwitchPageTests
 {

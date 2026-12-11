@@ -39,14 +39,24 @@ Developer reference for the radio protocol, with pinned firmware sources: [docs/
 
 ## Run (development)
 
-Set the radio address in `src/MeshCore.Host/appsettings.json` (`MeshCore:Connection`), or pass it on the command line:
+The app is two programs: `MeshCore.Api` (the radio, the database and the REST API) and `MeshCore.Web` (the website).
+Start the API first, in its own terminal. Set the radio address in `src/MeshCore.Api/appsettings.json`
+(`MeshCore:Connection`), or pass it on the command line:
 
 ```bash
-dotnet run --project src/MeshCore.Host -- --MeshCore:Connection=192.168.1.212:5000
+dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=192.168.1.212:5000
 ```
 
-When started in a terminal you get a console chat. Type text to send it to the current channel, or `/help` for the commands.
-Data is stored in `src/MeshCore.Host/data/`: the SQLite database, encryption keys, and `appsettings.auth.json` with the users.
+Then start the website in a second terminal:
+
+```bash
+dotnet run --project src/MeshCore.Web
+```
+
+The API's terminal gets a console chat: type text to send it to the current channel, or `/help` for the commands. The API
+keeps its data in `src/MeshCore.Api/data/`: the SQLite database, encryption keys, and `appsettings.auth.json` with the
+users. The website keeps its own keys and HTTPS certificate in `src/MeshCore.Web/data/`. More in
+[RUN-LOCAL.md](docs/RUN-LOCAL.md), including the relay account that live updates need for now.
 
 ## Website
 
@@ -123,7 +133,8 @@ The built-in simulator acts like a companion radio. It has contacts, channels, n
 Nothing is transmitted.
 
 ```bash
-dotnet run --project src/MeshCore.Host -- --MeshCore:Connection=simulator --MeshCore:DataDirectory=data-sim
+dotnet run --project src/MeshCore.Api -- --MeshCore:Connection=simulator --MeshCore:DataDirectory=data-sim
+dotnet run --project src/MeshCore.Web     # in a second terminal
 ```
 
 ## Diagnostic CLI
@@ -160,5 +171,5 @@ New screenshots for a later version: see [build/take-screenshots.cs](build/take-
 ```bash
 dotnet test MeshCore.slnx
 dotnet tool restore
-dotnet ef migrations add <Name> --project src/MeshCore.Data --startup-project src/MeshCore.Host --output-dir Migrations
+dotnet ef migrations add <Name> --project src/MeshCore.Data --startup-project src/MeshCore.Api --output-dir Migrations
 ```

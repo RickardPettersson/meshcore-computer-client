@@ -1,19 +1,19 @@
 using MeshCore.Data;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Hosting;
-using MeshCore.Host.Images;
-using MeshCore.Host.Radio;
-using MeshCore.Host.Realtime;
+using MeshCore.Api.Auth;
+using MeshCore.Hosting;
+using MeshCore.Api.Images;
+using MeshCore.Api.Radio;
+using MeshCore.Api.Realtime;
 using Microsoft.EntityFrameworkCore;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 /// <summary>The endpoints the API maps, so the app can limit them to its own ports.</summary>
 public sealed record ApiEndpoints(IEndpointConventionBuilder Controllers, IEndpointConventionBuilder Hub, IEndpointConventionBuilder Health);
 
 /// <summary>
 /// Everything the API needs: storage, the radio connection, auth, the REST controllers, images and the live-update hub.
-/// <c>MeshCore.Api</c> runs it on its own. Until S-09 the combined <c>MeshCore.Host</c> also runs it, next to the website.
+/// <c>MeshCore.Api</c> runs it.
 /// </summary>
 public static class ApiServer
 {

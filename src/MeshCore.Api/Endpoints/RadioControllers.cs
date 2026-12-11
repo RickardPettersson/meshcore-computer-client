@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Auth;
+using MeshCore.Api.Radio;
 using MeshCore.Protocol.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 /// <summary>The radio itself: connection status, battery, clock, adverts, reboot.</summary>
 [ApiController]

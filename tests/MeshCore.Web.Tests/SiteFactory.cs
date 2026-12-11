@@ -2,7 +2,7 @@ using MeshCore.Client.Tests;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// The whole platform for page tests (S-08): <c>MeshCore.Api</c> and <c>MeshCore.Web</c> as two programs, in memory. The

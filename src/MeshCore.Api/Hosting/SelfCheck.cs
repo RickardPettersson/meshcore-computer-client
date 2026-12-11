@@ -1,10 +1,11 @@
+using MeshCore.Hosting;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using MeshCore.Host.Images;
+using MeshCore.Api.Images;
 using Microsoft.Data.Sqlite;
 using SkiaSharp;
 
-namespace MeshCore.Host.Hosting;
+namespace MeshCore.Api.Hosting;
 
 /// <summary>
 /// <c>MeshCore.Api --self-check</c>: loads the native libraries a published build depends on (SQLite, SkiaSharp), does a tiny

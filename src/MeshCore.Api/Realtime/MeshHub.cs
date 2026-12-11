@@ -1,11 +1,11 @@
 using System.Text.Json.Serialization;
-using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Endpoints;
+using MeshCore.Api.Auth;
+using MeshCore.Api.Radio;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
-namespace MeshCore.Host.Realtime;
+namespace MeshCore.Api.Realtime;
 
 /// <summary>
 /// Live updates. Server-to-client only; clients send through the API (or the website) as usual.

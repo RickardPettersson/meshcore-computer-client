@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 public static class ApiSetup
 {

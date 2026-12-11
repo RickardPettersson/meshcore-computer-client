@@ -41,7 +41,7 @@ The settings are in `appsettings.json`. Where it is depends on how you installed
 | `Images` | Photo sharing in chats: `Enabled`, `DefaultExpiry` (`1h`, `12h`, `24h`, `72h` or `keep`), `MaxDimension` (1600 px). See [Images](#images). |
 | `Serilog:MinimumLevel` | Log detail (`Information` by default; set `Override:MeshCore` to `Debug` when troubleshooting) |
 
-You can also override any setting on the command line, e.g. `MeshCore.Host --MeshCore:Connection=COM7`, or with an environment
+You can also override any setting on the command line, e.g. `MeshCore.Api --MeshCore:Connection=COM7`, or with an environment
 variable, e.g. `MeshCore__Connection=COM7` (two underscores).
 
 ## First steps
@@ -128,12 +128,13 @@ Needs the .NET 10 SDK, on any of the systems above:
 ```bash
 git clone https://github.com/RickardPettersson/meshcore-computer-client.git
 cd meshcore-computer-client
-dotnet publish src/MeshCore.Host -p:PublishProfile=win-x64       # or linux-x64, linux-arm64, osx-arm64, osx-x64
+./build/package.ps1 -Version 2.0.0-dev.1 -Runtime win-x64       # or linux-x64, linux-arm64, osx-arm64, osx-x64
 ```
 
-The result goes in `artifacts/publish/<platform>/`: one program file (`MeshCore.Host.exe` or `MeshCore.Host`) plus
-`appsettings.json` and the `wwwroot` folder. `./build/package.ps1 -Version 1.0.0 -Runtime <platform>` makes the same package as a
-release. It needs PowerShell, and the `.deb` is only made on a Debian or Ubuntu machine. Build macOS packages on a Mac so they get signed.
+It needs PowerShell. The package goes in `artifacts/release/`, and unpacked in `artifacts/stage/<name>/`: the API in
+`api/` (`MeshCore.Api.exe` or `MeshCore.Api`, with its `appsettings.json`), the website in `web/` (`MeshCore.Web`, its
+`appsettings.json` and the `wwwroot` folder), and `meshcore-cli`. Build macOS packages on a Mac so they get signed. Since
+v2.0 development there's no `.deb` until the two services are done (task S-20 in [SPLIT-TASKS.md](SPLIT-TASKS.md)).
 
 ## Troubleshooting
 

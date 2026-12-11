@@ -1,18 +1,16 @@
 using System.Net;
-using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
 using MeshCore.Protocol;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace MeshCore.Host.Web.Controllers;
+namespace MeshCore.Web.Controllers;
 
 public sealed class HomeController(MeshApiClient api) : WebController
 {
     public async Task<IActionResult> Index(CancellationToken ct)
     {
         var device = await api.DeviceAsync(ct);
-        var battery = device.State == Radio.RadioState.Connected ? await TryAsync(() => api.BatteryAsync(ct)) : null;
+        var battery = device.State == RadioState.Connected ? await TryAsync(() => api.BatteryAsync(ct)) : null;
         var contacts = await api.ContactsAsync(ct: ct);
         var channels = await api.ChannelsAsync(ct);
         var recent = (await api.ConversationsAsync(ct)).Where(c => c.LastMessage is not null).Take(5).ToList();
@@ -37,7 +35,7 @@ public sealed partial class DeviceController(MeshApiClient api) : WebController
     public async Task<IActionResult> Index(CancellationToken ct)
     {
         var device = await api.DeviceAsync(ct);
-        var online = device.State == Radio.RadioState.Connected;
+        var online = device.State == RadioState.Connected;
         return View(new DevicePageViewModel(
             device,
             online ? await HomeController.TryAsync(() => api.BatteryAsync(ct)) : null,
@@ -238,7 +236,7 @@ public sealed class MessagesController(MeshApiClient api) : WebController
             return RedirectToAction(nameof(Direct), new { id = sameName[0].PublicKey });
         }
         var device = await api.DeviceAsync(ct);
-        var connected = device.State == Radio.RadioState.Connected;
+        var connected = device.State == RadioState.Connected;
         var heard = connected ? await HomeController.TryAsync(() => api.DiscoveredAsync(ct)) ?? [] : [];
         return View(new SenderHelpViewModel(name, channel, sameName,
             [.. heard.Where(h => string.Equals(h.Name.Trim(), name, StringComparison.Ordinal))],
@@ -296,8 +294,8 @@ public sealed class MessagesController(MeshApiClient api) : WebController
     /// which the page puts into the message box. Always JSON (the button needs JavaScript).
     /// </summary>
     [HttpPost]
-    [RequestSizeLimit(Images.ImageLimits.MaxRequestBytes)]
-    [RequestFormLimits(MultipartBodyLengthLimit = Images.ImageLimits.MaxRequestBytes)]
+    [RequestSizeLimit(ImageLimits.MaxRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = ImageLimits.MaxRequestBytes)]
     public async Task<IActionResult> UploadImage(IFormFile? file, string? expires, CancellationToken ct)
     {
         if (file is null || file.Length == 0)

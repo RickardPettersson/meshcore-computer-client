@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace MeshCore.Host.Auth;
+namespace MeshCore.Api.Auth;
 
 /// <summary>
 /// Who an API request really comes from, for sign-in rate limits and the log.

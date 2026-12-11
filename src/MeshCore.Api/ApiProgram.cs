@@ -1,7 +1,8 @@
-using MeshCore.Host.Api;
-using MeshCore.Host.Hosting;
+using MeshCore.Api.Endpoints;
+using MeshCore.Api.Hosting;
+using MeshCore.Hosting;
 
-namespace MeshCore.Host;
+namespace MeshCore.Api;
 
 /// <summary>
 /// <c>MeshCore.Api</c>: the only program with the TCP connection to the companion radio. It serves the REST API and the

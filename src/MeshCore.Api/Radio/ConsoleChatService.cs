@@ -2,7 +2,7 @@ using System.Globalization;
 using MeshCore.Client;
 using MeshCore.Data;
 
-namespace MeshCore.Host.Radio;
+namespace MeshCore.Api.Radio;
 
 /// <summary>
 /// Optional interactive chat in the console window, for trying the radio without the website.

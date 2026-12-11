@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using MeshCore.Host.Hosting;
+using MeshCore.Hosting;
 using Microsoft.AspNetCore.DataProtection;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 /// <summary>The certificate helpers shared by the website's HTTPS and (Phase 9) the internal API link.</summary>
 public sealed class CertificateIssuerTests : IDisposable

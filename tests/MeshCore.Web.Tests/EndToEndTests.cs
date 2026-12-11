@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.Logging;
 using static MeshCore.Client.Tests.FakeRadio;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// S-08: the two programs over real sockets, as they run on a computer. <c>MeshCore.Api</c> and <c>MeshCore.Web</c> each

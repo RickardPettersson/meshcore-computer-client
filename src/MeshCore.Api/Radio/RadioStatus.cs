@@ -1,6 +1,6 @@
 using MeshCore.Protocol.Frames;
 
-namespace MeshCore.Host.Radio;
+namespace MeshCore.Api.Radio;
 
 /// <summary>Snapshot of the radio link, for the UI and API.</summary>
 public sealed record RadioStatus(

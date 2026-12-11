@@ -1,4 +1,4 @@
-namespace MeshCore.Host.Images;
+namespace MeshCore.Api.Images;
 
 /// <summary>
 /// Image upload (<c>Images</c> in appsettings.json). Photos are shrunk, stripped of EXIF (including GPS) and uploaded

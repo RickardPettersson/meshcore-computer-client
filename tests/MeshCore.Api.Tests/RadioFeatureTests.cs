@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Api.Tests;
 
 /// <summary>Phase 7 features end to end: API → MeshRadio → client → protocol → simulated radio.</summary>
 public class RadioFeatureTests

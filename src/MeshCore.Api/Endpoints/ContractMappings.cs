@@ -1,11 +1,11 @@
 using MeshCore.Data;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Radio;
+using MeshCore.Api.Auth;
+using MeshCore.Api.Radio;
 using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
 using MeshCore.Protocol.Models;
 
-namespace MeshCore.Host.Api;
+namespace MeshCore.Api.Endpoints;
 
 /// <summary>
 /// Builds the shared contract records (MeshCore.Contracts) from storage and radio types. Static extension members,

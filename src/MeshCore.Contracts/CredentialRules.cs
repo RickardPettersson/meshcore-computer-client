@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace MeshCore.Host.Auth;
+namespace MeshCore.Contracts;
 
 /// <summary>Username and password rules, shared by the API and (in Phase 5) the website forms.</summary>
 public static partial class CredentialRules

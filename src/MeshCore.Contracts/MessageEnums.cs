@@ -1,5 +1,5 @@
 // Shared between MeshCore.Api and MeshCore.Web (Phase 9, task S-01): plain records, no behaviour.
-// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Host/Api/ContractMappings.cs.
+// Mapping from storage and radio types (From methods) lives in the API: MeshCore.Api/Endpoints/ContractMappings.cs.
 
 // Also used by MeshCore.Data, which stores them as integers.
 namespace MeshCore.Data;

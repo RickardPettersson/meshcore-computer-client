@@ -10,7 +10,7 @@ using Microsoft.Extensions.Hosting.WindowsServices;
 using Serilog;
 using Serilog.Events;
 
-namespace MeshCore.Host.Hosting;
+namespace MeshCore.Hosting;
 
 /// <summary>What the website knows about its HTTPS setup (null certificates when HTTPS is off).</summary>
 public sealed record HttpsState(HttpsOptions Options, HttpsCertificates? Certificates)

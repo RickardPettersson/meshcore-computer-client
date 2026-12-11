@@ -1,25 +1,15 @@
 using System.Threading.RateLimiting;
-using MeshCore.Host.Auth;
-using MeshCore.Host.Hosting;
+using MeshCore.Hosting;
 using Microsoft.AspNetCore.Authentication.Cookies;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 public sealed class WebOptions
 {
     public const string SectionName = "Web";
 
-    /// <summary>
-    /// Where the website reaches the API: by default the API's <c>Internal</c> endpoint (<c>http://127.0.0.1:5082</c>), or,
-    /// in the combined MeshCore.Host, its own Kestrel <c>Api</c> endpoint on loopback.
-    /// </summary>
+    /// <summary>Where the website reaches the API: by default the API's <c>Internal</c> endpoint (<c>http://127.0.0.1:5082</c>).</summary>
     public string? ApiBaseUrl { get; set; }
-
-    /// <summary>
-    /// Serve the API only on the API port and the website only on the web port. On by default, so the
-    /// API (bound to 127.0.0.1) is never reachable through the LAN-facing website port.
-    /// </summary>
-    public bool SeparatePorts { get; set; } = true;
 
     /// <summary>Send auth cookies only over HTTPS. Turn on once HTTPS is set up (Phase 8).</summary>
     public bool RequireHttps { get; set; }
@@ -170,15 +160,6 @@ public static class WebSetup
     {
         ArgumentNullException.ThrowIfNull(configuration);
         return configuration[$"{WebOptions.SectionName}:{nameof(WebOptions.ApiBaseUrl)}"]
-               ?? LoopbackUrl(configuration["Kestrel:Endpoints:Api:Url"]) ?? "http://127.0.0.1:5082";
+               ?? "http://127.0.0.1:5082";
     }
-
-    /// <summary>The port of a Kestrel endpoint URL from config, if one is set.</summary>
-    public static int? PortOf(string? url) =>
-        url is not null && Uri.TryCreate(url.Replace("://*", "://localhost", StringComparison.Ordinal).Replace("://+", "://localhost", StringComparison.Ordinal), UriKind.Absolute, out var uri)
-            ? uri.Port
-            : null;
-
-    private static string? LoopbackUrl(string? url) =>
-        PortOf(url) is { } port ? $"http://127.0.0.1:{port}" : null;
 }

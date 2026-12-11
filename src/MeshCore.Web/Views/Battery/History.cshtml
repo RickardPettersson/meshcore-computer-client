@@ -1,4 +1,4 @@
-@model MeshCore.Host.Web.Controllers.BatteryHistoryViewModel
+@model MeshCore.Web.Controllers.BatteryHistoryViewModel
 @{
     var h = Model.History;
     var d = h.Device;
@@ -23,7 +23,7 @@
         <div class="small text-body-secondary">Battery history@(d.IsSelf ? " · this radio" : "")</div>
     </div>
     <div class="btn-group btn-group-sm" role="group" aria-label="Time range">
-        @foreach (var days in MeshCore.Host.Web.Controllers.BatteryHistoryViewModel.Ranges)
+        @foreach (var days in MeshCore.Web.Controllers.BatteryHistoryViewModel.Ranges)
         {
             <a class="btn @(days == Model.Days ? "btn-primary" : "btn-outline-primary")" asp-action="History" asp-route-node="@d.Node" asp-route-days="@days"
                aria-current="@(days == Model.Days ? "page" : null)">@(days == 1 ? "24 h" : $"{days} days")</a>

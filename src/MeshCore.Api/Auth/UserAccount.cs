@@ -1,4 +1,4 @@
-namespace MeshCore.Host.Auth;
+namespace MeshCore.Api.Auth;
 
 /// <summary>
 /// A login. Passwords are stored only as an ASP.NET Identity PBKDF2 hash

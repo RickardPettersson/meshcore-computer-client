@@ -3,7 +3,7 @@
     ViewData["Title"] = "Device";
     var d = Model.Device;
     var isAdmin = User.IsInRole(nameof(UserRole.Admin));
-    var connected = d.State == MeshCore.Host.Radio.RadioState.Connected;
+    var connected = d.State == MeshCore.Contracts.RadioState.Connected;
 }
 <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
     <div class="me-auto"><h1 class="h3 mb-0">Device</h1><p class="text-body-secondary small mb-0">@d.Endpoint</p></div>

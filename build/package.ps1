@@ -1,13 +1,16 @@
 <#
 .SYNOPSIS
-    Builds a release package for one platform: a self-contained, single-file MeshCore.Host (no .NET install needed),
-    plus meshcore-cli, the service scripts and the docs, with a SHA-256 checksum.
+    Builds a release package for one platform: the two programs, each self-contained and single-file (no .NET install
+    needed), in their own folders: api/MeshCore.Api (the radio, the database and the REST API) and web/MeshCore.Web (the
+    website). Plus meshcore-cli and the docs, with a SHA-256 checksum.
     Windows gets a .zip; Linux and macOS get a .tar.gz (it keeps the executable bit).
     Used by .github/workflows/release.yml; run it locally to get the same result.
 
     When this computer can run the build (same OS and CPU, or an Intel Mac build on Apple silicon with Rosetta),
-    it also runs a smoke test: "MeshCore.Host --self-check" (SQLite and SkiaSharp load), then starts the app
-    with the simulator and waits for /healthz.
+    it also runs a smoke test: "--self-check" for both programs (SQLite, SkiaSharp and certificates), then starts the
+    API with the simulator, waits for /healthz, starts the website and loads a page through it.
+
+    Until S-20 (two services) the package has no service scripts and Linux gets no .deb.
 
 .EXAMPLE
     ./build/package.ps1 -Version 1.0.0                       # Windows x64
@@ -19,10 +22,7 @@ param(
     [ValidateSet("win-x64", "linux-x64", "linux-arm64", "osx-x64", "osx-arm64")] [string] $Runtime = "win-x64",
     [string] $OutputDir = "artifacts/release",
     [switch] $SkipTests,
-    [switch] $SkipSmokeTest,
-    # Linux builds on a Debian/Ubuntu machine also get a .deb. This installs it on THIS machine (sudo apt), checks the
-    # service runs, then removes and purges it again. Meant for the throwaway release runners.
-    [switch] $TestDebInstall
+    [switch] $SkipSmokeTest
 )
 
 $ErrorActionPreference = "Stop"
@@ -58,34 +58,36 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "Tests failed (exit $LASTEXITCODE)" }
 }
 
-Invoke-Step "Publish MeshCore.Host ($Runtime, single file, self-contained)" {
-    dotnet publish src/MeshCore.Host -p:PublishProfile=$Runtime -p:Version=$Version --nologo -v q
-}
-Invoke-Step "Publish meshcore-cli ($Runtime, single file, self-contained)" {
-    dotnet publish tools/MeshCore.Cli -c Release -r $Runtime --self-contained -p:PublishSingleFile=true `
+# Single file, self-contained, native libraries (SQLite, SkiaSharp) inside, no symbol or XML doc files next to it.
+function Publish-SingleFile([string] $project, [string] $output) {
+    dotnet publish $project -c Release -r $Runtime --self-contained -p:PublishSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=embedded `
-        -p:Version=$Version -o "artifacts/publish/cli-$Runtime" --nologo -v q
+        -p:AllowedReferenceRelatedFileExtensions=none -p:PublishDocumentationFiles=false `
+        -p:Version=$Version -o $output --nologo -v q
 }
+
+$apiOut = "artifacts/publish/api-$Runtime"
+$webOut = "artifacts/publish/web-$Runtime"
+$cliOut = "artifacts/publish/cli-$Runtime"
+foreach ($dir in $apiOut, $webOut, $cliOut) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+Invoke-Step "Publish MeshCore.Api ($Runtime, single file, self-contained)" { Publish-SingleFile src/MeshCore.Api $apiOut }
+Invoke-Step "Publish MeshCore.Web ($Runtime, single file, self-contained)" { Publish-SingleFile src/MeshCore.Web $webOut }
+Invoke-Step "Publish meshcore-cli ($Runtime, single file, self-contained)" { Publish-SingleFile tools/MeshCore.Cli $cliOut }
 
 Write-Host "==> Stage $name"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
-$app = Join-Path $root "artifacts/publish/$Runtime"
-$hostExe = "$app/MeshCore.Host$exe"
-$cliExe = "artifacts/publish/cli-$Runtime/meshcore-cli$exe"
-foreach ($file in $hostExe, $cliExe) {
-    if (-not (Test-Path $file)) { throw "Publish produced no $file (missing publish profile?)" }
+$apiExe = "$apiOut/MeshCore.Api$exe"
+$webExe = "$webOut/MeshCore.Web$exe"
+$cliExe = "$cliOut/meshcore-cli$exe"
+foreach ($file in $apiExe, $webExe, $cliExe) {
+    if (-not (Test-Path $file)) { throw "Publish produced no $file" }
 }
-Copy-Item "$app/*" $stage -Recurse -Exclude "data", "appsettings.Development.json", "web.config"
+foreach ($part in @(@{ From = $apiOut; To = "api" }, @{ From = $webOut; To = "web" })) {
+    New-Item -ItemType Directory -Force -Path "$stage/$($part.To)" | Out-Null
+    Copy-Item "$($part.From)/*" "$stage/$($part.To)" -Recurse -Exclude "data", "appsettings.Development.json", "web.config"
+}
 Copy-Item $cliExe $stage
-New-Item -ItemType Directory -Force -Path "$stage/service" | Out-Null
-if ($isWindowsBuild) {
-    Copy-Item "tools/service/*-windows-service.ps1" "$stage/service"
-} elseif ($isMacBuild) {
-    Copy-Item "tools/service/install-macos-service.sh" "$stage/service"
-} else {
-    Copy-Item "tools/service/install-linux-service.sh", "tools/service/meshcore.service" "$stage/service"
-}
 New-Item -ItemType Directory -Force -Path "$stage/docs" | Out-Null
 Copy-Item "docs/SETUP.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md" "$stage/docs"
 Copy-Item "README.md", "LICENSE" $stage
@@ -97,7 +99,7 @@ if ($leaks) { throw "Refusing to package private files: $($leaks.FullName -join 
 # Apple silicon refuses to run unsigned code. The SDK signs macOS builds ad hoc when it runs on a Mac; check that, and
 # sign them ad hoc if it didn't. (A build made on Windows or Linux can't be checked here: build Mac packages on a Mac.)
 if ($isMacBuild -and (Get-HostRuntime).StartsWith("osx-")) {
-    foreach ($file in "$stage/MeshCore.Host", "$stage/meshcore-cli") {
+    foreach ($file in "$stage/api/MeshCore.Api", "$stage/web/MeshCore.Web", "$stage/meshcore-cli") {
         codesign --verify $file 2>$null
         if ($LASTEXITCODE -ne 0) {
             Invoke-Step "Sign $(Split-Path $file -Leaf) (ad hoc)" { codesign --force --sign - $file }
@@ -118,174 +120,75 @@ if ($SkipSmokeTest) {
 } elseif (-not $canRun) {
     Write-Host "==> Smoke test skipped: a $Runtime build can't run on this $hostRuntime computer"
 } else {
-    $binary = Join-Path $stage "MeshCore.Host$exe"
-    if (-not $isWindowsBuild) { chmod +x $binary (Join-Path $stage "meshcore-cli") }
+    $apiBinary = Join-Path $stage "api/MeshCore.Api$exe"
+    $webBinary = Join-Path $stage "web/MeshCore.Web$exe"
+    if (-not $isWindowsBuild) { chmod +x $apiBinary $webBinary (Join-Path $stage "meshcore-cli") }
 
-    Invoke-Step "Smoke test: MeshCore.Host --self-check" {
-        if ($launcher) { & $launcher[0] $launcher[1] $binary --self-check | Out-Host } else { & $binary --self-check | Out-Host }
+    foreach ($binary in $apiBinary, $webBinary) {
+        Invoke-Step "Smoke test: $(Split-Path $binary -Leaf) --self-check" {
+            if ($launcher) { & $launcher[0] $launcher[1] $binary --self-check | Out-Host } else { & $binary --self-check | Out-Host }
+        }
     }
 
-    Write-Host "==> Smoke test: start with the simulator and wait for /healthz"
+    # Starts one program from the package; its log goes to a temp file.
+    function Start-Program([string] $binary, [string[]] $programArgs, [string] $log) {
+        $file = if ($launcher) { $launcher[0] } else { $binary }
+        $fileArgs = if ($launcher) { @($launcher[1], $binary) + $programArgs } else { $programArgs }
+        Start-Process -FilePath $file -ArgumentList $fileArgs -WorkingDirectory (Split-Path $binary -Parent) -PassThru `
+            -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    }
+
+    function Show-Log([string] $log) {
+        Get-Content $log, "$log.err" -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { Write-Host "    $_" }
+    }
+
+    Write-Host "==> Smoke test: start the API with the simulator and wait for /healthz, then the website"
     $data = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-$([guid]::NewGuid().ToString('n'))"
-    $appArgs = @("--MeshCore:Connection=simulator", "--MeshCore:DataDirectory=$data", "--MeshCore:ConsoleChat=false",
-        "--Kestrel:Endpoints:Web:Url=http://127.0.0.1:5980", "--Kestrel:Endpoints:Api:Url=http://127.0.0.1:5981",
-        "--Web:Https:Port=5943", "--Web:Https:RedirectHttp=false", "--BatteryLog:Enabled=false")
-    $file = if ($launcher) { $launcher[0] } else { $binary }
-    $fileArgs = if ($launcher) { @($launcher[1], $binary) + $appArgs } else { $appArgs }
-    $log = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-$Runtime.log"
-    $process = Start-Process -FilePath $file -ArgumentList $fileArgs -WorkingDirectory $stage -PassThru `
-        -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-api-$Runtime.log"
+    $webLog = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-web-$Runtime.log"
+    $api = Start-Program $apiBinary @("--MeshCore:Connection=simulator", "--MeshCore:DataDirectory=$data/api",
+        "--MeshCore:ConsoleChat=false", "--BatteryLog:Enabled=false",
+        "--Kestrel:Endpoints:Local:Url=http://127.0.0.1:5981", "--Kestrel:Endpoints:Internal:Url=http://127.0.0.1:5982") $apiLog
+    $web = $null
     try {
         $healthy = $false
         $health = $null
-        for ($i = 0; $i -lt 60 -and -not $process.HasExited; $i++) {
+        for ($i = 0; $i -lt 60 -and -not $api.HasExited; $i++) {
             Start-Sleep -Seconds 1
             try {
-                $health = Invoke-RestMethod "http://127.0.0.1:5981/healthz" -TimeoutSec 5 # API port
+                $health = Invoke-RestMethod "http://127.0.0.1:5981/healthz" -TimeoutSec 5
                 if ("$($health.state)" -eq "Connected") { $healthy = $true; break }
             } catch { }
         }
         if (-not $healthy) {
-            Get-Content $log, "$log.err" -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { Write-Host "    $_" }
-            throw "Smoke test failed: the app didn't report a connected (simulated) radio within 60 s (last /healthz: $($health | ConvertTo-Json -Compress))"
+            Show-Log $apiLog
+            throw "Smoke test failed: the API didn't report a connected (simulated) radio within 60 s (last /healthz: $($health | ConvertTo-Json -Compress))"
         }
-        $page = Invoke-WebRequest "http://127.0.0.1:5980/" -UseBasicParsing -TimeoutSec 10
-        if ($page.StatusCode -ne 200) { throw "Smoke test failed: the website answered $($page.StatusCode)" }
-        $httpsMade = Test-Path (Join-Path $data "https")
-        Write-Host "    Website and API are up, the radio (simulator) is connected; HTTPS certificate made: $httpsMade"
+
+        $web = Start-Program $webBinary @("--Web:DataDirectory=$data/web", "--Web:ApiBaseUrl=http://127.0.0.1:5982",
+            "--Kestrel:Endpoints:Web:Url=http://127.0.0.1:5980", "--Web:Https:Port=5943", "--Web:Https:RedirectHttp=false") $webLog
+        # No users yet, so the website asks the API and sends the browser to the setup page: that page proves both work.
+        $page = $null
+        for ($i = 0; $i -lt 30 -and -not $web.HasExited; $i++) {
+            Start-Sleep -Seconds 1
+            try { $page = Invoke-WebRequest "http://127.0.0.1:5980/" -UseBasicParsing -TimeoutSec 10; break } catch { }
+        }
+        if (-not $page -or $page.StatusCode -ne 200 -or $page.Content -notmatch 'Welcome to MeshCore') {
+            Show-Log $webLog
+            throw "Smoke test failed: the website didn't show its setup page within 30 s (status: $($page.StatusCode))"
+        }
+        $httpsMade = Test-Path (Join-Path $data "web/https")
+        Write-Host "    API and website are up, the radio (simulator) is connected; HTTPS certificate made: $httpsMade"
     } finally {
-        if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
-        $process.WaitForExit()
+        foreach ($process in $web, $api) {
+            if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+            if ($process) { $process.WaitForExit() }
+        }
         Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-
-# ---- .deb (Ubuntu, Debian, Raspberry Pi OS) ---------------------------------------------------------------------------
-# Built where dpkg-deb exists (the Linux release runners). Layout: program in /opt, settings in /etc (a conffile, kept on
-# upgrade), data in /var/lib, a systemd service, and meshcore-cli on the PATH.
-function Write-Unix([string] $path, [string] $text) {
-    [System.IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding $false))
-}
-
-function Test-RootFile([string] $path) { sudo test -f $path; return $LASTEXITCODE -eq 0 }
-
-function Test-DebInstall([string] $deb, [string] $package) {
-    $deb = (Resolve-Path $deb).Path # apt installs a local file only when given a path
-    $unit = "$package.service"
-    Invoke-Step "Install test: apt install $(Split-Path $deb -Leaf)" { sudo apt-get install -y --no-install-recommends $deb }
-    # Use the simulator instead of the radio in the default settings, through a drop-in (as a user would with systemctl edit).
-    Invoke-Step "Install test: switch to the simulator" {
-        sudo mkdir -p "/etc/systemd/system/$unit.d"
-        "[Service]`nEnvironment=MeshCore__Connection=simulator`nEnvironment=BatteryLog__Enabled=false`n" | sudo tee "/etc/systemd/system/$unit.d/test.conf" | Out-Null
-        sudo systemctl daemon-reload
-        sudo systemctl restart $unit
-    }
-    try {
-        $healthy = $false
-        for ($i = 0; $i -lt 60; $i++) {
-            Start-Sleep -Seconds 1
-            try {
-                if ("$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).state)" -eq "Connected") { $healthy = $true; break }
-            } catch { }
-        }
-        if (-not $healthy) {
-            sudo systemctl status $unit --no-pager | Out-Host
-            sudo journalctl -u $unit --no-pager -n 60 | Out-Host
-            throw "Install test failed: the service didn't report a connected (simulated) radio within 60 s"
-        }
-        # Default settings: port 5080 redirects to HTTPS on 5443, with the certificate the app makes itself (so the service
-        # could write it). curl, because pwsh's Invoke-WebRequest -MaximumRedirection 0 throws on some versions.
-        $redirect = curl -s -o /dev/null -m 10 -w "%{http_code} %{redirect_url}" "http://127.0.0.1:5080/"
-        if ($redirect -notmatch '^30[1278] https://') { throw "Install test failed: port 5080 answered '$redirect', not a redirect to HTTPS" }
-        $page = curl -s -o /dev/null -m 10 -k -L -w "%{http_code}" "https://127.0.0.1:5443/"
-        if ($page -ne "200") { throw "Install test failed: the HTTPS website answered '$page'" }
-        if (-not (Test-RootFile "/var/lib/$package/meshcore.db")) { throw "Install test failed: no database in /var/lib/$package" }
-        meshcore-cli --help | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Install test failed: meshcore-cli isn't on the PATH" }
-        Write-Host "    Service running as $(systemctl show -p User --value $unit), HTTP redirects to HTTPS, website up, data in /var/lib/$package, meshcore-cli on the PATH"
-    } finally {
-        sudo rm -rf "/etc/systemd/system/$unit.d"
-    }
-
-    Invoke-Step "Install test: apt remove (keeps data)" { sudo apt-get remove -y $package }
-    if ((systemctl is-active $unit) -eq "active") { throw "Install test failed: the service still runs after apt remove" }
-    if (-not (Test-RootFile "/var/lib/$package/meshcore.db")) { throw "Install test failed: apt remove deleted the data" }
-    Invoke-Step "Install test: apt purge (deletes data and settings)" { sudo apt-get purge -y $package }
-    if (Test-Path "/var/lib/$package") { throw "Install test failed: data left after apt purge" }
-    if (Test-Path "/etc/$package") { throw "Install test failed: settings left after apt purge" }
-    Write-Host "    Remove kept the data, purge removed it"
-}
-
-$debArch = @{ "linux-x64" = "amd64"; "linux-arm64" = "arm64" }[$Runtime]
-$deb = $null
-if ($debArch -and (Get-Command dpkg-deb -ErrorAction SilentlyContinue)) {
-    $package = "meshcore-computer-client"
-    $debVersion = $Version -replace '-', '~' # 1.2.0-beta.1 → 1.2.0~beta.1, which Debian sorts before 1.2.0
-    $tree = Join-Path $root "artifacts/stage/deb-$name"
-    Write-Host "==> Stage ${package}_${debVersion}_$debArch.deb"
-    Remove-Item $tree -Recurse -Force -ErrorAction SilentlyContinue
-    $opt = "$tree/opt/$package"
-    $etc = "$tree/etc/$package"
-    $doc = "$tree/usr/share/doc/$package"
-    foreach ($dir in $opt, $etc, $doc, "$tree/usr/bin", "$tree/usr/lib/systemd/system", "$tree/DEBIAN") { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-
-    Copy-Item "$stage/*" $opt -Recurse -Exclude "service", "docs", "README.md", "LICENSE", "appsettings.json"
-    Copy-Item "$stage/appsettings.json" "$etc/appsettings.json"
-    ln -s "/etc/$package/appsettings.json" "$opt/appsettings.json"
-    ln -s "/opt/$package/meshcore-cli" "$tree/usr/bin/meshcore-cli"
-    Copy-Item "tools/deb/$package.service" "$tree/usr/lib/systemd/system/"
-    Copy-Item "README.md", "docs/*.md" $doc
-    Write-Unix "$doc/copyright" (@"
-Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: MeshCore Computer Client
-Source: https://github.com/RickardPettersson/meshcore-computer-client
-
-Files: *
-License: MIT
-
-"@ + (Get-Content LICENSE -Raw))
-
-    foreach ($script in "postinst", "prerm", "postrm") { Copy-Item "tools/deb/$script" "$tree/DEBIAN/$script" }
-    Write-Unix "$tree/DEBIAN/conffiles" "/etc/$package/appsettings.json`n"
-    $sizeKb = [math]::Ceiling(((Get-ChildItem $tree -Recurse -File | Where-Object { $_.FullName -notlike "*DEBIAN*" } | Measure-Object Length -Sum).Sum) / 1KB)
-    # Self-contained .NET needs only the C/C++ runtime, ICU (text handling) and OpenSSL (HTTPS) from the system.
-    $icu = (78, 77, 76, 75, 74, 73, 72, 71, 70, 69, 68, 67, 66, 65, 63, 60 | ForEach-Object { "libicu$_" }) -join " | "
-    Write-Unix "$tree/DEBIAN/control" @"
-Package: $package
-Version: $debVersion
-Architecture: $debArch
-Maintainer: Rickard Pettersson <RickardPettersson@users.noreply.github.com>
-Installed-Size: $sizeKb
-Depends: libc6, libgcc-s1 | libgcc1, libstdc++6, $icu, libssl3t64 | libssl3 | libssl1.1, ca-certificates
-Section: hamradio
-Priority: optional
-Homepage: https://github.com/RickardPettersson/meshcore-computer-client
-Description: Computer client for MeshCore companion radios
- Connects to a MeshCore companion radio over WiFi or USB, stores messages,
- contacts and channels, and serves a website for phones and desktops on your
- network plus a REST API. Runs as the meshcore-computer-client service.
- .
- Settings: /etc/meshcore-computer-client/appsettings.json
- Data: /var/lib/meshcore-computer-client
-
-"@
-
-    chmod -R u=rwX,go=rX $tree
-    chmod 755 "$opt/MeshCore.Host" "$opt/meshcore-cli" "$tree/DEBIAN/postinst" "$tree/DEBIAN/prerm" "$tree/DEBIAN/postrm"
-    $deb = Join-Path $OutputDir "${package}_${debVersion}_$debArch.deb"
-    Remove-Item $deb -ErrorAction SilentlyContinue
-    Invoke-Step "Build $(Split-Path $deb -Leaf)" { dpkg-deb --root-owner-group -Zxz --build $tree $deb | Out-Host }
-    Invoke-Step "Check $(Split-Path $deb -Leaf)" { dpkg-deb --info $deb | Out-Host }
-
-    if ($TestDebInstall) {
-        if ($hostRuntime -ne $Runtime) { throw "-TestDebInstall needs a $Runtime machine (this is $hostRuntime)" }
-        Test-DebInstall $deb $package
-    }
-} elseif ($debArch) {
-    Write-Host "==> .deb skipped: no dpkg-deb here (it's built on the Linux release runners)"
-}
 
 # ---- Archive --------------------------------------------------------------------------------------------------------
 if ($isWindowsBuild) {
@@ -293,10 +196,10 @@ if ($isWindowsBuild) {
     Remove-Item $archive -ErrorAction SilentlyContinue
     Compress-Archive -Path "$stage/*" -DestinationPath $archive -CompressionLevel Optimal
 } else {
-    # Everything under one folder, with MeshCore.Host, meshcore-cli and the scripts executable.
+    # Everything under one folder, with both programs and meshcore-cli executable.
     $archive = Join-Path $OutputDir "$name.tar.gz"
     Remove-Item $archive -ErrorAction SilentlyContinue
-    $executables = @("MeshCore.Host", "meshcore-cli") + @(Get-ChildItem "$stage/service" -Filter *.sh | ForEach-Object { "service/$($_.Name)" })
+    $executables = @("api/MeshCore.Api", "web/MeshCore.Web", "meshcore-cli")
     Invoke-Step "Pack $name.tar.gz" { dotnet run (Join-Path $PSScriptRoot "pack-tar.cs") -- $stage $archive $name @executables }
 }
 $archiveName = Split-Path $archive -Leaf
@@ -305,13 +208,6 @@ Set-Content -Path "$archive.sha256" -Value "$hash  $archiveName" -Encoding ascii
 
 Write-Host "==> $archive ($([math]::Round((Get-Item $archive).Length / 1MB, 1)) MB)"
 Write-Host "    SHA-256 $hash"
-if ($deb) {
-    $debName = Split-Path $deb -Leaf
-    $debHash = (Get-FileHash $deb -Algorithm SHA256).Hash.ToLowerInvariant()
-    Set-Content -Path "$deb.sha256" -Value "$debHash  $debName" -Encoding ascii -NoNewline
-    Write-Host "==> $deb ($([math]::Round((Get-Item $deb).Length / 1MB, 1)) MB)"
-    Write-Host "    SHA-256 $debHash"
-}
 if ($env:GITHUB_OUTPUT) {
     "archive=$archive" >> $env:GITHUB_OUTPUT
     "name=$name" >> $env:GITHUB_OUTPUT

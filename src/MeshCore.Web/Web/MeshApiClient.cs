@@ -3,11 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
 using Microsoft.AspNetCore.Authentication;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 /// <summary>The API refused a call. <see cref="Detail"/> is the human-readable reason from its problem response.</summary>
 public sealed class ApiException(HttpStatusCode status, string title, string? detail)

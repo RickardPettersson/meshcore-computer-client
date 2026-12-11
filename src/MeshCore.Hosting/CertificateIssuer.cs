@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 
-namespace MeshCore.Host.Hosting;
+namespace MeshCore.Hosting;
 
 /// <summary>Key type for a new certificate.</summary>
 public enum CertificateKeyType

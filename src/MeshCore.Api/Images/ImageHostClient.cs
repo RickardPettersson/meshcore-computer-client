@@ -1,7 +1,7 @@
 using System.Net.Http.Headers;
 using Microsoft.Extensions.Options;
 
-namespace MeshCore.Host.Images;
+namespace MeshCore.Api.Images;
 
 /// <summary>The image host refused the upload or couldn't be reached.</summary>
 public sealed class ImageHostException(string message, Exception? inner = null) : Exception(message, inner);

@@ -2,10 +2,10 @@
 @{
     var (css, icon, text) = Model?.State switch
     {
-        MeshCore.Host.Radio.RadioState.Connected => ("text-bg-success", "bi-wifi", Model.Node?.Name ?? "Connected"),
-        MeshCore.Host.Radio.RadioState.Connecting => ("text-bg-warning", "bi-arrow-repeat", "Connecting…"),
-        MeshCore.Host.Radio.RadioState.InUseElsewhere => ("text-bg-warning", "bi-person-lock", "In use elsewhere"),
-        MeshCore.Host.Radio.RadioState.WaitingToRetry => ("text-bg-danger", "bi-wifi-off", "Offline"),
+        MeshCore.Contracts.RadioState.Connected => ("text-bg-success", "bi-wifi", Model.Node?.Name ?? "Connected"),
+        MeshCore.Contracts.RadioState.Connecting => ("text-bg-warning", "bi-arrow-repeat", "Connecting…"),
+        MeshCore.Contracts.RadioState.InUseElsewhere => ("text-bg-warning", "bi-person-lock", "In use elsewhere"),
+        MeshCore.Contracts.RadioState.WaitingToRetry => ("text-bg-danger", "bi-wifi-off", "Offline"),
         _ => ("text-bg-secondary", "bi-question-circle", "Unknown"),
     };
 }

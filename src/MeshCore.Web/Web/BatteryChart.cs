@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Text;
-using MeshCore.Host.Api;
 using MeshCore.Protocol;
 using Microsoft.AspNetCore.Html;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 /// <summary>
 /// Draws a battery history as inline SVG on the server: no chart library and no inline script (the site's CSP forbids

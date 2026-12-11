@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
-using MeshCore.Host.Auth;
+using MeshCore.Api.Auth;
 using Microsoft.AspNetCore.Http;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 /// <summary>
 /// Phase 9, task S-04: sign-in rate limits and the log use the real client's address. The website passes each browser's

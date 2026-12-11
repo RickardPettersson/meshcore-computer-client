@@ -1,11 +1,11 @@
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
-using MeshCore.Host.Hosting;
+using MeshCore.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.DataProtection;
 
-namespace MeshCore.Host.Tests;
+namespace MeshCore.Web.Tests;
 
 public sealed class HttpsCertificateTests : IDisposable
 {

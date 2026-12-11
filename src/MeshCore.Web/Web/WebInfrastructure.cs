@@ -1,7 +1,5 @@
 using System.Net;
 using System.Security.Claims;
-using MeshCore.Host.Api;
-using MeshCore.Host.Auth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 
-namespace MeshCore.Host.Web;
+namespace MeshCore.Web;
 
 /// <summary>
 /// Base for all website controllers: signed-in users only (unless overridden), antiforgery on every

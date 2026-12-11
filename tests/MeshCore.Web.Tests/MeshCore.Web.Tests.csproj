@@ -14,6 +14,8 @@
     <Compile Include="..\MeshCore.Client.Tests\FakeRadio.cs" Link="FakeRadio.cs" />
     <Compile Include="..\MeshCore.Api.Tests\ApiFactory.cs" Link="ApiFactory.cs" />
     <Compile Include="..\MeshCore.Api.Tests\TestPhotos.cs" Link="TestPhotos.cs" />
+    <Using Include="MeshCore.Contracts" />
+    <Using Include="MeshCore.Api.Tests" />
   </ItemGroup>
 
 </Project>

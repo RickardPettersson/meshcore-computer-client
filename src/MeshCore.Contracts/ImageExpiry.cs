@@ -1,6 +1,6 @@
 // Shared between MeshCore.Api and MeshCore.Web (Phase 9, tasks S-01 and S-03): plain values, no I/O.
 
-namespace MeshCore.Host.Images;
+namespace MeshCore.Contracts;
 
 /// <summary>How long an uploaded image stays online.</summary>
 public enum ImageExpiry

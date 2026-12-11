@@ -1,2 +1,2 @@
-@model MeshCore.Host.Web.UnreadBadgeModel
+@model MeshCore.Web.UnreadBadgeModel
 <span class="badge rounded-pill text-bg-danger app-unread @(Model.Total == 0 ? "d-none" : "")" data-unread-total="@Model.Total" data-muted-chats="@Model.MutedKeys" aria-label="@Model.Total unread">@(Model.Total > 99 ? "99+" : Model.Total.ToString())</span>
