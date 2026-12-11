@@ -13,10 +13,18 @@ Set-Location (Split-Path $PSScriptRoot -Parent)
 $results = "artifacts/test-results"
 Remove-Item $results -Recurse -Force -ErrorAction SilentlyContinue
 
-dotnet test MeshCore.slnx -c Release --nologo -v q --logger "trx" --results-directory $results
+dotnet --version
+$output = dotnet test MeshCore.slnx -c Release --nologo -v q --logger "trx" --results-directory $results 2>&1 | ForEach-Object { "$_" }
 $exit = $LASTEXITCODE
+$output | Write-Host
 
 if ($exit -ne 0 -and $env:GITHUB_ACTIONS -eq "true") {
+    # Build errors and test host crashes produce no .trx results: annotate those lines too (first 20, de-duplicated).
+    $output | Where-Object { $_ -match ': error [A-Z]+\d+|error MSB|Test host process crashed|The active test run was aborted' } |
+        Select-Object -Unique -First 20 | ForEach-Object {
+            $text = $_.Trim() -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
+            Write-Host "::error title=Build or test run error::$text"
+        }
     foreach ($trx in Get-ChildItem $results -Filter *.trx -Recurse -ErrorAction SilentlyContinue) {
         [xml] $doc = Get-Content -LiteralPath $trx.FullName -Raw
         foreach ($r in @($doc.TestRun.Results.UnitTestResult) | Where-Object { $_ -and $_.outcome -eq "Failed" }) {
