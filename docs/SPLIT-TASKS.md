@@ -839,7 +839,7 @@ settings intact, and phones still trust the site without reinstalling the certif
   `.deb`). No physical Raspberry Pi or phone was used: the CA check compares the certificate the website serves.
 - Docs: new [UPGRADE-1X.md](UPGRADE-1X.md), linked from the install guides and SETUP.
 
-### S-22 ⬜ Two-machine setup guide *(parallel)*
+### S-22 ✅ Two-machine setup guide *(parallel)* (`f23cdf3`, `53ead2f`)
 New section in [SETUP.md](SETUP.md):
 - the API on the computer with the radio, the website elsewhere;
 - `Api:Internal` bind address and host names;
@@ -849,6 +849,43 @@ New section in [SETUP.md](SETUP.md):
 - firewall rule: 5082 only from the website's IP.
 
 **Done when:** someone follows it on two real machines without asking questions.
+
+**Result:**
+- **The guide:** [SETUP.md, "Two computers"](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere). It
+  covers:
+  - the ports and who may reach them;
+  - step-by-step instructions for Windows services, the Linux `.deb`, and by hand (console apps, macOS);
+  - carrying the password: typed or pasted into the prompt, never sent by mail or chat;
+  - changing the password;
+  - host names and the thumbprint, and when the thumbprint changes;
+  - the firewall: 5082 open only for the website's address (Windows rule, `ufw` example, a macOS caveat);
+  - a problems table keyed to the website's own messages.
+
+  WEBSITE-PASSWORD.md and UPGRADE-1X.md link to it. UPGRADE-1X.md also says where the 1.x authority goes with two
+  computers.
+- **Services needed new commands.** A service encrypts its password with its own account's keys, so running the
+  password commands as yourself doesn't work for services.
+  - **Windows:** `-Only api` installs the API alone. It makes its website endpoint HTTPS on the network and opens 5082
+    for `-WebsiteAddress` only. Then it shows the website password once, with the exact `-Only web …` command to run
+    (the thumbprint comes from the API's log). `-Only web -ApiUrl … -ApiThumbprint …` installs the website alone and
+    asks for the password (hidden); the service encrypts it on first start. With `-Only`, only that program is stopped
+    and replaced.
+  - **Linux:** `configure-services.sh website-password` and `api-password` run each side's command as that service's
+    user and restart it. Found while writing the guide: `meshcore-web.service` *Wants* the API, so on a website-only
+    computer the API must be **masked**, not just disabled. Otherwise starting the website would start a second API
+    that takes the radio.
+- **Tried by hand on this PC:** two folders, the API with HTTPS on its website endpoint (loopback) and the website
+  pinning its thumbprint. `website-password` showed the password and thumbprint; `api-password --stdin --thumbprint …
+  --check` was accepted. The website connected its live-update relay over HTTPS, and its setup page came from the API.
+- **CI** (run #49 green):
+  - On the Windows runner: `-Only api`, then `-Only web` with the shown password and thumbprint. Checks that the API runs
+    alone, 5082 is HTTPS and open for one address only, the website reaches the API with the certificate pinned, and
+    uninstall removes the 5082 rule.
+  - On Linux: `website-password` piped into `api-password --stdin`, with both services checked.
+
+  Run #48 found that PowerShell unwrapped the one-item list under `-Only`; fixed in `53ead2f`.
+- **Not done:** two physical machines. The steps ran on one computer (loopback, and a CI runner playing both sides).
+  "Followed by someone without asking questions" needs a real try.
 
 ### S-23 ⬜ Documentation pass
 - Update [README.md](../README.md) (ports table, REST API, Run, Develop) and [RUN-LOCAL.md](RUN-LOCAL.md) (remove the
