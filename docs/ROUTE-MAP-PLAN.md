@@ -107,7 +107,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-01 ✅ (`56fd279`) | Protocol: parse `RxLogData` (0x88) and `RawPacket`, the path with 1/2/3-byte hashes, transport codes | Golden-frame tests, including a transport-flood and a 2-byte-hash packet |
 | R-02 ✅ (`c44ce24`) | Protocol: `GroupText` decrypt and channel hash | Test vectors made with the firmware's algorithm; a wrong MAC is rejected |
 | R-03 ✅ (`b6bbdbf`) | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
-| R-04 | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
+| R-04 ✅ (`68cf19c`) | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
 | R-05 | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
 | R-06 | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
 | R-07 | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
@@ -173,6 +173,26 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
   - hop hashes resolving to repeaters, never companions, and some 2-byte hashes;
   - flood and direct private messages, and copies that belong to no message.
 - Two older tests now expect the simulator's seven contacts (six with a position). All 456 tests pass.
+
+**R-04** (`68cf19c`):
+- A new table, `HeardNodes`, keeps nodes heard advertising that aren't contacts (`PUSH_NEW_ADVERT`): name, type,
+  position, and first and last heard. Before, the "heard nodes" list lived only in memory and was lost on every restart.
+  - A new advert from the same node updates its name and position, and keeps when it was first heard.
+  - At most 1,000 are kept; the ones heard longest ago go first.
+  - Adding one as a contact removes it, because the contact holds it from then on.
+  - The heard list on the Contacts page reads it: the 50 most recent, leaving out nodes that are contacts on the radio.
+- A contact's advert (`PUSH_ADVERT`) now reads that contact back from the radio and saves it, so its position stays
+  current.
+- `NodeDirectory` holds every known node from both tables; a contact wins over a heard copy of itself.
+  - `FindByHashAsync` gives the candidates for a 1–3 byte path hash.
+  - (0, 0) counts as no position, the same as on the contact map.
+  - Only repeaters and room servers can forward.
+- 10 tests:
+  - heard nodes surviving a restart, a node moving, and a contact's advert updating its position;
+  - adding a heard node as a contact;
+  - merging by hash, with removed contacts still known;
+  - hashes that aren't 1–3 bytes of hex, and the 1,000-node cap.
+- All 466 tests pass.
 
 ## 6. Settings
 
