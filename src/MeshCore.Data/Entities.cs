@@ -50,6 +50,42 @@ public sealed class ContactEntity
 }
 
 /// <summary>
+/// One heard copy of a received message (<c>PUSH_CODE_LOG_RX_DATA</c>) and the path it took: the repeaters it went
+/// through, as hashes (the first 1–3 bytes of each one's public key). A flooded message is often heard several times,
+/// once per route. Only the path and the signal are kept, never the packet itself.
+/// </summary>
+public sealed class MessageRouteEntity
+{
+    public long Id { get; set; }
+
+    public long MessageId { get; set; }
+
+    /// <summary>1 for the first copy heard, 2 for the next, …</summary>
+    public int CopyNumber { get; set; }
+
+    /// <summary>When this radio heard the copy (our clock).</summary>
+    public DateTimeOffset ReceivedAt { get; set; }
+
+    /// <summary>Signal-to-noise ratio of the last hop, in dB.</summary>
+    public double Snr { get; set; }
+
+    /// <summary>Signal strength of the last hop, in dBm.</summary>
+    public int Rssi { get; set; }
+
+    /// <summary>The packet's route type (<c>RouteType</c>: 0 transport flood, 1 flood, 2 direct, 3 transport direct).</summary>
+    public byte RouteType { get; set; }
+
+    /// <summary>Raw packed <c>path_len</c>: hop count in the low 6 bits, hash size − 1 in the top 2.</summary>
+    public byte PathLength { get; set; }
+
+    /// <summary>The hop hashes, in order from the sender's side to the repeater this radio heard.</summary>
+    public byte[] Path { get; set; } = [];
+
+    /// <summary>True when the copy was matched exactly (channel messages, decrypted); false when by sender and timing.</summary>
+    public bool Exact { get; set; }
+}
+
+/// <summary>
 /// A node heard advertising that isn't a contact (<c>PUSH_CODE_NEW_ADVERT</c>, sent when the radio adds contacts
 /// manually). Kept across restarts so the "heard nodes" list and the route map still know it and where it is. Removed
 /// when it's added as a contact, which then holds it.

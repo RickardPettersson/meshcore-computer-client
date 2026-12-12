@@ -20,7 +20,8 @@ public sealed class MessageEventArgs(MessageEntity message, bool isNew) : EventA
 /// it keeps the database in step with the radio and sends messages. The connection itself is
 /// managed by <see cref="RadioConnectionService"/>, which attaches and detaches clients.
 /// </summary>
-public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger) : IDisposable
+/// <param name="routes">Links heard packets to messages for the route map; null leaves routes out (some tests).</param>
+public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger, RouteMatcher? routes = null) : IDisposable
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Lock _statusLock = new();
@@ -145,6 +146,7 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
                 {
                     count++;
                     LogReceived(row.Kind, row.SenderName ?? row.ContactKeyPrefix, row.Text);
+                    await LinkRoutesAsync(row, cancellationToken);
                     Raise(row, isNew: true);
                 }
                 else
@@ -170,6 +172,7 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
     public async Task RefreshChannelsAsync(CancellationToken cancellationToken = default)
     {
         var channels = await RequireClient().GetChannelsAsync(includeEmpty: true, cancellationToken);
+        routes?.SetChannels(channels); // the secrets stay in memory, for reading heard channel packets
         await store.SaveChannelsAsync(channels, cancellationToken);
         ChannelsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -287,6 +290,10 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         {
             switch (frame)
             {
+                case RxLogDataPush heard when routes is not null:
+                    // First, before any await: copies are pushed before the message they belong to is queued.
+                    await routes.HeardAsync(heard, SelfHash);
+                    break;
                 case MessagesWaitingPush:
                     await SyncMessagesAsync();
                     break;
@@ -344,9 +351,34 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         ContactsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>The first byte of this radio's public key, which private messages to us start with.</summary>
+    private byte? SelfHash => Status.Self is { } self ? Convert.FromHexString(self.PublicKey.Hex[..2])[0] : null;
+
+    /// <summary>Stores the routes heard for a new message. A failure here never stops messages from syncing.</summary>
+    private async Task LinkRoutesAsync(MessageEntity row, CancellationToken cancellationToken)
+    {
+        if (routes is null)
+        {
+            return;
+        }
+        try
+        {
+            await routes.MessageStoredAsync(row, cancellationToken);
+        }
+#pragma warning disable CA1031 // The route map is an extra; the message is already stored.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            LogRouteFailed(ex, row.Id);
+        }
+    }
+
     private void Raise(MessageEntity row, bool isNew) => MessageChanged?.Invoke(this, new MessageEventArgs(row, isNew));
 
     public void Dispose() => _syncLock.Dispose();
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Couldn't store the route of message {Id}")]
+    private partial void LogRouteFailed(Exception ex, long id);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Couldn't read contact {Key} back after its advert")]
     private partial void LogAdvertReadFailed(Exception ex, string key);

@@ -37,6 +37,12 @@ public static class ApiServer
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<MeshStore>();
         builder.Services.AddSingleton<NodeDirectory>();
+        builder.Services.AddOptions<RouteMapOptions>()
+            .Bind(builder.Configuration.GetSection(RouteMapOptions.SectionName))
+            .Validate(o => o.Retention >= TimeSpan.FromDays(1), "RouteMap:Retention must be at least a day.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton<RouteMatcher>();
+        builder.Services.AddHostedService<RouteRetentionService>();
 
         // ---- Radio --------------------------------------------------------------------
         builder.Services.AddSingleton<MeshRadio>();

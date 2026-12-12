@@ -426,9 +426,10 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
     {
         var text = $"{from.Name}: {line}";
         var hashSize = _tick % 5 == 0 ? 2 : 1;
-        byte[]? payload = _channels.TryGetValue(0, out var channel) ? GroupText.Encrypt(channel.Secret, time.GetUtcNow(), text) : null;
+        var sent = Now; // one timestamp for the packet and the message, as on a real radio
+        byte[]? payload = _channels.TryGetValue(0, out var channel) ? GroupText.Encrypt(channel.Secret, DateTimeOffset.FromUnixTimeSeconds(sent), text) : null;
         var (snr, pathLen) = HearCopies(PayloadType.GroupText, Routes[from.Seed], hashSize, payload);
-        Enqueue(Concat([0x11, snr, 0, 0, 0, pathLen, 0], U32(Now), Text(text)));
+        Enqueue(Concat([0x11, snr, 0, 0, 0, pathLen, 0], U32(sent), Text(text)));
     }
 
     /// <summary>

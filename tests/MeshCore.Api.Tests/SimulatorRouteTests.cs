@@ -1,6 +1,7 @@
 using MeshCore.Api.Radio;
 using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
+using MeshCore.Data;
 using MeshCore.Protocol.Models;
 
 namespace MeshCore.Api.Tests;
@@ -148,5 +149,59 @@ public class SimulatorRouteTests
 
         // A channel we don't have: heard, but no secret reads it.
         Assert.Contains(run.Copies, c => c.Packet is { PayloadType: PayloadType.GroupText } p && !GroupText.TryDecrypt(p.Payload, PublicSecret, out _));
+    }
+}
+
+/// <summary>The whole chain with no radio (R-05): the simulator's heard copies become stored routes of its messages.</summary>
+public class SimulatorRouteMatchingTests
+{
+    [Fact]
+    public async Task Every_simulator_channel_message_gets_its_routes()
+    {
+        await using var db = await TestDb.CreateAsync();
+        var store = new MeshStore(db);
+        var matcher = new RouteMatcher(store, Microsoft.Extensions.Options.Options.Create(new RouteMapOptions()), TimeProvider.System);
+        var radio = new MeshRadio(store, Microsoft.Extensions.Logging.Abstractions.NullLogger<MeshRadio>.Instance, matcher);
+        await using var client = new MeshCore.Client.MeshCoreClient(new SimulatedRadio(TimeSpan.FromMilliseconds(300), TimeProvider.System),
+            new MeshCore.Client.MeshCoreClientOptions { CommandTimeout = TimeSpan.FromSeconds(2) });
+        await client.ConnectAsync();
+        await radio.AttachAsync(client, "simulator", DateTimeOffset.UtcNow, CancellationToken.None);
+        // Messages queued before the radio service was attached were heard while no one listened, like a real radio's
+        // before the app connects: they have no copies. Only the ones after are checked.
+        var before = (await store.GetMessagesAsync()).Select(m => m.Id).ToHashSet();
+
+        await WaitAsync(async () => (await store.GetMessagesAsync()).Count >= before.Count + 10);
+        await Task.Delay(1500); // the later copies of the last messages
+        var messages = (await store.GetMessagesAsync()).Where(m => !before.Contains(m.Id)).ToList();
+
+        // A line repeats only after 7 messages (2.1 s), so no two messages are the same packet (a real radio would drop
+        // the repeat as already seen); checked anyway, so a slow machine can't make the test fail for that reason.
+        var channel = messages.Where(m => m.Kind == MessageKind.Channel)
+            .GroupBy(m => (m.ChannelIndex, m.SenderTimestamp, m.SenderName, m.Text)).Where(g => g.Count() == 1).Select(g => g.Single()).ToList();
+        Assert.NotEmpty(channel);
+        var routes = new Dictionary<long, IReadOnlyList<MessageRouteEntity>>();
+        foreach (var m in messages)
+        {
+            routes[m.Id] = await store.GetMessageRoutesAsync(m.Id);
+        }
+        Assert.All(channel, m =>
+        {
+            Assert.NotEmpty(routes[m.Id]);
+            Assert.All(routes[m.Id], r => Assert.True(r.Exact));
+            Assert.Equal(m.Hops, new PathLength(routes[m.Id][0].PathLength).HopCount); // the first copy gave the message its hops
+        });
+        Assert.Contains(channel, m => routes[m.Id].Count >= 2);
+        // Private messages are linked by timing.
+        Assert.Contains(messages, m => m.Kind == MessageKind.Direct && routes[m.Id].Count > 0 && routes[m.Id].All(r => !r.Exact));
+    }
+
+    private static async Task WaitAsync(Func<Task<bool>> condition)
+    {
+        var until = DateTime.UtcNow.AddSeconds(15);
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "Timed out waiting for the simulator's messages.");
+            await Task.Delay(50);
+        }
     }
 }

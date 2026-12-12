@@ -18,6 +18,8 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
 
     public DbSet<HeardNodeEntity> HeardNodes => Set<HeardNodeEntity>();
 
+    public DbSet<MessageRouteEntity> MessageRoutes => Set<MessageRouteEntity>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite can't compare or sort DateTimeOffset; store as Unix milliseconds (UTC) so it can.
@@ -35,6 +37,15 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
             e.Property(c => c.KeyPrefix).HasMaxLength(12);
             e.Property(c => c.Name).HasMaxLength(32);
             e.HasIndex(c => c.KeyPrefix);
+        });
+
+        modelBuilder.Entity<MessageRouteEntity>(e =>
+        {
+            e.ToTable("MessageRoutes");
+            e.Property(r => r.Path).HasMaxLength(64);
+            e.HasOne<MessageEntity>().WithMany().HasForeignKey(r => r.MessageId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(r => new { r.MessageId, r.CopyNumber }).IsUnique();
+            e.HasIndex(r => r.ReceivedAt);
         });
 
         modelBuilder.Entity<HeardNodeEntity>(e =>

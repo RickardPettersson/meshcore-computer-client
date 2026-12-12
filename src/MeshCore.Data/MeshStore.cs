@@ -102,6 +102,52 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         row.UpdatedAt = now;
     }
 
+    // ---- Message routes -----------------------------------------------------------
+
+    /// <summary>
+    /// Adds heard copies to a message, numbered after the ones it already has, in the order they were heard.
+    /// <see cref="MessageRouteEntity.MessageId"/> and <see cref="MessageRouteEntity.CopyNumber"/> are set here.
+    /// </summary>
+    public async Task AddMessageRoutesAsync(long messageId, IEnumerable<MessageRouteEntity> copies, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(copies);
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var next = await db.MessageRoutes.Where(r => r.MessageId == messageId)
+            .Select(r => (int?)r.CopyNumber).MaxAsync(cancellationToken).ConfigureAwait(false) ?? 0;
+        foreach (var copy in copies.OrderBy(c => c.ReceivedAt))
+        {
+            copy.Id = 0;
+            copy.MessageId = messageId;
+            copy.CopyNumber = ++next;
+            db.MessageRoutes.Add(copy);
+        }
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A message's heard copies, first heard first.</summary>
+    public async Task<IReadOnlyList<MessageRouteEntity>> GetMessageRoutesAsync(long messageId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.MessageRoutes.AsNoTracking().Where(r => r.MessageId == messageId)
+            .OrderBy(r => r.CopyNumber).ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Of <paramref name="messageIds"/>, the ones that have at least one heard copy.</summary>
+    public async Task<IReadOnlySet<long>> GetMessagesWithRoutesAsync(IEnumerable<long> messageIds, CancellationToken cancellationToken = default)
+    {
+        var ids = messageIds.ToList();
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return (await db.MessageRoutes.Where(r => ids.Contains(r.MessageId)).Select(r => r.MessageId).Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
+    }
+
+    /// <summary>Removes copies heard before <paramref name="before"/>. Returns how many.</summary>
+    public async Task<int> PruneMessageRoutesAsync(DateTimeOffset before, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.MessageRoutes.Where(r => r.ReceivedAt < before).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     // ---- Heard nodes (not contacts) ----------------------------------------------
 
     /// <summary>The most heard nodes kept; the ones heard longest ago go first.</summary>
