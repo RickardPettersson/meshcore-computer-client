@@ -1,6 +1,6 @@
 # Plan: show a message's route on a map (Phase 10)
 
-*Written 2026-12-12 · Status: agreed (§7), nothing built yet · First version: R-01 to R-08, R-10, R-11*
+*Written 2026-12-12 · Status: agreed (§7), in progress · First version: R-01 to R-08, R-10, R-11*
 
 Tap a received message, or a contact, and see on a map which repeaters it went through: the sender, each repeater
 in order, and this radio, with distances and signal where known.
@@ -104,7 +104,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 
 | # | Task | Done when |
 |---|---|---|
-| R-01 | Protocol: parse `RxLogData` (0x88) and `RawPacket`, the path with 1/2/3-byte hashes, transport codes | Golden-frame tests, including a transport-flood and a 2-byte-hash packet |
+| R-01 ✅ (`56fd279`) | Protocol: parse `RxLogData` (0x88) and `RawPacket`, the path with 1/2/3-byte hashes, transport codes | Golden-frame tests, including a transport-flood and a 2-byte-hash packet |
 | R-02 | Protocol: `GroupText` decrypt and channel hash | Test vectors made with the firmware's algorithm; a wrong MAC is rejected |
 | R-03 | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
 | R-04 | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
@@ -116,6 +116,28 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-10 | Hands-on with the Heltec | Real channel messages show routes over your repeaters (only listening, nothing transmitted) |
 | R-11 | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
 | R-12 *(later)* | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
+
+### Results
+
+**R-01** (`56fd279`):
+- `RawPacket` reads a packet the way `Dispatcher::tryParsePacket` does:
+  - the header (route type, payload type, version) and the transport codes on transport routes;
+  - `path_len`, the path and the payload;
+  - the firmware's checks: version 0 only, hash mode 3 reserved, path at most 64 bytes, payload at most 184.
+- It never throws. The radio sends packets before checking them, so a bad one gives the reason instead.
+- `HopHashes` gives each hop as lowercase hex (1, 2 or 3 bytes), in the same form as public keys.
+- `RxLogDataPush` carries the SNR, the RSSI, the raw bytes, and the packet or the reason it can't be read.
+- 16 golden-frame tests, built byte by byte from the firmware's layout:
+  - all three hash sizes;
+  - transport flood and transport direct;
+  - a used-up direct path;
+  - the largest path (64 bytes) and payload (184);
+  - every reason the firmware drops a packet.
+
+  One old test used 0x88 as its example of an unknown push; it now uses 0x8E. All 434 tests pass.
+- PROTOCOL.md documents the push and the packet layout.
+- **Not tried on the Heltec:** the owner's running 2.0 holds the radio's only connection. The simulator sends these
+  pushes from R-03, and the Heltec test is R-10.
 
 ## 6. Settings
 

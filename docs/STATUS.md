@@ -17,6 +17,7 @@ Phase 6  Live chat UI                ██████████  done
 Phase 7  Advanced radio features     ██████████  done
 Phase 8  Polish + packaging          ██████████  done
 Phase 9  Split: API + website        ██████████  done (v2.0.0 released)
+Phase 10 Route map                   █░░░░░░░░░  in progress (1 of 10 tasks in the first version)
 ```
 
 | # | Phase | Status | Result |
@@ -30,6 +31,7 @@ Phase 9  Split: API + website        ██████████  done (v2.0.
 | 7 | Advanced features | ✅ Done | Node settings (name, location, LoRa, TX power, tuning, preferences), contact cards (export/import), favourites, rename, heard-nodes list, repeater login/status/telemetry/trace, remote CLI in the chat, private key backup/restore |
 | 8 | Polish | ✅ Done | HTTPS for phones (own local CA + site certificate, help page to install it), daily log files, Windows service / systemd, single-file builds for Windows, Linux and Raspberry Pi, setup guide |
 | 9 | Split: API + website | ✅ Done, v2.0.0 released | Two programs, `MeshCore.Api` (the radio, database, users and REST API) and `MeshCore.Web` (the website, with no radio or database). The link between them is secured by a generated website password, kept encrypted in both programs' settings, and over the network by HTTPS with the API's own certificate pinned by the website ([WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)). Two services on Windows, Linux (`.deb`) and macOS, start scripts for console use, upgrade from 1.x ([UPGRADE-1X.md](UPGRADE-1X.md)), two computers ([SETUP.md](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere)), a security test suite, and install tests on four CI runners. Tasks and their results: [SPLIT-TASKS.md](SPLIT-TASKS.md). Released as [v2.0.0](https://github.com/RickardPettersson/meshcore-computer-client/releases/tag/v2.0.0) with all 7 packages. The owner's own 1.4 install is upgraded and running 2.0 against the Heltec. |
+| 10 | Route map | 🔄 In progress (1/10) | Tap a message to see the repeaters it went through on a map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md)). Done: R-01 (the radio's raw packets with their paths are read). Next: **R-02** (decrypting channel copies) |
 
 **Since the 8 phases:** Windows releases built by GitHub Actions (no .NET needed), CI with test failures as annotations,
 the Heltec V4 WiFi guide, tap a channel sender to message them privately (with a help page for senders who aren't contacts yet),
