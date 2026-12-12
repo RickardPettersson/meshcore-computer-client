@@ -108,7 +108,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-02 ✅ (`c44ce24`) | Protocol: `GroupText` decrypt and channel hash | Test vectors made with the firmware's algorithm; a wrong MAC is rejected |
 | R-03 ✅ (`b6bbdbf`) | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
 | R-04 ✅ (`68cf19c`) | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
-| R-05 | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
+| R-05 ✅ (`202056f`) | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
 | R-06 | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
 | R-07 | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
 | R-08 | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
@@ -193,6 +193,40 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
   - merging by hash, with removed contacts still known;
   - hashes that aren't 1–3 bytes of hex, and the 1,000-node cap.
 - All 466 tests pass.
+
+**R-05** (`202056f`):
+- A new table, `MessageRoutes`, has one row per heard copy of a received message:
+  - copy number, time, SNR, RSSI, route type, `path_len` and the path (hop hashes);
+  - whether it was matched exactly.
+
+  It never holds the packet itself, and rows are deleted with their message.
+- `RouteMatcher`, fed by `MeshRadio`:
+  - Heard packets go in before any `await`, because the radio pushes a packet before it queues the message. Every
+    stored message is then offered to the matcher.
+  - **Channel messages** match exactly. The copy is decrypted with the channel secret (kept in memory from the radio,
+    never stored), and its channel, sender time and `"name: text"` must equal the message's.
+  - **Private messages** match by timing. The matcher takes the latest unmatched copy to us from the sender's hash in
+    the last 30 seconds, with the message's hop count, or a direct-route copy when the message has none.
+  - **Further copies** carry the same bytes, so they join the same message exactly, for up to a minute after it.
+  - Copies that match nothing are dropped after 30 seconds. A failure in the matcher never stops messages from syncing.
+- `RouteMap` settings: `Enabled` and `Retention` (90 days). `RouteRetentionService` removes older routes a minute
+  after start and then hourly. SETUP lists the section.
+- **Found on the way:** the simulator read the clock twice, once for a channel packet and once for its message. When a
+  second ticked over between the two, they didn't match. It now uses one timestamp, like a real radio.
+- 11 `RouteMatcherTests` with a fake clock:
+  - copies stored in the order heard; late copies kept and too-late ones dropped;
+  - a first copy heard after its message;
+  - the same text at another time or on another channel;
+  - unmatched copies expiring, and packets that can't carry our messages ignored;
+  - private messages: timing with several senders, a direct route, and a late copy with its duplicates;
+  - turned off, and pruning.
+- One end-to-end test runs the simulator through `MeshRadio`. Every channel message gets exact routes, the first
+  copy's hop count is the message's, and private messages get routes by timing.
+  - Run fast, the simulator repeats a line from the same sender within one second, and a real radio would drop the
+    repeat. So the test runs at 300 ms per message.
+  - Messages queued before the service attached have no copies, like a real radio's before the app connects, so the
+    test leaves them out.
+- All 478 tests pass.
 
 ## 6. Settings
 
