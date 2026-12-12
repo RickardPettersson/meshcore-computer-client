@@ -42,5 +42,11 @@ if ($exit -ne 0 -and $env:GITHUB_ACTIONS -eq "true") {
             Write-Host "::error title=Test failed: $($r.testName)::$text"
         }
     }
+    # Always, so a failure without a failed test (a hang, a crash, a test run that stopped) still says where: each
+    # project's result line, and the last lines of the output.
+    $summary = @($output | Where-Object { $_ -match '^\s*(Passed|Failed)!|^\s*Failed\s+\S|aborted|crashed|exited with error' } | Select-Object -First 15) +
+        @('--- last lines ---') + @($output | Select-Object -Last 15)
+    $text = ($summary -join "`n") -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
+    Write-Host "::error title=Test run summary (exit $exit)::$text"
 }
 if ($exit -ne 0) { throw "Tests failed (exit $exit)" }

@@ -61,7 +61,8 @@ function Test-Running([string] $page, [scriptblock] $showLogs) {
 }
 
 function New-Admin {
-    $body = @{ username = "install-test"; password = "install-test-" + [guid]::NewGuid().ToString("n") } | ConvertTo-Json
+    # (A password may not contain the username.)
+    $body = @{ username = "installer"; password = "Pw-" + [guid]::NewGuid().ToString("n") } | ConvertTo-Json
     Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/setup" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 10 | Out-Null
     Write-Host "    Made the Admin through the API (an update must keep it)"
 }
