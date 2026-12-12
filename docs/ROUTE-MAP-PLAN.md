@@ -250,7 +250,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
     round. Route writes now go one at a time, in the order the copies were heard.
   - The tests' database gave every context one shared in-memory connection, which failed when the radio wrote in the
     background while a test read. Each context now opens its own connection to a temporary file, as the app does.
-    The API tests take 17 s instead of 11.
+    (Unpooled at first, which made CI slow enough to fail after R-07; pooled since `8364787`.)
 - All 489 tests pass, in five full runs in a row.
 
 **R-07** (`b4e56bb`):
