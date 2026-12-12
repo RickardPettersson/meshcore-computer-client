@@ -176,6 +176,13 @@ public sealed class MeshApiClient(HttpClient http)
 
     public Task<ConversationResponse[]> ConversationsAsync(CancellationToken ct = default) => GetAsync<ConversationResponse[]>("conversations", ct);
 
+    // ---- Route map --------------------------------------------------------------
+
+    public Task<MessageRouteResponse> MessageRouteAsync(long id, CancellationToken ct = default) => GetAsync<MessageRouteResponse>($"messages/{id}/route", ct);
+
+    public Task<ContactRouteResponse> ContactRouteAsync(string key, CancellationToken ct = default) =>
+        GetAsync<ContactRouteResponse>($"contacts/{Uri.EscapeDataString(key)}/route", ct);
+
     public Task<MessageResponse[]> MessagesAsync(string? contact = null, byte? channel = null, long? before = null, int take = 50, CancellationToken ct = default)
     {
         var query = new List<string> { $"take={take}" };

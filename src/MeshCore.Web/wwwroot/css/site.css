@@ -182,6 +182,23 @@ body {
 .app-map-dot.repeater { background: #fd7e14; }
 .app-map-dot.room { background: #6f42c1; }
 .app-map-dot.sensor { background: #20c997; }
+
+/* Route map (Messages/Route, Contacts/Route): numbered badges, the same on the map and in the list. */
+.app-route-map { height: calc(100vh - 18rem); min-height: 20rem; }
+/* Phones: the list comes under the map, so the map leaves room to scroll past it (a drag on the map pans the map). */
+@media (max-width: 991.98px) { .app-route-map { height: 45vh; min-height: 15rem; } }
+.app-route-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: .25rem; }
+.app-route-tabs .nav-link { white-space: nowrap; }
+.app-route-badge { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 1.625rem; height: 1.625rem;
+    border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .3); background: #fd7e14; color: #fff; font-size: .8rem; font-weight: 600; }
+.app-route-badge.probable { background: #ffc107; color: #212529; }
+.app-route-badge.unknown { background: #adb5bd; color: #212529; }
+.app-route-badge.sender { background: #0d6efd; }
+.app-route-badge.self { background: #dc3545; }
+.app-route-line { display: inline-block; width: 1.5rem; border-top: 3px solid var(--bs-primary); vertical-align: middle; }
+.app-route-line.probable { border-top-style: dashed; }
+.app-route-line.gap { border-top-style: dotted; border-top-color: #6c757d; }
+.app-route-link { color: inherit; text-decoration: none; }
 .app-map-dot.self { background: #dc3545; }
 
 /* A muted chat in the chat list: greyed out, still readable. */

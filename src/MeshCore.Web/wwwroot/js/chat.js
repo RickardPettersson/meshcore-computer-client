@@ -132,6 +132,7 @@
             sig.textContent = (m.hops != null ? m.hops + ' hop(s)' : 'direct') + (m.snr != null ? ' · ' + m.snr.toFixed(1) + ' dB' : '');
             sig.classList.remove('d-none');
         }
+        showRoute(el, m);
         var time = el.querySelector('time');
         time.setAttribute('datetime', m.receivedAt);
         time.textContent = formatTime(m.receivedAt);
@@ -141,6 +142,14 @@
             setStatus(icon, m);
         }
         return el;
+    }
+
+    /** The route button, once a received message has a route (it may come with an update, after the message). */
+    function showRoute(el, m) {
+        var link = el.querySelector('[data-route]');
+        if (!link || !m.hasRoute || m.direction !== 'Incoming' || !chat.dataset.routeUrl) { return; }
+        link.href = chat.dataset.routeUrl.replace('__id__', encodeURIComponent(m.id));
+        link.classList.remove('d-none');
     }
 
     function nearBottom() {
@@ -154,6 +163,7 @@
         if (existing) {
             var icon = existing.querySelector('[data-status]');
             if (icon && m.direction === 'Outgoing') { setStatus(icon, m); }
+            showRoute(existing, m);
             return false;
         }
         var stick = nearBottom();

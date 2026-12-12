@@ -1,0 +1,114 @@
+@model RouteViewModel
+@{
+    ViewData["Title"] = Model.Title;
+}
+<link rel="stylesheet" href="~/lib/leaflet/dist/leaflet.css">
+
+<div class="d-flex align-items-center gap-2 mb-3">
+    <a class="btn btn-sm btn-outline-secondary" href="@Model.BackUrl" aria-label="@Model.BackLabel" title="@Model.BackLabel"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+    <span class="app-avatar flex-shrink-0 rounded-circle bg-primary-subtle text-primary-emphasis" aria-hidden="true"><i class="bi bi-signpost-split"></i></span>
+    <div class="min-w-0 me-auto">
+        <h1 class="h5 mb-0 text-truncate">@Model.Title</h1>
+        <div class="small text-body-secondary">@Model.Subtitle</div>
+    </div>
+    @if (Model.TraceKey is { } traceKey)
+    {
+        <form asp-controller="Contacts" asp-action="Trace" method="post"><input type="hidden" name="key" value="@traceKey">
+            <button class="btn btn-sm btn-outline-primary" type="submit" title="Follow the route out and back now, with the signal at each hop"><i class="bi bi-diagram-3" aria-hidden="true"></i> Trace route</button></form>
+    }
+</div>
+
+@if (Model.Tabs.Count > 1)
+{
+    <nav class="mb-2" aria-label="Routes">
+        <ul class="nav nav-pills small gap-1 app-route-tabs">
+            @foreach (var tab in Model.Tabs)
+            {
+                <li class="nav-item">
+                    <a class="nav-link py-1 px-2 @(tab.Selected ? "active" : "border")" href="@tab.Url" aria-current="@(tab.Selected ? "page" : null)">
+                        @tab.Label@if (tab.At is { } at) { <span> · </span><partial name="_Time" model="@((DateTimeOffset?)at)" /> }
+                    </a>
+                </li>
+            }
+        </ul>
+    </nav>
+}
+@if (Model.Signal is { } signal)
+{
+    <p class="small text-body-secondary mb-2" data-route-signal>@signal</p>
+}
+@if (Model.Note is { } note)
+{
+    <div class="alert alert-info small py-2 d-flex gap-2" role="note"><i class="bi bi-info-circle" aria-hidden="true"></i><div>@note</div></div>
+}
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        @if (Model.HasMap)
+        {
+            @* Everything route.js needs, as data attributes (the CSP allows no inline script). *@
+            <div class="app-map app-route-map border rounded" id="route-map" data-steps="@Model.MapJson" data-lines="@(Model.Lines ? "true" : "false")"
+                 data-tiles="@Model.TileUrl" data-attribution="@Model.Attribution" role="region" aria-label="Map of the route">
+                <noscript><p class="p-3">The map needs JavaScript; the list shows the same route.</p></noscript>
+            </div>
+            <ul class="app-map-key list-inline small text-body-secondary mt-2 mb-0">
+                <li class="list-inline-item"><span class="app-route-line"></span> Known repeater</li>
+                <li class="list-inline-item"><span class="app-route-line probable"></span> Best guess (repeaters share the ID)</li>
+                <li class="list-inline-item"><span class="app-route-line gap"></span> Gap: an unknown repeater, or one with no location</li>
+            </ul>
+        }
+        else
+        {
+            <p class="text-body-secondary small border rounded p-3 mb-0">None of the places on this route share a location, so there's no map.</p>
+        }
+    </div>
+    <div class="col-lg-5">
+        <ol class="list-group app-route-list" data-route-list>
+            @foreach (var step in Model.Steps)
+            {
+                var badge = step.Kind switch
+                {
+                    "sender" => "bi-person",
+                    "self" => "bi-broadcast-pin",
+                    _ => "",
+                };
+                <li class="list-group-item d-flex gap-2 align-items-start" data-kind="@step.Kind">
+                    <span class="app-route-badge @step.Kind.ToLowerInvariant()" aria-hidden="true">@if (step.Number is { } n) { @n } else { <i class="bi @badge"></i> }</span>
+                    <div class="min-w-0 me-auto">
+                        <div class="fw-semibold text-truncate">
+                            @if (step.Url is { } url) { <a href="@url">@step.Name</a> } else { @step.Name }
+                            @if (step.Kind == "Probable") { <span class="badge text-bg-warning fw-normal">probably</span> }
+                        </div>
+                        <div class="small text-body-secondary">
+                            @switch (step.Kind)
+                            {
+                                case "sender": <span>@Model.FarEnd</span> break;
+                                case "self": <span>This radio</span> break;
+                                case "Unknown": <span>No known repeater has the ID <span class="app-mono">@step.Hash</span></span> break;
+                                default: <span>Repeater <span class="app-mono">@step.Hash</span></span> break;
+                            }
+                            @if (step.Others.Count > 0) { <span> · or @string.Join(", ", step.Others)</span> }
+                            @if (!step.OnMap && step.Kind != "Unknown") { <span> · no location</span> }
+                        </div>
+                        @if (step.TooFar)
+                        {
+                            <div class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Longer than a hop usually reaches: the real repeater may be one this radio hasn't heard of.</div>
+                        }
+                    </div>
+                    @if (step.Distance.Length > 0)
+                    {
+                        <span class="small text-body-secondary text-nowrap" title="From the previous place on the map">@step.Distance</span>
+                    }
+                </li>
+            }
+        </ol>
+    </div>
+</div>
+
+@section Scripts {
+    @if (Model.HasMap)
+    {
+        <script src="~/lib/leaflet/dist/leaflet.js"></script>
+        <script src="~/js/route.js" asp-append-version="true"></script>
+    }
+}

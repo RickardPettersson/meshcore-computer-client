@@ -43,6 +43,7 @@
 
     <div class="col-lg-6">
         <div class="card h-100"><div class="card-header"><i class="bi bi-tools me-2" aria-hidden="true"></i>Actions</div><div class="card-body d-flex flex-wrap gap-2 align-content-start">
+            <a class="btn btn-outline-primary" asp-action="Route" asp-route-id="@c.PublicKey" title="The route to @c.Name, and the routes its latest messages came by"><i class="bi bi-signpost-split" aria-hidden="true"></i> Route on map</a>
             <form asp-action="Trace" method="post"><input type="hidden" name="key" value="@c.PublicKey">
                 <button class="btn btn-outline-primary" type="submit" title="Follow the route out and back, with signal at each hop"><i class="bi bi-diagram-3" aria-hidden="true"></i> Trace route</button></form>
             <form asp-action="Telemetry" method="post"><input type="hidden" name="key" value="@c.PublicKey">

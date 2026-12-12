@@ -97,6 +97,43 @@ public sealed partial class ContactsController(MeshApiClient api, Microsoft.Exte
         return View(new MapViewModel(points, chosen.Length, chosen.Length - located.Count, picked is not null, web.Value.MapTileUrl, web.Value.MapAttribution));
     }
 
+    /// <summary>
+    /// How a contact is reached: the route the radio knows to it (<paramref name="route"/> 0), or the route one of its
+    /// latest messages came by (1 and up, newest first).
+    /// </summary>
+    public async Task<IActionResult> Route(string id, int route, CancellationToken ct)
+    {
+        var r = await api.ContactRouteAsync(id, ct);
+        var detailsUrl = Url.Action(nameof(Details), new { id = r.PublicKey })!;
+        string ContactUrl(string key) => Url.Action(nameof(Details), new { id = key })!;
+        var selected = route is > 0 && route <= r.Heard.Count ? route : 0;
+        var tabs = new List<RouteTab> { new("Known route", null, Url.Action(nameof(Route), new { id = r.PublicKey, route = 0 })!, selected == 0) };
+        tabs.AddRange(r.Heard.Select((h, i) => new RouteTab($"Message · {RouteSteps.Hops(h.Copy.Hops.Count)}", h.Copy.ReceivedAt,
+            Url.Action(nameof(Route), new { id = r.PublicKey, route = i + 1 })!, selected == i + 1)));
+
+        List<RouteStep> steps;
+        string? signal = null, note;
+        if (selected == 0)
+        {
+            steps = RouteSteps.From(r.Contact, r.KnownRoute, r.Self, r.KnownRouteLastLegKm, ContactUrl);
+            note = !r.HasKnownRoute
+                ? $"The radio knows no route to {r.Contact.Name}, so messages to it flood. Its latest messages show how they reached you."
+                : r.KnownRoute.Count == 0
+                    ? $"{r.Contact.Name} is in direct range: messages to it go straight there."
+                    : $"The route the radio uses to reach {r.Contact.Name}, drawn from {r.Contact.Name}'s side. It's known, not measured: Trace route measures each hop now.";
+        }
+        else
+        {
+            var copy = r.Heard[selected - 1].Copy;
+            steps = RouteSteps.From(r.Contact, copy.Hops, r.Self, copy.LastLegKm, ContactUrl);
+            signal = RouteSteps.Signal(copy);
+            note = copy.Flood ? null : "It came by a direct route. A direct packet's path is used up on the way, so the repeaters aren't known.";
+        }
+        return View("Route", new RouteViewModel($"Route to {r.Contact.Name}", r.HasKnownRoute ? $"Known route: {RouteSteps.Hops(r.KnownRoute.Count)}" : "No known route (floods)",
+            detailsUrl, $"Back to {r.Contact.Name}", tabs, steps, signal, note, web.Value.MapTileUrl, web.Value.MapAttribution, r.PublicKey,
+            Lines: selected > 0 || r.HasKnownRoute, FarEnd: selected == 0 ? "Contact" : "Sender"));
+    }
+
     public async Task<IActionResult> Index(bool removed, CancellationToken ct)
     {
         ViewData["ShowRemoved"] = removed;
@@ -197,9 +234,37 @@ public sealed class ChannelsController(MeshApiClient api) : WebController
 /// Chats. Server-rendered for now: the list, a thread, and a send form (post/redirect/get).
 /// Phase 6 makes this live with SignalR.
 /// </summary>
-public sealed class MessagesController(MeshApiClient api) : WebController
+public sealed class MessagesController(MeshApiClient api, Microsoft.Extensions.Options.IOptions<WebOptions> web) : WebController
 {
     public async Task<IActionResult> Index(CancellationToken ct) => View(await api.ConversationsAsync(ct));
+
+    /// <summary>
+    /// The routes a received message took: a map and a list of the hops, one heard copy at a time (<paramref name="copy"/>,
+    /// from 1). <paramref name="back"/> is the chat it was opened from.
+    /// </summary>
+    public async Task<IActionResult> Route(long id, int? copy, string? back, CancellationToken ct)
+    {
+        var route = await api.MessageRouteAsync(id, ct);
+        var backUrl = back is not null && Url.IsLocalUrl(back) ? back : Url.Action(nameof(Index))!;
+        var selected = route.Copies.FirstOrDefault(c => c.CopyNumber == copy) ?? (route.Copies.Count > 0 ? route.Copies[0] : null);
+        var tabs = route.Copies.Select(c => new RouteTab($"Copy {c.CopyNumber} · {RouteSteps.Hops(c.Hops.Count)}", c.ReceivedAt,
+            Url.Action(nameof(Route), new { id, copy = c.CopyNumber, back = backUrl })!, c == selected)).ToList();
+        var steps = RouteSteps.From(route.Sender, selected?.Hops ?? [], route.Self, selected?.LastLegKm, ContactUrl);
+        string? note = selected switch
+        {
+            null => "No copy of this message was heard, so its route isn't known. Routes are recorded for messages received " +
+                    "while the website's radio is connected, from this version on.",
+            { Flood: false } => "It came by a direct route. A direct packet's path is used up on the way, so the repeaters aren't known.",
+            _ when route.Sender is { Latitude: null } => $"{route.Sender.Name} shares no location, so the line starts at the first repeater.",
+            _ => null,
+        };
+        var from = route.Sender?.Name ?? "a message";
+        var subtitle = route.Copies.Count switch { 0 => "Not heard", 1 => "Heard once", var n => $"Heard {n} times" };
+        return View("Route", new RouteViewModel($"Route of {(route.Sender is null ? "a message" : $"a message from {from}")}", subtitle,
+            backUrl, "Back to the chat", tabs, steps, selected is null ? null : RouteSteps.Signal(selected), note, web.Value.MapTileUrl, web.Value.MapAttribution));
+    }
+
+    private string ContactUrl(string key) => Url.Action("Details", "Contacts", new { id = key })!;
 
     public async Task<IActionResult> Channel(byte id, long? before, CancellationToken ct)
     {

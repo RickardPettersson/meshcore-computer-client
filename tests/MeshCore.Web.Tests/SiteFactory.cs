@@ -22,7 +22,10 @@ public sealed class SiteFactory : IDisposable
 
     internal bool UseSimulator { get; init; }
 
-    public ApiFactory Api => _api ??= new ApiFactory { Radio = Radio, ImageHost = ImageHost, Settings = Settings, UseSimulator = UseSimulator };
+    /// <summary>How often the simulator receives a message (default: once an hour, so never during a test).</summary>
+    internal TimeSpan SimulatorInterval { get; init; } = TimeSpan.FromHours(1);
+
+    public ApiFactory Api => _api ??= new ApiFactory { Radio = Radio, ImageHost = ImageHost, Settings = Settings, UseSimulator = UseSimulator, SimulatorInterval = SimulatorInterval };
 
     public WebOnlyFactory Web => _web ??= new WebOnlyFactory(Api) { Settings = Settings };
 
