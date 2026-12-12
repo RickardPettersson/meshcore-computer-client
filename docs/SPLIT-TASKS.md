@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 16 |
+| ✅ done | 17 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 6 |
+| ⬜ to do | 5 |
 | — removed | 2 |
 
 ---
@@ -675,13 +675,45 @@ Was the certificate security test suite; replaced by S-16.
 
 ## Phase 9D: Ship v2.0.0
 
-### S-19 ⬜ Packaging and release workflow
+### S-19 ✅ Packaging and release workflow (`14923ab`)
 - `build/package.ps1` puts both apps in one package per platform (`api/` and `web/` folders, single-file each), plus
   `start-platform.ps1` (and a `start-platform.sh` for Linux and macOS).
 - `release.yml` smoke-tests both: `--self-check`, then start both with the simulator and load `/healthz` and
   the sign-in page through the website, after setting the website password on both sides.
 
 **Done when:** a test tag (`v2.0.0-test.1`, only when asked) produces all packages and the smoke tests pass.
+
+**Result:**
+- The package layout (`api/` and `web/`, single-file each, plus meshcore-cli and the docs) was already there from S-09.
+  New: **`start-platform.ps1` in every package**, and **`start-platform.sh`** for Linux and macOS, executable in the
+  `.tar.gz` (and in git).
+- **`start-platform.sh`** (bash 3.2 and newer, so macOS's own bash works): the same as the PowerShell script, in one
+  terminal. Release folder or repository; checks the ports; sets the website password up through a pipe when either
+  side has none it can use (`--new-website-password` for a new one); starts the API, waits for `/healthz`, then the
+  website; Ctrl+C or SIGTERM stops both. Options `--simulator`, `--radio`, `--port-offset`, `--no-browser`. Documented
+  in RUN-LOCAL.md.
+- **The smoke test** (`build/package.ps1`, run by `release.yml` on each platform's own runner) works on a copy of the
+  package, so the package never holds a password:
+  - `--self-check` for both programs;
+  - the website password set on both sides: on Windows with the `website-password --quiet | api-password --stdin`
+    pipe, then `--status` for both; on Linux and macOS `start-platform.sh --simulator` does it and starts both, as a
+    user runs it;
+  - `/healthz` with the simulator connected, the setup page through the website, then (after a script makes the Admin
+    on the API's own endpoint) the sign-in page;
+  - the copy's settings hold the password encrypted (`enc:v1:`), the package's hold none.
+  A local Windows run leaves the website's HTTPS off (it listens on the network and Windows Firewall would ask); on
+  GitHub Actions it is on.
+- `release.yml`: the header and the release notes describe the 2.0 package and its start scripts. The install guides
+  (still 1.x) are for S-20 and S-23.
+- **Tried by hand:**
+  - `package.ps1 -Version 2.0.0-dev.1` on Windows: the smoke test passed; the zip has `start-platform.ps1` and no
+    password, data or keys;
+  - a `linux-x64` package built on Windows: `start-platform.sh` and the three programs are mode 755;
+  - `start-platform.sh` in Git Bash, on a copy of the Windows package (small wrappers bound the website to 127.0.0.1):
+    the first run set the password up and started both (setup page through the website), SIGTERM stopped both; the
+    second run reused the password; a second copy while it ran was refused (ports in use).
+- **Not yet run:** the Linux and macOS smoke tests on GitHub's runners. They run on a manual Release run or a tag
+  (`v2.0.0-test.1`, only when asked).
 
 ### S-20 ⬜ Services and installers
 Optional: running as console apps (S-10) stays fully supported. Two services, `meshcore-api` and `meshcore-web`, with the website starting after the API:

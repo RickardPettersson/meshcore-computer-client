@@ -2,11 +2,12 @@
 
 > **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes what works today and is
 > kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. The two programs share a **website
-> password** that secures the link between them; `start-platform.ps1` sets it up (see
+> password** that secures the link between them; `start-platform.ps1` (or `start-platform.sh` on Linux and macOS) sets
+> it up (see
 > [The website password](#the-website-password-once)).
 
-From v2.0 the platform is two programs. Both run as ordinary **Windows console applications**: you start them, you
-see their log in the window, and Ctrl+C stops them. Running them as services comes later (task S-20).
+From v2.0 the platform is two programs. Both run as ordinary **console applications** (on Windows, Linux and macOS):
+you start them, you see their log in the window, and Ctrl+C stops them. Running them as services comes later (task S-20).
 
 | Program | What it does | Window shows |
 |---|---|---|
@@ -21,7 +22,7 @@ Phone / browser ──► MeshCore.Web (5080 / 5443) ──127.0.0.1:5082──�
 
 | | From a release (recommended) | From source (developers) |
 |---|---|---|
-| Computer | Windows 10 or 11, 64-bit | Windows 10 or 11 (Linux and macOS work with `-SameWindow`) |
+| Computer | Windows 10 or 11, 64-bit; or Linux / macOS ([below](#linux-and-macos-start-platformsh)) | Windows 10 or 11, Linux or macOS |
 | .NET | **Nothing**: both programs are self-contained | **.NET 10 SDK** (`dotnet --version` shows 10.x) |
 | Download | `MeshCoreComputerClient-<version>-win-x64.zip` from [Releases](https://github.com/RickardPettersson/meshcore-computer-client/releases), unpacked to a folder such as `C:\MeshCore` | `git clone https://github.com/RickardPettersson/meshcore-computer-client` |
 | Radio | A MeshCore companion running the **WiFi** companion firmware on your network (or USB). Only one program can use it at a time, so close the phone app's connection first. | Same, or the built-in simulator |
@@ -87,6 +88,23 @@ Options:
 | `-SameWindow` | Runs both programs in this one window, and one Ctrl+C stops both. The console chat is off then (one keyboard, two programs). |
 | `-NoBrowser` | Doesn't open the browser |
 | `-PortOffset 10000` | Adds 10000 to all four ports (15080, 15443, 15081, 15082), for example to try 2.0 while 1.x still runs |
+| `-NewWebsitePassword` | Makes a new website password for both programs before starting them |
+
+### Linux and macOS: `start-platform.sh`
+
+The Linux and macOS packages (`.tar.gz`) have **`start-platform.sh`**, which does the same in a terminal; it also works
+in the repository (with the .NET 10 SDK). Unpack with `tar` (it keeps the programs executable), then, in that folder:
+
+```bash
+./start-platform.sh --simulator      # try it without a radio first
+./start-platform.sh                  # the radio in api/appsettings.json
+```
+
+Both programs run in that terminal, and **Ctrl+C stops both**. It needs `curl` (to see when the programs are up). The
+options are the same as above, written the Unix way: `--simulator`, `--radio <address>` (for example
+`192.168.1.212:5000` or `/dev/ttyUSB0`), `--port-offset <n>`, `--new-website-password`, `--no-browser`, `--help`.
+On macOS, after a download in the browser, see [install-macos.md](install-macos.md) for the one command that lets
+unsigned-by-Apple programs run. `start-platform.ps1` works there too if PowerShell is installed.
 
 ## Starting them by hand
 
