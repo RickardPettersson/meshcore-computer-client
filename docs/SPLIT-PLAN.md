@@ -44,7 +44,7 @@ src/
 tests/
 ├─ MeshCore.Api.Tests/    API tests (moved from MeshCore.Host.Tests)
 ├─ MeshCore.Web.Tests/    page tests, with the API running in-process behind the website
-└─ MeshCore.Security.Tests/  the connection between the apps: website password, token audiences, pinning, lockout
+└─ MeshCore.Security.Tests/  both programs as processes, attacked over loopback: website password, tokens, lockout, logs
 ```
 
 `MeshCore.Host` is deleted once both new apps run (task S-09). Rules that an architecture test enforces (task S-03):

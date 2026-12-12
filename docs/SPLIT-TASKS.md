@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 15 |
+| ✅ done | 16 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 7 |
+| ⬜ to do | 6 |
 | — removed | 2 |
 
 ---
@@ -620,7 +620,7 @@ fails with a clear message; a LAN bind over plain HTTP stops startup with a clea
 - **Tests:** 383 pass, 23 of them new (`EndpointBindingTests`, the website's link and thumbprint tests, and an
   end-to-end test over real sockets: the right pin works for pages and the relay's WebSocket; another pin, or none,
   gets the certificate page).
-### S-16 ⬜ Security test suite *(parallel with S-12 … S-15, finished last)*
+### S-16 ✅ Security test suite *(parallel with S-12 … S-15, finished last)* (`0bf52ef`)
 `MeshCore.Security.Tests` runs both programs on real loopback sockets. It covers:
 - no password, a wrong password, a wrong username, an empty password;
 - the password alone on user endpoints;
@@ -633,6 +633,37 @@ fails with a clear message; a LAN bind over plain HTTP stops startup with a clea
   (startup refuses).
 
 **Done when:** all pass in CI on Windows and Linux.
+
+**Result:**
+- **`MeshCore.Security.Tests`** starts the real programs as their own processes (`dotnet MeshCore.Api.dll` and
+  `dotnet MeshCore.Web.dll` from the test output folder), each in a folder of its own with its own `appsettings.json`
+  and data folder, on loopback ports. Each attack comes from its own `127.0.0.x` address, so a block it causes never
+  touches the website on `127.0.0.1`. Programs a failed test leaves running are stopped when the run ends.
+- **Covered:**
+  - the internal endpoint with no password, a wrong one, an empty one, a wrong username, a malformed header or the
+    password as a bearer token: 401, and `/healthz` is all there is;
+  - the website password alone on user endpoints (device, contacts, channels and a channel's secret, conversations,
+    users, `auth/me`): 401;
+  - tokens replayed across endpoints, both ways, in `Authorization`, in `X-MeshCore-User` and in the hub's query string;
+  - an account locked by five wrong passwords, even for the right one, and unlocked when the lockout ends
+    (`Auth:LockoutDuration` is 3 seconds in the test);
+  - five wrong website passwords block that address (429, `Retry-After` five minutes) while the website carries on;
+    that the block ends is one test with the API in the test process and its clock moved forward;
+  - a forged `X-MeshCore-Client-IP`: the sign-in limit still applies, and only the real address is logged;
+  - encrypted settings in both programs: a value from another key ring and a broken `enc:v1:` value stop startup
+    (exit code 1, the value isn't shown), and a plain password is encrypted in the file on start;
+  - unsafe addresses refused at startup (the scripts' port on `0.0.0.0` over HTTP or HTTPS, the website's port on
+    `0.0.0.0`, `[::]` or a LAN address over HTTP, the website's `http://` to another computer), before anything is bound;
+  - a pinned thumbprint that doesn't match: the certificate page, and no password reached the API; the right one works;
+  - after a full run (a script, a user changing their password, live updates by token and through the website's relay,
+    a browser signing in and out, wrong guesses of each kind), no password, token, part of a token, or cookie is in
+    any log file or on either console.
+- **Found and fixed:** with ASP.NET's own logging turned up to Information, as people do when troubleshooting, request
+  addresses put a script's live-update token (`?access_token=`) in the log file. The shipped settings keep that logging
+  at Warning, so it didn't happen by default. Now every log event is masked (`LogRedaction`: `access_token=***`), and
+  the leak test runs with that logging at Information.
+- **CI:** a new Linux job runs the security suite; `build/test.ps1` takes a test project's path.
+- **Tests:** 413 pass on Windows, 30 of them new.
 
 ### S-17 — Removed
 Was "Rotation, revocation and hardening" for certificates. Changing the password is in S-14, hardening in S-14 and S-15.
