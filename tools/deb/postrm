@@ -1,12 +1,17 @@
 #!/bin/sh
-# "apt remove" keeps your data (messages, users, keys, certificates) in /var/lib/meshcore-computer-client.
-# "apt purge" deletes it, and the settings in /etc/meshcore-computer-client.
+# "apt remove" keeps your data (messages, users, keys, certificates) in /var/lib/meshcore-computer-client and your
+# settings in /etc/meshcore-computer-client. "apt purge" deletes both, and the two service accounts.
 set -e
 
 NAME=meshcore-computer-client
 
 if [ "$1" = "purge" ]; then
     rm -rf "/var/lib/$NAME" "/etc/$NAME"
+    for user in meshcore-api meshcore-web; do
+        if getent passwd "$user" >/dev/null 2>&1; then
+            userdel "$user" || true
+        fi
+    done
 fi
 
 if [ -d /run/systemd/system ]; then

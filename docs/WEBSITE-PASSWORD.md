@@ -1,8 +1,8 @@
 # Connect the website to the API: the website password (v2.0)
 
 > Applies from v2.0. The design is in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link); tasks
-> S-11 to S-15 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it. **Still to come:** the full two-computer guide (S-22) and
-> the installers doing this for a Windows service (S-20).
+> S-11 to S-15 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it, and S-20 made the service installers set it up. **Still to
+> come:** the full two-computer guide (S-22).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own
@@ -191,7 +191,7 @@ Generating one is better.
 | API: "Too many wrong website passwords from 192.168.1.50" | Something kept trying wrong passwords. That address is blocked for 5 minutes. If it's your own website, fix its password. |
 | "The API's certificate doesn't match" | `Web:Api:CertificateThumbprint` isn't the API's. Compare with `MeshCore.Api website-password --thumbprint` on the API's computer. If they differ, give the website the right one; if the API's own is the one shown as "expected", something else answers at `Web:ApiBaseUrl`. |
 | API won't start: "listens on the network over plain HTTP" | Use `https://` for `Kestrel:Endpoints:Internal:Url`, or `127.0.0.1` when the website runs on the same computer. |
-| Running as a Windows service | Run the commands **as the service's account**, or let the installer do it (task S-20): a value encrypted by your own user can't be read by the service. |
+| Running as services | Let the installer do it: `install-windows-service.ps1 -NewWebsitePassword`, the `.deb`'s `configure-services.sh new-website-password`, or `install-macos-service.sh --new-website-password` ([install guides](install-windows.md)). Doing it by hand: run the commands **as each service's account**, since a value encrypted by your own user can't be read by the service. |
 
 ## How safe is it
 

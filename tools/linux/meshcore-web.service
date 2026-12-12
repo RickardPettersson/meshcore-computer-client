@@ -1,0 +1,38 @@
+# MeshCore.Web as a systemd service (Ubuntu, Debian, Raspberry Pi OS): the website for browsers and phones. It has no
+# radio and no database; it reaches meshcore-api on this computer with the website password.
+# Installed by the .deb, or from the .tar.gz by service/install-linux-service.sh.
+# Settings: /etc/meshcore-computer-client/web/appsettings.json    Data and logs: /var/lib/meshcore-computer-client/web
+# Change something without editing this file: sudo systemctl edit meshcore-web
+[Unit]
+Description=MeshCore website (pages for browsers and phones, through meshcore-api)
+Documentation=https://github.com/RickardPettersson/meshcore-computer-client/blob/main/docs/install-linux.md
+After=network-online.target meshcore-api.service
+Wants=network-online.target meshcore-api.service
+
+[Service]
+Type=notify
+User=meshcore-web
+Group=meshcore-web
+WorkingDirectory=/etc/meshcore-computer-client/web
+ExecStart=/opt/meshcore-computer-client/web/MeshCore.Web
+StateDirectory=meshcore-computer-client/web
+StateDirectoryMode=0750
+Environment=DOTNET_ENVIRONMENT=Production
+Environment=Web__DataDirectory=/var/lib/meshcore-computer-client/web
+# The pages' files stay with the program; the settings folder is only the content root.
+Environment=ASPNETCORE_WEBROOT=/opt/meshcore-computer-client/web/wwwroot
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/meshcore-computer-client/web/.net
+Restart=on-failure
+RestartSec=10
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

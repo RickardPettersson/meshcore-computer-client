@@ -47,3 +47,38 @@ jobs:
       - name: Security tests
         shell: pwsh
         run: ./build/test.ps1 tests/MeshCore.Security.Tests
+
+  # The two services (S-20): build the package for the runner's platform, then install, check, update and uninstall
+  # them there (build/test-install.ps1). Windows services, the .deb and the .tar.gz installer on Ubuntu (PC and ARM,
+  # like a Raspberry Pi), and LaunchAgents on macOS.
+  installers:
+    name: install ${{ matrix.runtime }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runtime: win-x64, os: windows-latest }
+          - { runtime: linux-x64, os: ubuntu-latest }
+          - { runtime: linux-arm64, os: ubuntu-24.04-arm }
+          - { runtime: osx-arm64, os: macos-latest }
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Package and install test
+        shell: pwsh
+        run: |
+          try {
+            ./build/package.ps1 -Version "0.0.0-ci.${{ github.run_number }}" -Runtime ${{ matrix.runtime }} -SkipTests -TestInstall
+          } catch {
+            $where = ($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join ' <- '
+            Write-Host "::error title=${{ matrix.runtime }} install test failed::$($_.Exception.Message) [$where]"
+            throw
+          }

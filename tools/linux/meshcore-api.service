@@ -1,0 +1,38 @@
+# MeshCore.Api as a systemd service (Ubuntu, Debian, Raspberry Pi OS): the radio connection, the data and the REST API.
+# Installed by the .deb, or from the .tar.gz by service/install-linux-service.sh.
+# Settings: /etc/meshcore-computer-client/api/appsettings.json    Data and logs: /var/lib/meshcore-computer-client/api
+# Change something without editing this file: sudo systemctl edit meshcore-api
+[Unit]
+Description=MeshCore API (the companion radio, its data and the REST API)
+Documentation=https://github.com/RickardPettersson/meshcore-computer-client/blob/main/docs/install-linux.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=meshcore-api
+Group=meshcore-api
+# The settings folder is the program's content root: appsettings.json, plus appsettings.Local.json with the website
+# password (encrypted with the keys in the data folder).
+WorkingDirectory=/etc/meshcore-computer-client/api
+ExecStart=/opt/meshcore-computer-client/api/MeshCore.Api
+StateDirectory=meshcore-computer-client/api
+StateDirectoryMode=0750
+Environment=DOTNET_ENVIRONMENT=Production
+Environment=MeshCore__DataDirectory=/var/lib/meshcore-computer-client/api
+Environment=MeshCore__ConsoleChat=false
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/meshcore-computer-client/api/.net
+Restart=on-failure
+RestartSec=10
+
+# It only writes to its data folder. (No PrivateDevices: USB radios are serial devices.)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

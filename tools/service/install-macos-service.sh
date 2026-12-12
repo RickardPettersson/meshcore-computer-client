@@ -1,54 +1,103 @@
 #!/bin/sh
-# Starts MeshCore Computer Client automatically when you log in to your Mac (a launchd LaunchAgent, no sudo needed).
+# Starts MeshCore automatically when you log in to your Mac: two launchd LaunchAgents, meshcore-api and meshcore-web
+# (no sudo needed). They run the programs where you unpacked them, so keep that folder.
 #
-#   ./service/install-macos-service.sh              run it from the folder you unpacked (and keep the app there)
-#   ./service/install-macos-service.sh --uninstall  stop it and remove the LaunchAgent (keeps the app and its data)
+#   ./service/install-macos-service.sh                          install, or update after unpacking a newer version here
+#   ./service/install-macos-service.sh --radio 192.168.1.212:5000   also set the radio (or --radio simulator)
+#   ./service/install-macos-service.sh --new-website-password   with a new website password for both
+#   ./service/install-macos-service.sh --uninstall              stop both and remove the LaunchAgents (keeps the folder)
 #
-# It also removes the "downloaded from the internet" quarantine flag from the app folder, so macOS lets it start.
+# Both run as you, so the website password is set up the same way as start-platform.sh does it: the API makes it and
+# the website stores it, encrypted on both sides, through a pipe. It also removes the "downloaded from the internet"
+# flag from the folder, so macOS lets the programs start. See docs/install-macos.md.
 set -eu
 
-LABEL=meshcore-computer-client
-PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
+AGENTS="$HOME/Library/LaunchAgents"
 DOMAIN="gui/$(id -u)"
 
-if [ "${1:-}" = "--uninstall" ]; then
-    launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-    rm -f "$PLIST"
-    echo "Removed. The app and its data are still in $APP_DIR."
-    exit 0
-fi
+uninstall() {
+    for label in meshcore-web meshcore-api; do
+        launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
+        rm -f "$AGENTS/$label.plist"
+    done
+}
 
-if [ ! -f "$APP_DIR/MeshCore.Host" ]; then
-    echo "MeshCore.Host not found in $APP_DIR. Run this script from the unpacked release folder." >&2
-    exit 1
-fi
+radio=""; new_password=false
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --uninstall) uninstall; echo "Removed. The programs and their data are still in $APP_DIR."; exit 0 ;;
+        --radio) [ $# -ge 2 ] || { echo "--radio needs an address" >&2; exit 2; }; radio="$2"; shift ;;
+        --new-website-password) new_password=true ;;
+        *) echo "Unknown option: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
 
+for file in api/MeshCore.Api web/MeshCore.Web; do
+    [ -f "$APP_DIR/$file" ] || { echo "$file not found in $APP_DIR. Run this script from the unpacked release folder." >&2; exit 1; }
+done
 xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
-chmod +x "$APP_DIR/MeshCore.Host" "$APP_DIR/meshcore-cli"
+chmod +x "$APP_DIR/api/MeshCore.Api" "$APP_DIR/web/MeshCore.Web"
+[ -f "$APP_DIR/meshcore-cli" ] && chmod +x "$APP_DIR/meshcore-cli"
 
-mkdir -p "$HOME/Library/LaunchAgents"
-cat > "$PLIST" <<EOF
+# Stop the old ones first (an update, or a new password: both need a restart).
+uninstall
+
+if [ -n "$radio" ]; then
+    # MeshCore:Connection in the API's settings (the first "Connection" value in the file).
+    sed -i '' -E "1,/\"Connection\"[[:space:]]*:/ s|(\"Connection\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"|\1\"$radio\"|" "$APP_DIR/api/appsettings.json"
+    echo "Radio: $radio"
+fi
+
+# --status: 0 = a password it can use, 3 = none, 4 = one it can't use. Nothing secret is printed.
+api() { (cd "$APP_DIR/api" && ./MeshCore.Api "$@"); }
+web() { (cd "$APP_DIR/web" && ./MeshCore.Web "$@"); }
+api_ok=0; web_ok=0
+api website-password --status >/dev/null 2>&1 || api_ok=$?
+web api-password --status >/dev/null 2>&1 || web_ok=$?
+if [ "$new_password" = true ] || [ "$api_ok" != 0 ] || [ "$web_ok" != 0 ]; then
+    api website-password --quiet | web api-password --stdin >/dev/null
+    api_ok=0; web_ok=0
+    api website-password --status >/dev/null 2>&1 || api_ok=$?
+    web api-password --status >/dev/null 2>&1 || web_ok=$?
+    if [ "$api_ok" != 0 ] || [ "$web_ok" != 0 ]; then
+        echo "Setting up the website password didn't work (API: $api_ok, website: $web_ok). See docs/WEBSITE-PASSWORD.md." >&2
+        exit 1
+    fi
+    echo "The website password is set up: both programs have it, encrypted. It isn't shown anywhere."
+fi
+
+mkdir -p "$AGENTS"
+for part in api web; do
+    label=meshcore-$part
+    program=$( [ "$part" = api ] && echo MeshCore.Api || echo MeshCore.Web )
+    mkdir -p "$APP_DIR/$part/data"
+    cat > "$AGENTS/$label.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key><string>$LABEL</string>
-    <key>ProgramArguments</key><array><string>$APP_DIR/MeshCore.Host</string></array>
-    <key>WorkingDirectory</key><string>$APP_DIR</string>
-    <key>EnvironmentVariables</key><dict><key>DOTNET_ENVIRONMENT</key><string>Production</string></dict>
+    <key>Label</key><string>$label</string>
+    <key>ProgramArguments</key><array><string>$APP_DIR/$part/$program</string></array>
+    <key>WorkingDirectory</key><string>$APP_DIR/$part</string>
+    <key>EnvironmentVariables</key><dict>
+        <key>DOTNET_ENVIRONMENT</key><string>Production</string>
+        <key>MeshCore__ConsoleChat</key><string>false</string>
+    </dict>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
     <key>ThrottleInterval</key><integer>10</integer>
     <key>StandardOutPath</key><string>/dev/null</string>
-    <key>StandardErrorPath</key><string>$APP_DIR/data/launchd-errors.log</string>
+    <key>StandardErrorPath</key><string>$APP_DIR/$part/data/launchd-errors.log</string>
 </dict>
 </plist>
 EOF
+done
+# The API first; the website waits for it by itself (its pages say so until the API answers).
+launchctl bootstrap "$DOMAIN" "$AGENTS/meshcore-api.plist"
+launchctl bootstrap "$DOMAIN" "$AGENTS/meshcore-web.plist"
 
-mkdir -p "$APP_DIR/data"
-launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-launchctl bootstrap "$DOMAIN" "$PLIST"
-
-echo "Installed: it runs now and every time you log in. Open http://localhost:5080"
-echo "Logs: $APP_DIR/data/logs    Restart after changing appsettings.json: launchctl kickstart -k $DOMAIN/$LABEL"
+echo "Installed: meshcore-api and meshcore-web run now and every time you log in. Open http://localhost:5080"
+echo "Logs: $APP_DIR/api/data/logs and $APP_DIR/web/data/logs"
+echo "After changing a settings file: launchctl kickstart -k $DOMAIN/meshcore-api (or meshcore-web)"

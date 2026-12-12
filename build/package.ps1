@@ -14,7 +14,10 @@
     script makes the Admin, the sign-in page, loaded through the website. On Linux and macOS start-platform.sh does
     the password and the starting, as a user would run it.
 
-    Until S-20 (two services) the package has no service scripts and Linux gets no .deb.
+    Services (S-20): every package has a service/ folder with the installer for its platform (two services,
+    meshcore-api and meshcore-web). Linux builds made where dpkg-deb exists (the Linux release runners) also get a
+    .deb for Ubuntu, Debian and Raspberry Pi OS. -TestInstall then installs the services on THIS computer, checks
+    them, updates them and uninstalls them (build/test-install.ps1): meant for the CI and release runners.
 
 .EXAMPLE
     ./build/package.ps1 -Version 1.0.0                       # Windows x64
@@ -26,7 +29,9 @@ param(
     [ValidateSet("win-x64", "linux-x64", "linux-arm64", "osx-x64", "osx-arm64")] [string] $Runtime = "win-x64",
     [string] $OutputDir = "artifacts/release",
     [switch] $SkipTests,
-    [switch] $SkipSmokeTest
+    [switch] $SkipSmokeTest,
+    # Install, check, update and uninstall the services on this computer (needs admin or sudo; for CI runners).
+    [switch] $TestInstall
 )
 
 $ErrorActionPreference = "Stop"
@@ -99,6 +104,11 @@ Copy-Item "README.md", "LICENSE" $stage
 # a bash one for Linux and macOS, where PowerShell usually isn't installed.
 Copy-Item "start-platform.ps1" $stage
 if (-not $isWindowsBuild) { Copy-Item "start-platform.sh" $stage }
+# The services' installer for this platform (docs/install-*.md). Linux: the same units and setup script as the .deb.
+New-Item -ItemType Directory -Force -Path "$stage/service" | Out-Null
+if ($isWindowsBuild) { Copy-Item "tools/service/install-windows-service.ps1" "$stage/service" }
+elseif ($isMacBuild) { Copy-Item "tools/service/install-macos-service.sh" "$stage/service" }
+else { Copy-Item "tools/service/install-linux-service.sh", "tools/linux/*" "$stage/service" }
 
 # A release must never ship someone's data, keys or users.
 $leaks = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match '\.(db|pfx|key)$' -or $_.Name -eq 'appsettings.auth.json' -or $_.Name -eq 'appsettings.Local.json' }
@@ -280,6 +290,84 @@ if ($SkipSmokeTest) {
 
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
+# ---- .deb (Ubuntu, Debian, Raspberry Pi OS) ---------------------------------------------------------------------------
+# Built where dpkg-deb exists (the Linux release runners). Layout: programs in /opt, settings in /etc/<package>/{api,web}
+# (conffiles, kept on upgrade), data in /var/lib/<package>/{api,web}, two systemd services, meshcore-cli on the PATH.
+function Write-Unix([string] $path, [string] $text) {
+    [System.IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"), (New-Object System.Text.UTF8Encoding $false))
+}
+
+$debArch = @{ "linux-x64" = "amd64"; "linux-arm64" = "arm64" }[$Runtime]
+$deb = $null
+if ($debArch -and (Get-Command dpkg-deb -ErrorAction SilentlyContinue)) {
+    $package = "meshcore-computer-client"
+    $debVersion = $Version -replace '-', '~' # 2.0.0-beta.1 → 2.0.0~beta.1, which Debian sorts before 2.0.0
+    $tree = Join-Path $root "artifacts/stage/deb-$name"
+    Write-Host "==> Stage ${package}_${debVersion}_$debArch.deb"
+    Remove-Item $tree -Recurse -Force -ErrorAction SilentlyContinue
+    $opt = "$tree/opt/$package"
+    $etc = "$tree/etc/$package"
+    $doc = "$tree/usr/share/doc/$package"
+    foreach ($dir in "$opt/api", "$opt/web", "$etc/api", "$etc/web", $doc, "$tree/usr/bin", "$tree/usr/lib/systemd/system", "$tree/DEBIAN") {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
+    foreach ($part in "api", "web") {
+        Copy-Item "$stage/$part/*" "$opt/$part" -Recurse -Exclude "appsettings.json"
+        Copy-Item "$stage/$part/appsettings.json" "$etc/$part/appsettings.json"
+    }
+    Copy-Item "$stage/meshcore-cli" $opt
+    Copy-Item "tools/linux/configure-services.sh" $opt
+    ln -s "/opt/$package/meshcore-cli" "$tree/usr/bin/meshcore-cli"
+    Copy-Item "tools/linux/meshcore-api.service", "tools/linux/meshcore-web.service" "$tree/usr/lib/systemd/system/"
+    Copy-Item "README.md", "docs/*.md" $doc
+    Write-Unix "$doc/copyright" (@"
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: MeshCore Computer Client
+Source: https://github.com/RickardPettersson/meshcore-computer-client
+
+Files: *
+License: MIT
+
+"@ + (Get-Content LICENSE -Raw))
+
+    foreach ($script in "postinst", "prerm", "postrm") { Copy-Item "tools/deb/$script" "$tree/DEBIAN/$script" }
+    Write-Unix "$tree/DEBIAN/conffiles" "/etc/$package/api/appsettings.json`n/etc/$package/web/appsettings.json`n"
+    $sizeKb = [math]::Ceiling(((Get-ChildItem $tree -Recurse -File | Where-Object { $_.FullName -notlike "*DEBIAN*" } | Measure-Object Length -Sum).Sum) / 1KB)
+    # Self-contained .NET needs only the C/C++ runtime, ICU (text handling) and OpenSSL (HTTPS) from the system; the
+    # setup script needs useradd (passwd) and runuser (util-linux).
+    $icu = (78, 77, 76, 75, 74, 73, 72, 71, 70, 69, 68, 67, 66, 65, 63, 60 | ForEach-Object { "libicu$_" }) -join " | "
+    Write-Unix "$tree/DEBIAN/control" @"
+Package: $package
+Version: $debVersion
+Architecture: $debArch
+Maintainer: Rickard Pettersson <RickardPettersson@users.noreply.github.com>
+Installed-Size: $sizeKb
+Depends: libc6, libgcc-s1 | libgcc1, libstdc++6, $icu, libssl3t64 | libssl3 | libssl1.1, ca-certificates, passwd, util-linux
+Section: hamradio
+Priority: optional
+Homepage: https://github.com/RickardPettersson/meshcore-computer-client
+Description: Computer client for MeshCore companion radios
+ Connects to a MeshCore companion radio over WiFi or USB, stores messages,
+ contacts and channels, and serves a website for phones and desktops on your
+ network plus a REST API. Runs as two services: meshcore-api (the radio, the
+ data and the REST API) and meshcore-web (the website).
+ .
+ Settings: /etc/meshcore-computer-client/{api,web}/appsettings.json
+ Data: /var/lib/meshcore-computer-client/{api,web}
+
+"@
+
+    chmod -R u=rwX,go=rX $tree
+    chmod 755 "$opt/api/MeshCore.Api" "$opt/web/MeshCore.Web" "$opt/meshcore-cli" "$opt/configure-services.sh" `
+        "$tree/DEBIAN/postinst" "$tree/DEBIAN/prerm" "$tree/DEBIAN/postrm"
+    $deb = Join-Path $OutputDir "${package}_${debVersion}_$debArch.deb"
+    Remove-Item $deb -ErrorAction SilentlyContinue
+    Invoke-Step "Build $(Split-Path $deb -Leaf)" { dpkg-deb --root-owner-group -Zxz --build $tree $deb | Out-Host }
+    Invoke-Step "Check $(Split-Path $deb -Leaf)" { dpkg-deb --info $deb | Out-Host }
+} elseif ($debArch) {
+    Write-Host "==> .deb skipped: no dpkg-deb here (it's built on the Linux release runners)"
+}
+
 # ---- Archive --------------------------------------------------------------------------------------------------------
 if ($isWindowsBuild) {
     $archive = Join-Path $OutputDir "$name.zip"
@@ -289,7 +377,8 @@ if ($isWindowsBuild) {
     # Everything under one folder, with both programs and meshcore-cli executable.
     $archive = Join-Path $OutputDir "$name.tar.gz"
     Remove-Item $archive -ErrorAction SilentlyContinue
-    $executables = @("api/MeshCore.Api", "web/MeshCore.Web", "meshcore-cli", "start-platform.sh")
+    $executables = @("api/MeshCore.Api", "web/MeshCore.Web", "meshcore-cli", "start-platform.sh") +
+        @(Get-ChildItem "$stage/service" -Filter *.sh | ForEach-Object { "service/$($_.Name)" })
     Invoke-Step "Pack $name.tar.gz" { dotnet run (Join-Path $PSScriptRoot "pack-tar.cs") -- $stage $archive $name @executables }
 }
 $archiveName = Split-Path $archive -Leaf
@@ -298,6 +387,21 @@ Set-Content -Path "$archive.sha256" -Value "$hash  $archiveName" -Encoding ascii
 
 Write-Host "==> $archive ($([math]::Round((Get-Item $archive).Length / 1MB, 1)) MB)"
 Write-Host "    SHA-256 $hash"
+if ($deb) {
+    $debName = Split-Path $deb -Leaf
+    $debHash = (Get-FileHash $deb -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -Path "$deb.sha256" -Value "$debHash  $debName" -Encoding ascii -NoNewline
+    Write-Host "==> $deb ($([math]::Round((Get-Item $deb).Length / 1MB, 1)) MB)"
+    Write-Host "    SHA-256 $debHash"
+}
+
+# ---- Install test: the services on this computer ---------------------------------------------------------------------
+if ($TestInstall) {
+    if ($hostRuntime -ne $Runtime) { throw "-TestInstall needs a $Runtime computer (this is $hostRuntime)" }
+    $testArgs = @{ Runtime = $Runtime; Stage = $stage }
+    if ($deb) { $testArgs.Deb = $deb }
+    & (Join-Path $PSScriptRoot "test-install.ps1") @testArgs
+}
 if ($env:GITHUB_OUTPUT) {
     "archive=$archive" >> $env:GITHUB_OUTPUT
     "name=$name" >> $env:GITHUB_OUTPUT

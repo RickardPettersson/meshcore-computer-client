@@ -7,7 +7,8 @@
 > [The website password](#the-website-password-once)).
 
 From v2.0 the platform is two programs. Both run as ordinary **console applications** (on Windows, Linux and macOS):
-you start them, you see their log in the window, and Ctrl+C stops them. Running them as services comes later (task S-20).
+you start them, you see their log in the window, and Ctrl+C stops them. To run them as two services that start with the
+computer instead, see the install guide for [Windows](install-windows.md), [Linux](install-linux.md) or [macOS](install-macos.md).
 
 | Program | What it does | Window shows |
 |---|---|---|

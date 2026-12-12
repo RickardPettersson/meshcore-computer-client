@@ -133,8 +133,10 @@ cd meshcore-computer-client
 
 It needs PowerShell. The package goes in `artifacts/release/`, and unpacked in `artifacts/stage/<name>/`: the API in
 `api/` (`MeshCore.Api.exe` or `MeshCore.Api`, with its `appsettings.json`), the website in `web/` (`MeshCore.Web`, its
-`appsettings.json` and the `wwwroot` folder), and `meshcore-cli`. Build macOS packages on a Mac so they get signed. Since
-v2.0 development there's no `.deb` until the two services are done (task S-20 in [SPLIT-TASKS.md](SPLIT-TASKS.md)).
+`appsettings.json` and the `wwwroot` folder), `meshcore-cli`, the start scripts and `service/` (the installer for the two
+services). Build macOS packages on a Mac so they get signed. The `.deb` is built only on Linux (it needs `dpkg-deb`).
+`-TestInstall` also installs, checks, updates and uninstalls the services on that computer (it needs admin or sudo; it's
+meant for CI runners).
 
 ## Troubleshooting
 

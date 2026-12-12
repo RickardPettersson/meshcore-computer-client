@@ -3,6 +3,9 @@
 For Macs with Apple silicon (M1 and newer) or an Intel processor, on a macOS version Apple still updates. No .NET install needed.
 Other systems: [Windows](install-windows.md), [Linux](install-linux.md).
 
+MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
+(the website for browsers and phones). You can start them by hand, or have them start every time you log in.
+
 Which Mac? Apple menu → *About This Mac*: "Apple M…" means **osx-arm64**, "Intel" means **osx-x64**.
 
 ## 1. Download and unpack
@@ -17,9 +20,9 @@ tar -xzf MeshCoreComputerClient-<version>-osx-arm64.tar.gz --strip-components 1
 
 Optional: check the download with `shasum -a 256 -c <file>.sha256`.
 
-**Downloaded with a browser instead?** The app is signed, but not notarized by Apple (that needs a paid Apple developer account).
-So after a browser download, macOS says the app "can't be opened" or that it "can't check it for malicious software". Unpack it,
-then clear the flag once, in the app folder:
+**Downloaded with a browser instead?** The programs are signed, but not notarized by Apple (that needs a paid Apple developer
+account). So after a browser download, macOS says they "can't be opened" or that it "can't check them for malicious software".
+Unpack the file, then clear the flag once, in the folder:
 
 ```bash
 cd ~/MeshCore
@@ -30,56 +33,67 @@ The service script below does this for you too.
 
 ## 2. Set your radio
 
-Open `~/MeshCore/appsettings.json` (e.g. `open -e appsettings.json`) and set `MeshCore:Connection`. Use `192.168.1.212:5000` for WiFi,
-or the USB port, e.g. `/dev/cu.usbmodem1101` (`ls /dev/cu.usb*` lists them; `auto` finds one by itself). The other settings are in the
-[setup guide](SETUP.md#settings).
+Open `~/MeshCore/api/appsettings.json` (e.g. `open -e api/appsettings.json`) and set `MeshCore:Connection`. Use `192.168.1.212:5000`
+for WiFi, or the USB port, e.g. `/dev/cu.usbmodem1101` (`ls /dev/cu.usb*` lists them; `auto` finds one by itself). The other settings
+are in the [setup guide](SETUP.md#settings).
 
-## 3. First start
+## 3. Try it
 
 ```bash
 cd ~/MeshCore
-./MeshCore.Host
+./start-platform.sh
 ```
 
-macOS may ask whether to accept incoming network connections: allow it, so phones can reach the site. Open **http://localhost:5080**
-and continue with [first steps](SETUP.md#first-steps). Stop the app with Ctrl+C.
+The first time, it sets up the website password between the two programs (you never see or type it), then starts both and opens
+**http://localhost:5080**. macOS may ask whether to accept incoming network connections: allow it for MeshCore.Web, so phones can
+reach the site. Continue with [first steps](SETUP.md#first-steps). Ctrl+C stops both. More in [RUN-LOCAL](RUN-LOCAL.md).
 
 ## 4. Start automatically (at login)
 
+Stop `start-platform.sh` first, then:
+
 ```bash
 cd ~/MeshCore
-./service/install-macos-service.sh
+./service/install-macos-service.sh                  # or: --radio 192.168.1.212:5000 to set the radio too
 ```
 
-The app then starts now and every time you log in, and restarts if it stops. Keep the app in that folder: the service runs it from there.
+Two LaunchAgents, **meshcore-api** and **meshcore-web**, then start both programs now and every time you log in, and restart them if
+they stop. They run the programs from this folder, so keep it there. The website password is set up the same way as
+`start-platform.sh` does it, and kept.
 
-- **Restart after changing settings:** `launchctl kickstart -k gui/$(id -u)/meshcore-computer-client`
-- **Stop it starting:** `./service/install-macos-service.sh --uninstall` (your data is kept)
-- It runs while you're logged in. If phones should reach it all the time, keep the Mac from sleeping (System Settings → Energy / Battery).
+- **Restart after changing settings:** `launchctl kickstart -k gui/$(id -u)/meshcore-api` (or `meshcore-web` for `web/appsettings.json`)
+- **A new website password for both:** `./service/install-macos-service.sh --new-website-password`
+- **Stop them starting:** `./service/install-macos-service.sh --uninstall` (your settings and data are kept)
+- They run while you're logged in. If phones should reach the site all the time, keep the Mac from sleeping (System Settings →
+  Energy / Battery).
 
 ## 5. Update
 
-1. If it runs at login: `launchctl bootout gui/$(id -u)/meshcore-computer-client`. Otherwise stop it with Ctrl+C.
-2. Unpack the new version over the old folder, but **keep your `appsettings.json`**. For example, unpack it into a new folder and
-   copy everything except `appsettings.json` and `data` into `~/MeshCore`.
-3. Run `./service/install-macos-service.sh` again (or `./MeshCore.Host`). Database changes are applied automatically.
+1. Unpack the new version into a new folder, e.g. `~/MeshCore-new`.
+2. Copy your settings and data into it: `api/appsettings.json`, `web/appsettings.json`, `api/data` and `web/data` from `~/MeshCore`.
+3. Replace the old folder with the new one (e.g. `mv ~/MeshCore ~/MeshCore-old && mv ~/MeshCore-new ~/MeshCore`).
+4. Run `./service/install-macos-service.sh` again in `~/MeshCore` (or `./start-platform.sh`). The website password and the data are
+   kept; database changes are applied automatically.
 
 ## Where things are
 
-| What | Where |
+| What | Where (`~/MeshCore`) |
 |---|---|
-| Program | `~/MeshCore/MeshCore.Host`, `meshcore-cli` |
-| Settings | `~/MeshCore/appsettings.json` |
-| Data: messages, users, keys, certificates | `~/MeshCore/data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
-| Logs | `~/MeshCore/data/logs` |
+| Programs | `api/MeshCore.Api`, `web/MeshCore.Web`, `meshcore-cli` |
+| Settings | `api/appsettings.json` (radio, users; and the website password, encrypted), `web/appsettings.json` (website, HTTPS) |
+| Data: messages, users, keys | `api/data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
+| Data: website keys, certificate | `web/data` |
+| Logs | `api/data/logs`, `web/data/logs` |
+| LaunchAgents | `~/Library/LaunchAgents/meshcore-api.plist`, `meshcore-web.plist` |
 
 ## macOS problems
 
 | Symptom | Check |
 |---|---|
-| "can't be opened" / "can't check it for malicious software" / "is damaged" | Run `xattr -dr com.apple.quarantine .` in the app folder (step 1). |
+| "can't be opened" / "can't check it for malicious software" / "is damaged" | Run `xattr -dr com.apple.quarantine .` in the folder (step 1). |
 | `Bad CPU type in executable` | Wrong package: an Intel Mac needs osx-x64. (An Apple silicon Mac can run osx-x64 under Rosetta, but osx-arm64 is faster.) |
-| Phones can't open the site | System Settings → Network → Firewall: allow `MeshCore.Host`. Is the Mac awake? |
+| Phones can't open the site | System Settings → Network → Firewall: allow `MeshCore.Web`. Is the Mac awake? |
 | USB radio not found | `ls /dev/cu.usb*`; set `MeshCore:Connection` to the port it lists. |
+| A LaunchAgent keeps stopping | `api/data/launchd-errors.log` (or `web/...`) and the logs folder say why. |
 
 More problems: [troubleshooting](SETUP.md#troubleshooting).

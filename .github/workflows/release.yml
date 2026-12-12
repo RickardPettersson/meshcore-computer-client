@@ -9,7 +9,8 @@
 # so its package can be smoke-tested there by build/package.ps1: --self-check for both programs, the website password
 # set on both sides, both started with the simulator (by start-platform.sh on Linux and macOS), then /healthz, the
 # setup page and the sign-in page through the website. macOS builds get signed (Apple silicon refuses unsigned code).
-# Services and the .deb come back in S-20; the install guides are brought up to date in S-20 and S-23.
+# Linux builds also make a .deb. With "install: true" the runner then installs the two services, checks them, updates
+# and uninstalls them (build/test-install.ps1): Windows services, the .deb and the .tar.gz installer, LaunchAgents.
 name: Release
 run-name: Release ${{ inputs.version || github.ref_name }}
 
@@ -39,12 +40,11 @@ jobs:
       fail-fast: false # see every platform's result; the release job still needs all of them
       matrix:
         include:
-          # The .deb (with its install test) comes back in S-20, for the two services.
-          - { runtime: win-x64, os: windows-latest, tests: true }
-          - { runtime: linux-x64, os: ubuntu-latest, tests: false }
-          - { runtime: linux-arm64, os: ubuntu-24.04-arm, tests: false } # Raspberry Pi (64-bit OS)
-          - { runtime: osx-arm64, os: macos-latest, tests: false }       # Apple silicon
-          - { runtime: osx-x64, os: macos-latest, tests: false }         # Intel Mac (smoke test runs under Rosetta)
+          - { runtime: win-x64, os: windows-latest, tests: true, install: true }
+          - { runtime: linux-x64, os: ubuntu-latest, tests: false, install: true }
+          - { runtime: linux-arm64, os: ubuntu-24.04-arm, tests: false, install: true } # Raspberry Pi (64-bit OS)
+          - { runtime: osx-arm64, os: macos-latest, tests: false, install: true }       # Apple silicon
+          - { runtime: osx-x64, os: macos-latest, tests: false, install: false }        # Intel Mac (smoke test runs under Rosetta)
     steps:
       - name: Check out
         uses: actions/checkout@v5
@@ -71,6 +71,7 @@ jobs:
         run: |
           $flags = @{}
           if ('${{ matrix.tests }}' -ne 'true') { $flags.SkipTests = $true } # the tests run once, on Windows
+          if ('${{ matrix.install }}' -eq 'true') { $flags.TestInstall = $true }
           try {
             ./build/package.ps1 -Version "${{ steps.version.outputs.version }}" -Runtime ${{ matrix.runtime }} @flags
           } catch {
@@ -117,6 +118,7 @@ jobs:
         run: |
           $tag = $env:GITHUB_REF_NAME
           $v = $tag -replace '^v', ''
+          $dv = $v -replace '-', '~' # the .deb's version (Debian sorts 2.0.0~beta.1 before 2.0.0)
           $docs = "https://github.com/$env:GITHUB_REPOSITORY/blob/$tag/docs"
           $notes = @"
           ## Downloads
@@ -124,11 +126,15 @@ jobs:
           No .NET install needed. Pick the file for your computer and unpack it. It holds two programs, ``api/MeshCore.Api``
           (the radio and the data) and ``web/MeshCore.Web`` (the website), and a script that sets them up and starts both:
           ``.\start-platform.ps1`` on Windows, ``./start-platform.sh`` on Linux and macOS. Then open http://localhost:5080/.
+          To run them as two services that start with the computer: the ``.deb`` on Ubuntu, Debian and Raspberry Pi OS, or
+          the installer in the package's ``service`` folder (see the install guide for your computer).
           Details: [running the two programs]($docs/RUN-LOCAL.md), [the website password]($docs/WEBSITE-PASSWORD.md).
 
           | Computer | File | Guide |
           |---|---|---|
           | Windows 10/11 (64-bit) | ``MeshCoreComputerClient-$v-win-x64.zip`` | [Windows]($docs/install-windows.md) |
+          | Ubuntu, Debian, Linux Mint (64-bit PC) | ``meshcore-computer-client_${dv}_amd64.deb`` | [Linux]($docs/install-linux.md) |
+          | Raspberry Pi OS (64-bit), Ubuntu or Debian on ARM | ``meshcore-computer-client_${dv}_arm64.deb`` | [Linux]($docs/install-linux.md) |
           | Other Linux, PC (64-bit) | ``MeshCoreComputerClient-$v-linux-x64.tar.gz`` | [Linux]($docs/install-linux.md#other-linux-targz) |
           | Other Linux, ARM (64-bit OS) | ``MeshCoreComputerClient-$v-linux-arm64.tar.gz`` | [Linux]($docs/install-linux.md#other-linux-targz) |
           | Mac with Apple silicon (M1 and newer) | ``MeshCoreComputerClient-$v-osx-arm64.tar.gz`` | [macOS]($docs/install-macos.md) |
@@ -140,7 +146,7 @@ jobs:
             ``Get-FileHash <file> -Algorithm SHA256`` (Windows).
           "@
           $files = Get-ChildItem artifacts/release -File | ForEach-Object FullName
-          if (@($files | Where-Object { $_ -notlike '*.sha256' }).Count -ne 5) { throw "Expected 5 packages, got: $($files -join ', ')" }
+          if (@($files | Where-Object { $_ -notlike '*.sha256' }).Count -ne 7) { throw "Expected 7 packages (5 archives, 2 .deb), got: $($files -join ', ')" }
           $flags = @('--title', "MeshCore Computer Client $tag", '--notes', $notes, '--generate-notes')
           if ($v -match '-') { $flags += '--prerelease' }
           gh release create $tag @files @flags

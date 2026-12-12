@@ -3,8 +3,11 @@
 For 64-bit Linux on a PC (Intel/AMD) or ARM, e.g. a Raspberry Pi 3/4/5 with a **64-bit** OS. No .NET install needed.
 Other systems: [Windows](install-windows.md), [macOS](install-macos.md).
 
-- **Ubuntu, Debian, Linux Mint, Raspberry Pi OS:** use the [.deb package](#ubuntu-debian-raspberry-pi-os-deb). It installs a service,
-  and updates like any other package.
+MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
+(the website for browsers and phones). Installed, they run as two systemd services, **meshcore-api** and **meshcore-web**.
+
+- **Ubuntu, Debian, Linux Mint, Raspberry Pi OS:** use the [.deb package](#ubuntu-debian-raspberry-pi-os-deb). It installs both
+  services, and updates like any other package.
 - **Other Linux:** use the [.tar.gz](#other-linux-targz).
 
 Which CPU? `uname -m` says `x86_64` (PC: `amd64` / `linux-x64`) or `aarch64` (ARM: `arm64` / `linux-arm64`). If it says `armv7l`,
@@ -21,54 +24,63 @@ sudo apt install ./meshcore-computer-client_<version>_arm64.deb    # or _amd64.d
 ```
 
 The package does the following:
-- installs the app in `/opt/meshcore-computer-client`, and puts `meshcore-cli` on the PATH;
-- creates an unprivileged `meshcore` user, which may use USB serial ports (group `dialout`);
-- starts the `meshcore-computer-client` service, which also starts at boot and restarts if it stops.
+- installs both programs in `/opt/meshcore-computer-client`, and puts `meshcore-cli` on the PATH;
+- creates two unprivileged system users, `meshcore-api` (which may use USB serial ports: group `dialout`) and `meshcore-web`;
+- sets up the website password between the two, encrypted on both sides, each by its own user (you never see or type it);
+- starts **meshcore-api** and **meshcore-web**. Both start at boot, the website after the API, and both restart if they stop.
 
 ### Set your radio
 
 ```bash
-sudo nano /etc/meshcore-computer-client/appsettings.json     # MeshCore:Connection, e.g. 192.168.1.212:5000 or /dev/ttyACM0
-sudo systemctl restart meshcore-computer-client
+sudo nano /etc/meshcore-computer-client/api/appsettings.json     # MeshCore:Connection, e.g. 192.168.1.212:5000 or /dev/ttyACM0
+sudo systemctl restart meshcore-api
 ```
 
 Then open **http://localhost:5080**, or **http://&lt;this computer's IP&gt;:5080** from another device, and continue with
-[first steps](SETUP.md#first-steps). The other settings are in the [setup guide](SETUP.md#settings).
+[first steps](SETUP.md#first-steps). The other settings are in the [setup guide](SETUP.md#settings). The website's own settings
+(ports, HTTPS) are in `/etc/meshcore-computer-client/web/appsettings.json`; restart `meshcore-web` after changing them.
 
 ### Every day
 
 | What | How |
 |---|---|
-| Status | `systemctl status meshcore-computer-client` |
-| Logs | `journalctl -u meshcore-computer-client -f`, or the files in `/var/lib/meshcore-computer-client/logs` |
-| Restart after changing settings | `sudo systemctl restart meshcore-computer-client` |
-| Stop it starting at boot | `sudo systemctl disable --now meshcore-computer-client` (`enable --now` turns it back on) |
-| Diagnostic CLI | `meshcore-cli info --connect 192.168.1.212` (stop the service first: a WiFi radio serves one client at a time) |
+| Status | `systemctl status meshcore-api meshcore-web` |
+| Logs | `journalctl -u meshcore-api -f` (or `-u meshcore-web`), or the files in `/var/lib/meshcore-computer-client/{api,web}/logs` |
+| Restart after changing settings | `sudo systemctl restart meshcore-api` (or `meshcore-web`) |
+| Stop them starting at boot | `sudo systemctl disable --now meshcore-web meshcore-api` (`enable --now` turns them back on) |
+| A new website password for both | `sudo /opt/meshcore-computer-client/configure-services.sh new-website-password` |
+| Diagnostic CLI | `meshcore-cli info --connect 192.168.1.212` (stop `meshcore-api` first: a WiFi radio serves one client at a time) |
 
 ### Update
 
-Install the newer `.deb` the same way: `sudo apt install ./meshcore-computer-client_<new version>_arm64.deb`. The service restarts
-on the new version. Your settings and data are kept. If you changed `appsettings.json` and the new version's default has changed
-too, apt asks which one to keep; the default answer keeps yours. Database changes are applied automatically.
+Install the newer `.deb` the same way: `sudo apt install ./meshcore-computer-client_<new version>_arm64.deb`. Both services restart
+on the new version. Your settings, the website password and the data are kept. If you changed an `appsettings.json` and the new
+version's default has changed too, apt asks which one to keep; the default answer keeps yours. Database changes are applied
+automatically.
+
+Coming from 1.x (one service, `meshcore-computer-client`)? The package turns the old service off. Your 1.x data stays in
+`/var/lib/meshcore-computer-client` (a guide for moving it into 2.0 comes with task S-21 in [SPLIT-TASKS.md](SPLIT-TASKS.md)).
 
 ### Remove
 
 ```bash
-sudo apt remove meshcore-computer-client     # stops and removes the app; keeps settings and data
-sudo apt purge meshcore-computer-client      # also deletes settings and data (messages, users, keys, certificates)
+sudo apt remove meshcore-computer-client     # stops and removes both services; keeps settings and data
+sudo apt purge meshcore-computer-client      # also deletes settings, data (messages, users, keys, certificates) and both users
 ```
 
 ### Where things are
 
 | What | Where |
 |---|---|
-| Program | `/opt/meshcore-computer-client`, and `meshcore-cli` in `/usr/bin` |
-| Settings | `/etc/meshcore-computer-client/appsettings.json` (readable by root and the service only) |
-| Data: messages, users, keys, certificates | `/var/lib/meshcore-computer-client` (back this up, see [backup](SETUP.md#back-up-and-move)) |
-| Logs | `journalctl -u meshcore-computer-client`, and `/var/lib/meshcore-computer-client/logs` |
-| Service | `meshcore-computer-client.service`. To change how it runs without editing the file: `sudo systemctl edit meshcore-computer-client` |
+| Programs | `/opt/meshcore-computer-client/{api,web}`, and `meshcore-cli` in `/usr/bin` |
+| Settings | `/etc/meshcore-computer-client/api/appsettings.json` (radio, users), `/etc/meshcore-computer-client/web/appsettings.json` (website) |
+| The website password | `appsettings.Local.json` next to each, encrypted, readable only by that service's user |
+| Data: messages, users, keys | `/var/lib/meshcore-computer-client/api` (back this up, see [backup](SETUP.md#back-up-and-move)) |
+| Data: website keys, certificate | `/var/lib/meshcore-computer-client/web` |
+| Logs | `journalctl -u meshcore-api`, `journalctl -u meshcore-web`, and `logs` in each data folder |
+| Services | `meshcore-api.service`, `meshcore-web.service`. To change how one runs without editing it: `sudo systemctl edit meshcore-api` |
 
-The service may only write to its data folder; the rest of the system is read-only to it.
+Each service may only write to its own data folder; the rest of the system is read-only to it.
 
 ## Other Linux (.tar.gz)
 
@@ -83,29 +95,28 @@ cd MeshCoreComputerClient-<version>-linux-arm64
 
 Optional: check the download with `sha256sum -c <file>.sha256`.
 
-Set your radio in `appsettings.json` (`MeshCore:Connection`), then try it with `./MeshCore.Host`. Open **http://localhost:5080** and
-continue with [first steps](SETUP.md#first-steps). Stop it with Ctrl+C.
+Set your radio in `api/appsettings.json` (`MeshCore:Connection`), then try it with `./start-platform.sh`: the first time it sets
+up the website password, then it starts both programs. Open **http://localhost:5080** and continue with
+[first steps](SETUP.md#first-steps). Ctrl+C stops both. More in [RUN-LOCAL](RUN-LOCAL.md).
 
-The app needs a few common system libraries: glibc, libstdc++, ICU (`libicu`) and OpenSSL. Most distributions have them installed.
+The programs need a few common system libraries: glibc, libstdc++, ICU (`libicu`) and OpenSSL. Most distributions have them installed.
 
 ### Start automatically (systemd)
 
-From the unpacked folder:
+From the unpacked folder (stop `start-platform.sh` first):
 
 ```bash
 sudo ./service/install-linux-service.sh
 ```
 
-It copies the app to `/opt/meshcore`, creates the `meshcore` user (group `dialout`, for USB radios), and installs and starts the
-`meshcore` service. Settings: `/opt/meshcore/appsettings.json`, then `sudo systemctl restart meshcore`. Logs: `journalctl -u meshcore -f`
-or `/opt/meshcore/data/logs`.
+It installs the same two services, in the same places, as the `.deb`: programs in `/opt/meshcore-computer-client`, settings in
+`/etc/meshcore-computer-client/{api,web}` (your `api/appsettings.json` from the folder is copied there the first time), data in
+`/var/lib/meshcore-computer-client/{api,web}`. Everything in [Every day](#every-day) and [Where things are](#where-things-are) applies,
+except that `meshcore-cli` is linked in `/usr/local/bin`.
 
-**Update:** unpack the new version and run its `install-linux-service.sh`. Your `appsettings.json` and `data` folder are kept.
-**Remove:** `sudo ./service/install-linux-service.sh --uninstall` removes the service and keeps `/opt/meshcore`.
-
-Moving from the `.tar.gz` to the `.deb`? Uninstall the `meshcore` service first, so the two don't fight over the radio and the ports.
-Then copy `/opt/meshcore/data/*` to `/var/lib/meshcore-computer-client/` while the new service is stopped, and run
-`sudo chown -R meshcore:meshcore /var/lib/meshcore-computer-client`.
+- **Update:** unpack the new version and run its `sudo ./service/install-linux-service.sh`. Settings, the website password and data are kept.
+- **A new website password:** `sudo ./service/install-linux-service.sh --new-website-password`.
+- **Remove:** `sudo ./service/install-linux-service.sh --uninstall` removes both services, and keeps the programs, settings and data.
 
 ## Linux problems
 
@@ -115,6 +126,8 @@ Then copy `/opt/meshcore/data/*` to `/var/lib/meshcore-computer-client/` while t
 | Phones can't open the site | Firewall on? With `ufw`: `sudo ufw allow from 192.168.1.0/24 to any port 5080,5443 proto tcp` (your network's addresses). |
 | USB radio not found | `ls /dev/ttyACM* /dev/ttyUSB*`; set `MeshCore:Connection` to it. Running by hand? Your own user must be in `dialout`: `sudo usermod -aG dialout $USER`, then log in again. |
 | apt says a dependency can't be installed | Your distribution is older than Ubuntu 20.04 / Debian 11, or isn't Debian-based: use the `.tar.gz`. |
-| The service won't start | `journalctl -u meshcore-computer-client -n 50` shows why, e.g. a typo in `appsettings.json`. |
+| A service won't start | `journalctl -u meshcore-api -n 50` (or `meshcore-web`) shows why, e.g. a typo in `appsettings.json`. |
+| The site says "API unreachable" | Is `meshcore-api` running? `systemctl status meshcore-api`. |
+| The site says "The API refused the website password" | One side got a new password and the other didn't: `sudo /opt/meshcore-computer-client/configure-services.sh new-website-password`. |
 
 More problems: [troubleshooting](SETUP.md#troubleshooting).

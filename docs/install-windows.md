@@ -2,64 +2,93 @@
 
 For Windows 10 and 11 (64-bit). No .NET install needed. Other systems: [Linux](install-linux.md), [macOS](install-macos.md).
 
+MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
+(the website for browsers and phones). You can start them by hand, or install them as two Windows services that start with
+the computer.
+
 ## 1. Download and unpack
 
 1. From the [Releases page](https://github.com/RickardPettersson/meshcore-computer-client/releases), download
    `MeshCoreComputerClient-<version>-win-x64.zip`.
-2. Unzip it where the app will live, e.g. `C:\MeshCore`.
+2. Unzip it, e.g. to `C:\MeshCore`. It holds `api\`, `web\`, `start-platform.ps1`, `meshcore-cli.exe` and `service\`.
 3. Optional: check the download. `Get-FileHash <zip> -Algorithm SHA256` must match the `.sha256` file.
 
-## 2. Set your radio
+## 2. Try it
 
-Open `C:\MeshCore\appsettings.json` in Notepad and set `MeshCore:Connection` to your radio. Use `192.168.1.212:5000` for WiFi,
-or `COM11` for USB (`auto` finds a USB radio by itself). The other settings are in the [setup guide](SETUP.md#settings).
-
-## 3. First start
-
-Double-click `MeshCore.Host.exe`, or run it in a terminal. The window shows the radio connecting and the addresses the app listens on.
-Windows may ask whether to allow the app through the firewall: allow it on **private** networks, so phones can reach it.
-
-Then open **http://localhost:5080** and continue with [first steps](SETUP.md#first-steps). Close the window (or press Ctrl+C) to stop the app.
-
-## 4. Start automatically (Windows service)
-
-From an **Administrator** PowerShell, in the app folder:
+Set your radio in `api\appsettings.json`: `MeshCore:Connection`, e.g. `192.168.1.212:5000` for WiFi or `COM11` for USB
+(`auto` finds a USB radio by itself). Then, in PowerShell in the folder:
 
 ```powershell
-.\service\install-windows-service.ps1 -AppFolder "C:\MeshCore"
+.\start-platform.ps1
 ```
 
-This creates the **MeshCoreComputerClient** service:
-- it starts with Windows, runs as the unprivileged `LocalService` account, and restarts if it stops;
-- it opens ports 5080 and 5443 in Windows Firewall, for **private** networks only.
+The first time, it sets up the website password between the two programs (you never see or type it), then starts both and opens
+**http://localhost:5080**. Continue with [first steps](SETUP.md#first-steps). Ctrl+C stops both. More in [RUN-LOCAL](RUN-LOCAL.md).
 
-Manage it under *Services* (`services.msc`) or with `Restart-Service MeshCoreComputerClient` after changing `appsettings.json`.
-Logs are in `C:\MeshCore\data\logs`. To remove the service, run `.\service\uninstall-windows-service.ps1`; your data is kept.
+## 3. Start automatically (two Windows services)
 
-## 5. Update
+From an **Administrator** PowerShell, in the unpacked folder (stop `start-platform.ps1` first):
 
-1. Stop the app, or the service: `Stop-Service MeshCoreComputerClient`.
-2. Unzip the new version over the old folder, but **keep your `appsettings.json`** (don't overwrite it) and the `data` folder.
-3. Start it again: `Start-Service MeshCoreComputerClient`. Database changes are applied automatically.
+```powershell
+.\service\install-windows-service.ps1 -Radio 192.168.1.212:5000
+```
 
-## Where things are
+`-Radio` is optional (`COM11`, `auto`, or leave it out and set it later). The script:
+- copies both programs to `C:\Program Files\MeshCore Computer Client` (`-InstallFolder` for another place);
+- creates the services **meshcore-api** and **meshcore-web**. Both start with Windows; the website starts after the API, and both
+  restart if they stop. Each runs as its own unprivileged account (`NT SERVICE\meshcore-api`, `NT SERVICE\meshcore-web`), which
+  may write only its own data folder;
+- sets up the website password: it puts a new one in both settings files, readable only by Administrators and that service, and
+  each service encrypts it with its own keys on its first start. The password is never shown;
+- opens ports 5080 and 5443 in Windows Firewall, for **private** networks only (`-NoFirewall` skips this).
 
-| What | Where |
+Then open **http://localhost:5080**. Manage the services under *Services* (`services.msc`), or:
+
+```powershell
+Restart-Service meshcore-api
+```
+
+Restart `meshcore-api` after changing `api\appsettings.json`, and `meshcore-web` after changing `web\appsettings.json`.
+
+| Task | Command (Administrator PowerShell, in the unpacked folder) |
 |---|---|
-| Program | `C:\MeshCore\MeshCore.Host.exe`, `meshcore-cli.exe` |
-| Settings | `C:\MeshCore\appsettings.json` |
-| Data: messages, users, keys, certificates | `C:\MeshCore\data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
-| Logs | `C:\MeshCore\data\logs` |
+| A new website password for both | `.\service\install-windows-service.ps1 -NewWebsitePassword` |
+| Remove both services (settings and data stay) | `.\service\install-windows-service.ps1 -Uninstall` |
 
-The encryption keys in `data\keys` are protected with Windows DPAPI for the account that runs the app. After restoring to
-another computer or account, users have to sign in again, and phones need the new certificate.
+Don't run `start-platform.ps1` while the services run: they would compete for the radio and the ports.
+
+## 4. Update
+
+Unzip the new version to a new folder and run its `service\install-windows-service.ps1` as Administrator. It stops both services,
+replaces the programs, keeps your `appsettings.json` files, the website password and the data, and starts both again. Database
+changes are applied automatically.
+
+Without the services: unzip the new version over the old folder, but keep your `api\appsettings.json`, `web\appsettings.json`
+and both `data` folders.
+
+## Where things are (services)
+
+| What | Where (`C:\Program Files\MeshCore Computer Client`) |
+|---|---|
+| Programs | `api\MeshCore.Api.exe`, `web\MeshCore.Web.exe`, `meshcore-cli.exe` |
+| Settings | `api\appsettings.json` (radio, users), `web\appsettings.json` (website, HTTPS) |
+| Data: messages, users, keys | `api\data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
+| Data: website keys, certificate | `web\data` |
+| Logs | `api\data\logs`, `web\data\logs` |
+
+The encryption keys in each `data\keys` folder are protected with Windows DPAPI for the account that runs that program. After a
+restore to another computer or account, users have to sign in again, phones need the new certificate, and the website password
+has to be set up again (`-NewWebsitePassword`).
 
 ## Windows problems
 
 | Symptom | Check |
 |---|---|
-| Phones can't open the site | Did you allow the firewall prompt? Is the network set to *Private* in Windows settings? The service script opens the ports for private networks only. |
+| Phones can't open the site | Is the network set to *Private* in Windows settings? The firewall rule is for private networks only. |
 | USB radio not found | Try `meshcore-cli ports`; set `MeshCore:Connection` to the `COM` port it lists. |
-| The service won't start | Look in `C:\MeshCore\data\logs` and in *Event Viewer → Windows Logs → Application*. |
+| A service won't start | Look in its `data\logs` folder and in *Event Viewer → Windows Logs → Application*. |
+| The site says "API unreachable" | Is `meshcore-api` running? Its log says why it stopped. |
+| The site says "The API refused the website password" | One side got a new password and the other didn't: run the installer with `-NewWebsitePassword`. |
+| The installer refuses because of `MeshCoreComputerClient` | That's the 1.x service, which would hold the radio and the ports. Stop and remove it first (its `uninstall-windows-service.ps1`); moving 1.x data into 2.0 comes with task S-21 in [SPLIT-TASKS.md](SPLIT-TASKS.md). |
 
 More problems: [troubleshooting](SETUP.md#troubleshooting).
