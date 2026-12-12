@@ -106,7 +106,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 |---|---|---|
 | R-01 ✅ (`56fd279`) | Protocol: parse `RxLogData` (0x88) and `RawPacket`, the path with 1/2/3-byte hashes, transport codes | Golden-frame tests, including a transport-flood and a 2-byte-hash packet |
 | R-02 ✅ (`c44ce24`) | Protocol: `GroupText` decrypt and channel hash | Test vectors made with the firmware's algorithm; a wrong MAC is rejected |
-| R-03 | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
+| R-03 ✅ (`b6bbdbf`) | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
 | R-04 | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
 | R-05 | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
 | R-06 | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
@@ -153,6 +153,26 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
   - the library's encryption matching the firmware's byte for byte;
   - a heard copy read all the way from the 0x88 frame to its text.
 - All 451 tests pass. PROTOCOL.md describes channel encryption and why direct messages can't be read.
+
+**R-03** (`b6bbdbf`):
+- The simulator has four more repeaters, all contacts:
+  - Ridge, Harbour and Tower have positions, and Island has none;
+  - Harbour shares Hilltop's 1-byte hash (`50`) but not its 2-byte one.
+- Like a real radio, it pushes every packet it hears (0x88):
+  - Channel messages are encrypted with channel 0's secret and heard as 2 or 3 flood copies, along fixed routes for
+    each sender. The first copy comes before the message and gives it its path length and SNR; the others follow
+    within a second. Every fifth message uses 2-byte hashes.
+  - Alice's private messages flood the same way. Bob's come by a direct route, so the copy has an empty path and the
+    message has no path length.
+  - One of Alice's routes goes through a repeater that isn't a contact (hash `3f`).
+  - Now and then it hears a packet on a channel we don't have, which no message will match.
+  - Packets too large for a frame aren't pushed, as in the firmware.
+- `SimulatorRouteTests` shares one run of 20 messages and reads the raw frames. It checks:
+  - the repeaters, their positions and the shared hash;
+  - every channel message's copies, with its path length and SNR;
+  - hop hashes resolving to repeaters, never companions, and some 2-byte hashes;
+  - flood and direct private messages, and copies that belong to no message.
+- Two older tests now expect the simulator's seven contacts (six with a position). All 456 tests pass.
 
 ## 6. Settings
 
