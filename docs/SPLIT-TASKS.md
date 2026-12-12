@@ -779,7 +779,7 @@ running after a reboot.
 - The install guides (`docs/install-windows.md`, `install-linux.md`, `install-macos.md`) are rewritten for the two
   programs and services. RUN-LOCAL, SETUP and WEBSITE-PASSWORD point to them.
 
-### S-21 ⬜ Upgrade from 1.x
+### S-21 ✅ Upgrade from 1.x (`ca01820`, `7114092`)
 On first start of 2.0, the installer or the API moves the 1.x data folder into place:
 - the database, users, keys and JWT key go to the API;
 - the LAN HTTPS CA and certificate go to the website.
@@ -788,6 +788,56 @@ The old service is removed. Everyone signs in again once.
 
 **Done when:** a copy of a real 1.4 data folder upgrades with all messages, contacts, users, battery history and mute
 settings intact, and phones still trust the site without reinstalling the certificate.
+
+**Result:**
+- **`MeshCore.Api import-1x --from <1.x data folder>`:**
+  - copies the database with SQLite's backup API, so a WAL database comes over whole;
+  - copies the users, **without the 1.x token-signing key**, so everyone signs in again once with the same password;
+  - copies the radio setting;
+  - decrypts the **certificate authority** with the 1.x key ring, read only (no new key is made there), and hands it to
+    the website's data folder as `meshcore-ca.import.pfx`.
+
+  1.x and 2.0 use the same Data Protection application name and purposes, so 2.0 reads 1.x's keys as they are.
+  The command refuses to replace data the API already has without `--force`. Exit 5 means everything came over except
+  the authority.
+- **The website** takes an imported authority over on start. It saves it protected with its own keys, issues a new site
+  certificate from it, deletes the import file, and logs that it did. Phones trust the authority, not the site
+  certificate, so they keep trusting the site.
+- **Installers:**
+  - **Windows:** finds the `MeshCoreComputerClient` service and stops it. The 1.x keys are DPAPI-protected for
+    LocalService, so the import runs as that account, as a one-off scheduled task, into a staging folder only it and
+    Administrators can use. The installer then copies the radio setting and removes the 1.x service and its firewall
+    rules. `-Import1x <folder>` handles a 1.x started by hand.
+  - **`.deb`:** an upgrade from 1.x imports `/var/lib/meshcore-computer-client` and keeps the 1.x files in
+    `/var/lib/.../1.x`. dpkg has already deleted the 1.x unit file while 1.x still runs, so the old service is stopped
+    by name.
+  - **`.tar.gz` (`/opt/meshcore`) and macOS (LaunchAgent `meshcore-computer-client`):** detected and imported the same way.
+- **Tried with a copy of the user's real 1.4 data folder** (copied out without opening the running database; deleted
+  afterwards). The import brought over 1,547 messages, 76 contacts, 4 channels, 5,147 battery readings, 9 read/mute
+  markers and 1 user. After the 2.0 API started on it (radio unreachable, so nothing synced over it), every 1.x row in
+  every table was in 2.0 unchanged. The users file was identical except for a new signing key. The exported authority
+  has the same thumbprint as the CA the running 1.x serves to phones.
+- **Tests:**
+  - `Import1xTests` (4): everything comes over; without the 1.x keys, everything but the authority, and no key is made;
+    `--force`; a wrong folder.
+  - An HTTPS test: the website takes over an imported authority, and it stays its own on the next start.
+- **CI upgrade test:** `build/test-install.ps1` installs the **real v1.4.0 release** the 1.x way on each runner: the
+  Windows service, the `.deb`, and the macOS LaunchAgent. It sets the simulator in the 1.x settings, makes an Admin and a
+  message, and notes the CA. Then it installs 2.0 over it and checks:
+  - the 1.x service is gone;
+  - the Admin signs in with the same password;
+  - the message is there;
+  - 2.0 connects to the simulator (the radio setting came over);
+  - the website serves byte-for-byte the same CA.
+
+  CI packages are now `2.0.0-ci.N`, so the `.deb` installs as an upgrade.
+- **Checked:** run #46 is green on all jobs. Two fixes found on the way:
+  - The Windows installer read the scheduled task's result while it was still queued (`267009`). It now waits.
+  - `build/test.ps1` stopped silently in two runs. A stderr line no longer stops it, and anything that does becomes an
+    annotation (`d2bd4cf`).
+- **Not covered:** the `.tar.gz` 1.x → 2.0 upgrade isn't in the CI test (it shares the import and setup code with the
+  `.deb`). No physical Raspberry Pi or phone was used: the CA check compares the certificate the website serves.
+- Docs: new [UPGRADE-1X.md](UPGRADE-1X.md), linked from the install guides and SETUP.
 
 ### S-22 ⬜ Two-machine setup guide *(parallel)*
 New section in [SETUP.md](SETUP.md):
