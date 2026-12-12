@@ -2,7 +2,11 @@
 
 *Started 2026-12-11 · Target release: **v2.0.0** · Tasks: [SPLIT-TASKS.md](SPLIT-TASKS.md)*
 
-Today `MeshCore.Host` is one ASP.NET Core process that runs both the REST API and the MVC website. This plan splits it
+> **Done.** This is the plan as it was written, kept as history: "today" below means 1.x. The platform as built is
+> described in [PLAN.md](PLAN.md), [SETUP.md](SETUP.md) and [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md); where they
+> differ from this plan, they are right. Each task's result in [SPLIT-TASKS.md](SPLIT-TASKS.md) says what changed.
+
+In 1.x, `MeshCore.Host` is one ASP.NET Core process that runs both the REST API and the MVC website. This plan splits it
 into two separate applications that can run on the same computer or on two different machines, with a secured
 connection between them: a generated website password, stored encrypted in both programs' settings (§4).
 

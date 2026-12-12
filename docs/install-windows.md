@@ -59,6 +59,9 @@ Don't run `start-platform.ps1` while the services run: they would compete for th
 
 Coming from 1.x? The installer brings its data over: see [Upgrade from 1.x](UPGRADE-1X.md).
 
+The API on one computer and the website on another? See
+[Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere) (`-Only api` and `-Only web`).
+
 ## 4. Update
 
 Unzip the new version to a new folder and run its `service\install-windows-service.ps1` as Administrator. It stops both services,
@@ -73,7 +76,7 @@ and both `data` folders.
 | What | Where (`C:\Program Files\MeshCore Computer Client`) |
 |---|---|
 | Programs | `api\MeshCore.Api.exe`, `web\MeshCore.Web.exe`, `meshcore-cli.exe` |
-| Settings | `api\appsettings.json` (radio, users), `web\appsettings.json` (website, HTTPS) |
+| Settings | `api\appsettings.json` (radio, ports, the website password encrypted), `web\appsettings.json` (website, HTTPS, its copy of the password) |
 | Data: messages, users, keys | `api\data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
 | Data: website keys, certificate | `web\data` |
 | Logs | `api\data\logs`, `web\data\logs` |

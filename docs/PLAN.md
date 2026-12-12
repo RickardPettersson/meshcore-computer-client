@@ -1,12 +1,19 @@
 # MeshCore Computer Client — Plan
 
-A .NET 10 console app that talks to any MeshCore **companion radio**: over **WiFi (TCP)** with the companion
+A .NET 10 platform that talks to any MeshCore **companion radio**: over **WiFi (TCP)** with the companion
 WiFi firmware (the primary setup, a Heltec V4 at `192.168.1.212:5000`), or over **USB serial** with the companion USB firmware.
-It hosts a REST API and a Bootstrap website from the same process.
+It is two programs:
 
-> **Phase 9 (planned):** the single process is being split into two apps, `MeshCore.Api` (Web API) and `MeshCore.Web`
-> (MVC), with a secured link between them. See [SPLIT-PLAN.md](SPLIT-PLAN.md) for the design and
-> [SPLIT-TASKS.md](SPLIT-TASKS.md) for the task list. Until that work is done, this document describes the 1.x app as built.
+- **`MeshCore.Api`** (ASP.NET Core Web API) is the only part that talks to the radio. It owns the database and the users
+  and serves the REST API and a live-update hub.
+- **`MeshCore.Web`** (ASP.NET Core MVC) is the Bootstrap website. It has no radio and no database: every page calls the API.
+
+They run on one computer (two console apps, or two services), or on two computers. The link between them is secured by
+the **website password**, and by HTTPS with a pinned certificate when it crosses the network.
+
+> This document describes the platform as built in v2.0. Version 1.x was a single process, `MeshCore.Host`, that did
+> both; Phase 9 split it. [SPLIT-PLAN.md](SPLIT-PLAN.md) is the design for that split (kept as history) and
+> [SPLIT-TASKS.md](SPLIT-TASKS.md) the tasks with their results.
 
 ## 1. What we're talking to
 
@@ -63,20 +70,26 @@ meshcore-computer-client/
 │  ├─ MeshCore.Protocol/      # pure library: framing, codes, encoders/decoders, models. No I/O.
 │  ├─ MeshCore.Client/        # transports (ITransport: TCP + Serial; BLE later), MeshCoreClient,
 │  │                          # command queue, push event stream, reconnect, port auto-detect
-│  ├─ MeshCore.Contracts/     # API request/response records and shared names (Phase 9, S-01)
-│  ├─ MeshCore.Hosting/       # service support, log files, HTTPS, certificate issuing (Phase 9, S-02)
-│  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state
-│  ├─ MeshCore.Api/           # the API program (Phase 9, S-05): radio, auth, images, live updates
+│  ├─ MeshCore.Contracts/     # API request/response records and shared names (headers, roles, policies)
+│  ├─ MeshCore.Hosting/       # shared by both programs: services, log files, settings encryption, HTTPS certificates
+│  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state, battery history
+│  ├─ MeshCore.Api/           # the API program: radio, database, users, images, live-update hub
 │  │  ├─ Endpoints/           # REST API controllers  → /api/v1/*, and ApiServer (the whole API setup)
-│  │  └─ Auth/ Radio/ Images/ Realtime/
-│  ├─ MeshCore.Web/           # the website program (Phase 9, S-06): pages over the API, no radio or database
-│  │  ├─ Web/ Views/          # MVC controllers, views, BFF proxy (MeshApiClient)
-│  │  └─ wwwroot/             # Bootstrap 5.3, Bootstrap Icons, site.js/css
+│  │  └─ Auth/ Hosting/ Radio/ Images/ Realtime/   # Hosting: website-password and import-1x commands, endpoints
+│  └─ MeshCore.Web/           # the website program: pages over the API, no radio or database
+│     ├─ Web/ Views/          # MVC controllers, views, the API client (MeshApiClient), the hub relay
+│     └─ wwwroot/             # Bootstrap 5.3, Bootstrap Icons, site.js/css
 ├─ tools/
-│  └─ MeshCore.Cli/           # meshcore-cli: diagnostic console (ports, info, contacts, channels, listen, send)
+│  ├─ MeshCore.Cli/           # meshcore-cli: diagnostic console (ports, info, contacts, channels, listen, send)
+│  ├─ service/ linux/ deb/    # service installers for Windows, Linux and macOS; systemd units; .deb scripts
+├─ build/                     # package.ps1, test.ps1, test-install.ps1 (the installers' tests), screenshots
+├─ start-platform.ps1 / .sh   # start both programs as console apps
 └─ tests/
    ├─ MeshCore.Protocol.Tests/   # golden byte-frame tests
-   └─ MeshCore.Client.Tests/     # fake-transport tests (no hardware needed)
+   ├─ MeshCore.Client.Tests/     # fake-transport tests (no hardware needed)
+   ├─ MeshCore.Api.Tests/        # the API against the simulator: endpoints, auth, website password, 1.x import
+   ├─ MeshCore.Web.Tests/        # the website against a test API: pages, relay, HTTPS certificates
+   └─ MeshCore.Security.Tests/   # the built programs started for real: startup rules, blocking, logs, platform checks
 ```
 
 Why split it: the protocol and client libraries can be tested without a radio, could ship as a NuGet
@@ -119,7 +132,7 @@ package, and don't depend on ASP.NET.
 | `channels` | `GET /channels`, `GET /channels/{idx}`, `GET /channels/{idx}/secret` 🔒, `PUT /channels/{idx}` 🔒 (random key if none given), `DELETE /channels/{idx}` 🔒 |
 | `messages` | `GET /messages?contact=&channel=&before=&after=&take=` (paged from the DB; `after` catches up oldest-first), `POST /messages/direct`, `POST /messages/channel`, `POST /messages/sync` |
 | `conversations` | `GET /conversations` (chat list with the signed-in user's unread counts), `POST /conversations/read` (per-user read marker), `POST /conversations/mute` (per-user mute; muted chats are flagged `muted` and left out of badges and toasts) |
-| real-time | SignalR hub: `/api/v1/hub` on the API port (bearer token, or `?access_token=` for WebSockets) and `/hubs/mesh` on the website port (cookie). Events: `message` (new or changed status), `radio`, `contacts`, `channels` |
+| real-time | SignalR hub `/api/v1/hub` on the API (bearer token, or `?access_token=` for WebSockets). The website relays it to browsers as `/hubs/mesh` (cookie). Events: `message` (new or changed status), `radio`, `contacts`, `channels` |
 
 **Built in Phase 7** (🔒 = Admin only):
 
@@ -129,6 +142,13 @@ package, and don't depend on ASP.NET.
 | `contacts` | `GET /contacts/discovered`, `POST /contacts/discovered/{key}` 🔒, `POST /contacts/import` 🔒, `PUT /contacts/{key}/favourite` 🔒, `PUT /contacts/{key}/name` 🔒, `POST /contacts/{key}/share`, `GET /contacts/{key}/export` |
 | repeaters / rooms | `POST /contacts/{key}/login`, `/logout`, `/status`, `/telemetry`, `/trace`, and `/cli` 🔒. Each waits for the remote node's answer (timeout → 504). |
 
+- **Two endpoints, the same routes** (`Kestrel:Endpoints`):
+  - **Local**, `127.0.0.1:5081`: your own scripts on this computer. Bearer tokens only. The API refuses to start if it
+    points anywhere but loopback; `Api:LocalEndpoint:Enabled=false` turns it off.
+  - **Internal**, `127.0.0.1:5082`: the website. Every request carries the **website password** (HTTP Basic), and
+    anything personal also the signed-in user's token in `X-MeshCore-User`. On the network it must be HTTPS; the API
+    then makes its own certificate for it (`data/internal-https`) and the website pins its SHA-256 thumbprint.
+  - A token works only on the endpoint that issued it. See [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md).
 - **Secure by default.** The fallback policy requires a signed-in user who isn't waiting on a forced password change.
   Only `setup-required`, `setup`, `token`, `/healthz` and the API docs allow anonymous access.
   - **`SignedIn` policy:** for `me` and `change-password` only, so users with a pending password change can still reach them.
@@ -138,8 +158,10 @@ package, and don't depend on ASP.NET.
   - Every request checks the security stamp against the user file. A password reset, role change or disable revokes that user's tokens immediately.
 - **Rate limit** on `setup`, `token` and `change-password`: 10 requests per minute per IP address. Accounts lock for 15 minutes after 5 wrong passwords.
   - The website passes each browser's address in `X-MeshCore-Client-IP`, so the API limits and logs per browser.
-  - The API believes that header only from loopback (the website). From the network it is ignored.
-  - Local scripts are limited like anyone else (Phase 9, S-04).
+  - The API believes that header only on a request with the website password. Otherwise it is ignored.
+  - Local scripts are limited like anyone else.
+  - 5 wrong website passwords from one address within a minute block it for 5 minutes. An audit log
+    (`data/logs/audit-*.log`) records these, sign-ins and user changes.
   An unknown username takes the same time to answer as a wrong password, so usernames can't be guessed that way.
 - **OpenAPI** uses .NET 10's built-in `Microsoft.AspNetCore.OpenApi`, with a Bearer security scheme.
   The **Scalar** explorer is at `/scalar` in Development, or when `Api:EnableDocs=true`.
@@ -151,7 +173,7 @@ package, and don't depend on ASP.NET.
 ## 5. Website — ASP.NET MVC as a BFF (Backend-for-Frontend)
 
 ```
-Browser ──cookie──► MVC (Razor views + /bff/*) ──JWT──► REST API ──► MeshCoreClient ──WiFi/USB──► radio
+Browser ──cookie──► MeshCore.Web (Razor views) ──website password + user JWT──► MeshCore.Api ──WiFi/USB──► radio
 ```
 
 **Built in Phase 5:**
@@ -164,16 +186,16 @@ Browser ──cookie──► MVC (Razor views + /bff/*) ──JWT──► REST
   - The cookie expires together with the token, with no sliding expiry.
 - **Calling the API:**
   - `MeshApiClient` (typed `HttpClient`) is the website's only way to data.
-  - `ApiTokenHandler` (`DelegatingHandler`) adds the user's token to each call.
+  - `WebsitePasswordHandler` adds the website password (`Authorization: Basic`), `ApiTokenHandler` the user's token
+    (`X-MeshCore-User`) and `ClientIpHandler` the browser's address.
+  - `Web:ApiBaseUrl` says where the API is (default `http://127.0.0.1:5082`). Plain HTTP is allowed only to loopback.
   - If the API answers 401, for example because a user was disabled or reset, the cookie is cleared and the user goes back to sign-in.
-- **Two sign-in schemes, one set of policies:**
-  - A policy scheme forwards `/api/*` to JWT bearer and everything else to the cookie.
+- **Two programs, two sign-ins:**
+  - The website signs browsers in with its cookie; the API only knows tokens and the website password.
   - The API **never accepts the cookie**, so other sites can't make a signed-in browser call it (CSRF).
   - Every website form is protected by `[AutoValidateAntiforgeryToken]` on the `WebController` base class.
-- **Separate ports in one process** (`Kestrel:Endpoints`):
-  - The API is on `127.0.0.1:5081` and the website on `0.0.0.0:5080`.
-  - With `Web:SeparatePorts` (on by default), routes only match on their own port (`RequireHost`).
-  - The API can't be reached through the website's port, and the API port isn't reachable from the LAN at all.
+- **Ports:** the website on `0.0.0.0:5080` (and HTTPS on 5443), the API on `127.0.0.1:5081` and `127.0.0.1:5082`.
+  The API isn't reachable from the LAN unless you put it on two computers, and then only 5082, over HTTPS.
 - **Pages** are rendered on the server:
   - Dashboard, Chats (list and thread with a send form), Contacts, Channels (add, edit, show key, delete), and Device.
   - Settings, with Users for Admins.
@@ -186,7 +208,8 @@ Browser ──cookie──► MVC (Razor views + /bff/*) ──JWT──► REST
   - A strict CSP (`default-src 'self'`, no inline script or style). Everything is served locally, with Bootstrap restored by LibMan.
   - `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy` and `Permissions-Policy`.
 
-**Live chat (Phase 6):** each signed-in page opens one SignalR connection to `/hubs/mesh` with its cookie. `live.js` keeps the unread badge, tab title, radio status pill and chat list current and shows toasts. `chat.js` adds messages and updates delivery ticks in the open thread, sends with `fetch`, catches up after reconnecting, and marks messages read. JS calls go
+**Live chat (Phase 6):** each signed-in page opens one SignalR connection to `/hubs/mesh` with its cookie. The website's
+`ApiHubRelay` holds one connection to the API's hub (with the website password) and passes its events on. `live.js` keeps the unread badge, tab title, radio status pill and chat list current and shows toasts. `chat.js` adds messages and updates delivery ticks in the open thread, sends with `fetch`, catches up after reconnecting, and marks messages read. JS calls go
 to the MVC side (`/Messages/Send`, `MarkRead`, `Updates`, `UnreadCount`, `List`), which calls the API, so no proxy is needed. Without JavaScript every page still works with plain form posts.
 
 ### Users and login (multi-user from day one)
@@ -215,7 +238,7 @@ The hash can't be turned back into the password.
 4. After setup, `/Account/Login` handles login. There is lockout after 5 failed attempts, logout, and a change-password page under Settings.
    Every login and user change is logged.
 
-**Storage** goes in `appsettings.auth.json` inside the app's data folder (`MeshCore:DataDirectory`, default `data/`).
+**Storage** goes in `appsettings.auth.json` inside the API's data folder (`MeshCore:DataDirectory`, default `data/`).
 That folder is always writable, even when the app itself is installed somewhere read-only.
 `JsonUserStore` reads and writes the file directly instead of going through `IConfiguration`, because users are
 data, not settings. Writes are atomic (write to a temp file, then rename), and all updates go through one lock,
@@ -263,18 +286,34 @@ The interface is designed for the phone first and scaled up to desktop, so it wo
 - The app has a **PWA manifest** and icons, so it can be added to a phone's home screen and opens like an app.
 - It is tested at 375px (phone), 768px (tablet) and 1280px+ (desktop) in Chrome, Safari/iOS and Firefox.
 
-## 7. Configuration (`appsettings.json`)
+## 7. Configuration (two `appsettings.json` files)
 
-```json
+Each program has its own `appsettings.json` next to it (`/etc/meshcore-computer-client/{api,web}/` with the `.deb`).
+The main settings:
+
+```jsonc
+// api/appsettings.json
 {
-  "MeshCore": { "Connection": "192.168.1.212:5000", "AppName": "MeshCoreComputerClient" },
-  "Endpoints": { "Web": "http://0.0.0.0:5080", "Api": "http://127.0.0.1:5081" },
-  "ConnectionStrings": { "Mesh": "Data Source=meshcore.db" },
-  "Auth": { "TokenLifetimeMinutes": 60, "LockoutAttempts": 5, "LockoutMinutes": 15 }
+  "MeshCore": { "Connection": "192.168.1.212:5000", "AppName": "MeshCoreComputerClient", "DataDirectory": "data" },
+  "Kestrel": { "Endpoints": { "Local": { "Url": "http://127.0.0.1:5081" }, "Internal": { "Url": "http://127.0.0.1:5082" } } },
+  "Api": { "Website": { "Username": "website", "Password": "enc:v1:…" } },
+  "Auth": { "TokenLifetime": "08:00:00", "LockoutAttempts": 5, "LockoutDuration": "00:15:00" },
+  "BatteryLog": { "Interval": "01:00:00", "Retention": "90.00:00:00" },
+  "Images": { "DefaultExpiry": "72h", "MaxDimension": 1600 }
+}
+// web/appsettings.json
+{
+  "Kestrel": { "Endpoints": { "Web": { "Url": "http://0.0.0.0:5080" } } },
+  "Web": { "ApiBaseUrl": "http://127.0.0.1:5082", "DataDirectory": "data",
+           "Api": { "Username": "website", "Password": "enc:v1:…", "CertificateThumbprint": null },
+           "Https": { "Enabled": true, "Port": 5443 } }
 }
 ```
 
-Users and the encrypted JWT key are written by the app to `appsettings.auth.json` (see §5). That file is listed in `.gitignore`.
+- The website password is the same in both files, encrypted with each program's own Data Protection keys (`enc:v1:`).
+  `MeshCore.Api website-password` and `MeshCore.Web api-password` set it; a plain value is encrypted on the next start.
+- Users and the encrypted JWT key are written by the API to `appsettings.auth.json` in its data folder (see §5).
+- The full list is in [SETUP.md](SETUP.md#settings) and [RUN-LOCAL.md](RUN-LOCAL.md).
 
 `Connection` takes any address `MeshCoreEndpoint` understands: `192.168.1.212:5000`, `COM11`, or `auto` to probe USB.
 Command-line overrides work out of the box, e.g. `MeshCore.Api.exe --MeshCore:Connection=COM7`.
@@ -291,7 +330,7 @@ Command-line overrides work out of the box, e.g. `MeshCore.Api.exe --MeshCore:Co
 | 6 | Responsive Messages chat UI + SignalR live updates + ACK ticks + per-user unread + PWA manifest + radio simulator | ✅ Live chat checked at phone and desktop sizes against the simulator (PWA install not yet verified on a phone) |
 | 7 | Advanced: repeater login/status/telemetry/trace/CLI, radio settings, contact management, key import/export | ✅ All features checked against the simulator; read-only values checked on the Heltec |
 | 8 | Polish: HTTPS for LAN (own CA + site certificate), log files (Serilog), Windows service / systemd, single-file publish (win-x64, linux-x64, linux-arm64), setup guide | ✅ Published exe run from another folder: HTTPS verified with a strict client, logs written, Heltec connected |
-| 9 | Split into `MeshCore.Api` + `MeshCore.Web`: shared Contracts/Hosting libraries, browser hub relay, mTLS with a private CA, pairing, certificate-bound tokens, service identity, rotation, two services, upgrade from 1.x ([SPLIT-PLAN.md](SPLIT-PLAN.md)) | Planned: tasks S-01 … S-24 in [SPLIT-TASKS.md](SPLIT-TASKS.md), released as v2.0.0 |
+| 9 | Split into `MeshCore.Api` + `MeshCore.Web`: shared Contracts/Hosting libraries, browser hub relay, the website password (HTTPS with a pinned certificate between two computers), two services on Windows, Linux and macOS, upgrade from 1.x, a two-computer guide ([SPLIT-TASKS.md](SPLIT-TASKS.md)) | ✅ Both programs against the simulator (the radio code is 1.4's, checked on the Heltec); installers and the 1.4 → 2.0 upgrade tested in CI on four platforms. Released as v2.0.0 (task S-24) |
 
 ## 9. Decisions
 
@@ -304,7 +343,6 @@ Command-line overrides work out of the box, e.g. `MeshCore.Api.exe --MeshCore:Co
 | Web UI | Responsive and mobile-first (phone + desktop), Bootstrap 5.3, installable as a PWA |
 | Message storage | SQLite |
 | API exposure | Localhost-only by default. The web UI is reachable on the LAN, so phones can use it. |
-
-**Note:** to reach the site from a phone on your network, it should run over **HTTPS**, because login cookies are `Secure`.
-Phase 8 adds a self-signed certificate on first run, plus an option to use your own.
-Until then, plain HTTP on the LAN works with relaxed cookie settings in Development.
+| Programs | Two (API and website), so the website can run apart from the radio. One radio connection, in the API. |
+| Website ↔ API | A shared 256-bit website password (HTTP Basic), plus the user's token. Over the network: HTTPS with the API's own certificate, pinned by thumbprint. Chosen over mutual TLS with pairing as simpler to set up and explain (the 2026-12-11 change in [SPLIT-PLAN.md](SPLIT-PLAN.md)). |
+| Phones | HTTPS on 5443 with the website's own certificate authority, which phones install once (Phase 8). |

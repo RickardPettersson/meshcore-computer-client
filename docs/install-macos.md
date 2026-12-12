@@ -69,6 +69,9 @@ they stop. They run the programs from this folder, so keep it there. The website
 
 Coming from 1.x? See [Upgrade from 1.x](UPGRADE-1X.md): the installer brings its data over.
 
+The API on one computer and the website on another? See
+[Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere).
+
 ## 5. Update
 
 1. Unpack the new version into a new folder, e.g. `~/MeshCore-new`.
@@ -82,7 +85,7 @@ Coming from 1.x? See [Upgrade from 1.x](UPGRADE-1X.md): the installer brings its
 | What | Where (`~/MeshCore`) |
 |---|---|
 | Programs | `api/MeshCore.Api`, `web/MeshCore.Web`, `meshcore-cli` |
-| Settings | `api/appsettings.json` (radio, users; and the website password, encrypted), `web/appsettings.json` (website, HTTPS) |
+| Settings | `api/appsettings.json` (radio, ports, the website password encrypted), `web/appsettings.json` (website, HTTPS, its copy of the password) |
 | Data: messages, users, keys | `api/data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
 | Data: website keys, certificate | `web/data` |
 | Logs | `api/data/logs`, `web/data/logs` |

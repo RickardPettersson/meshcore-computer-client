@@ -1,8 +1,7 @@
-# Connect the website to the API: the website password (v2.0)
+# Connect the website to the API: the website password
 
-> Applies from v2.0. The design is in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link); tasks
-> S-11 to S-15 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it, and S-20 made the service installers set it up. Two
-> computers, step by step: [SETUP.md](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere) (S-22).
+> Two computers, step by step: [SETUP.md](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere). The
+> design behind it: [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own

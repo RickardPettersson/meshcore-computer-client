@@ -28,19 +28,41 @@ This page covers everything that's the same everywhere.
 
 ## Settings
 
-The settings are in `appsettings.json`. Where it is depends on how you installed: next to the program, or
-`/etc/meshcore-computer-client/appsettings.json` with the Linux `.deb`. Restart the app after changing it.
+The app is two programs, **MeshCore.Api** (the radio) and **MeshCore.Web** (the website), and each has its own
+`appsettings.json`:
+
+| Installed with | API settings | Website settings |
+|---|---|---|
+| A release folder (console apps, or the Windows/macOS services) | `api/appsettings.json` | `web/appsettings.json` |
+| The Linux `.deb` | `/etc/meshcore-computer-client/api/appsettings.json` | `/etc/meshcore-computer-client/web/appsettings.json` |
+
+Restart that program (or its service, `meshcore-api` / `meshcore-web`) after changing its file.
+
+**API** (`api/appsettings.json`):
 
 | Setting | What it is |
 |---|---|
 | `MeshCore:Connection` | `192.168.1.212:5000` (WiFi), `COM11` / `/dev/ttyACM0` / `/dev/cu.usbmodem1101` (USB on Windows / Linux / macOS), `auto` (find a USB radio) or `simulator` (no radio) |
-| `Kestrel:Endpoints:Web:Url` | Website over HTTP, default `http://0.0.0.0:5080` (whole network) |
-| `Web:Https` | Website over HTTPS: `Enabled` (default on), `Port` (5443), `RedirectHttp`, and optionally your own `CertificatePath` / `CertificatePassword` (.pfx) |
-| `Kestrel:Endpoints:Api:Url` | REST API, default `http://127.0.0.1:5081` (this computer only) |
-| `MeshCore:DataDirectory` | Where the database, users, keys, certificates and logs go (default `data` next to the app; `/var/lib/meshcore-computer-client` with the `.deb`) |
+| `MeshCore:DataDirectory` | Where the database, users, keys and logs go (default `data` next to the program; `/var/lib/meshcore-computer-client/api` with the `.deb`) |
+| `Kestrel:Endpoints:Local:Url` | REST API for your own scripts, default `http://127.0.0.1:5081` (this computer only). `Api:LocalEndpoint:Enabled=false` turns it off. |
+| `Kestrel:Endpoints:Internal:Url` | REST API for the website, default `http://127.0.0.1:5082`. On the network only over HTTPS: see [Two computers](#two-computers-the-api-with-the-radio-the-website-elsewhere). |
+| `Api:Website:Password` | The website password, encrypted (`enc:v1:…`). Set by the installers or `MeshCore.Api website-password` ([WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)). |
 | `BatteryLog` | Battery history of "my devices": `Enabled`, `Interval` (`01:00:00`), `Retention` (`90.00:00:00`). See [Battery history](#battery-history). |
 | `Images` | Photo sharing in chats: `Enabled`, `DefaultExpiry` (`1h`, `12h`, `24h`, `72h` or `keep`), `MaxDimension` (1600 px). See [Images](#images). |
-| `Serilog:MinimumLevel` | Log detail (`Information` by default; set `Override:MeshCore` to `Debug` when troubleshooting) |
+
+**Website** (`web/appsettings.json`):
+
+| Setting | What it is |
+|---|---|
+| `Kestrel:Endpoints:Web:Url` | Website over HTTP, default `http://0.0.0.0:5080` (whole network) |
+| `Web:Https` | Website over HTTPS: `Enabled` (default on), `Port` (5443), `RedirectHttp`, and optionally your own `CertificatePath` / `CertificatePassword` (.pfx) |
+| `Web:ApiBaseUrl` | Where the API is, default `http://127.0.0.1:5082` |
+| `Web:Api:Password` | The same website password, encrypted with the website's own keys. Set by the installers or `MeshCore.Web api-password`. |
+| `Web:DataDirectory` | The website's keys, HTTPS certificates and logs (default `data`; `/var/lib/meshcore-computer-client/web` with the `.deb`) |
+| `Web:MapTileUrl`, `Web:MapAttribution` | Another map tile server (default OpenStreetMap) |
+
+**Both:** `Serilog:MinimumLevel` sets the log detail (`Information` by default; set `Override:MeshCore` to `Debug` when
+troubleshooting).
 
 You can also override any setting on the command line, e.g. `MeshCore.Api --MeshCore:Connection=COM7`, or with an environment
 variable, e.g. `MeshCore__Connection=COM7` (two underscores).
@@ -52,13 +74,14 @@ variable, e.g. `MeshCore__Connection=COM7` (two underscores).
 2. Under **Settings → Users**, add accounts for others. Each new user picks their own password at first sign-in.
 3. Under **Device → Node settings**, give your node a short name.
 
-Started in a terminal, the app also gives you a console chat (`/help`).
+Started in a terminal, the API also gives you a console chat (`/help`).
 
 | Port | What | Reachable from |
 |---|---|---|
 | 5080 | Website over HTTP (redirects to HTTPS) | your network |
 | 5443 | Website over HTTPS | your network |
-| 5081 | REST API | this computer only |
+| 5081 | REST API for your own scripts | this computer only |
+| 5082 | REST API for the website | this computer only (or the website's computer: [Two computers](#two-computers-the-api-with-the-radio-the-website-elsewhere)) |
 
 ## Phones: HTTPS and install as app
 
@@ -272,13 +295,19 @@ every start.
 
 ## Back up and move
 
-- **Back up** the data folder (`data` next to the app, or `/var/lib/meshcore-computer-client` with the `.deb`). It holds everything:
-  messages (`meshcore.db`), users (`appsettings.auth.json`), encryption keys (`keys/`) and certificates (`https/`).
-  Stop the app first so the database is consistent. Back up `appsettings.json` too if you changed it.
-- The **`keys/` folder belongs to `appsettings.auth.json`** and the certificates. On Windows they're protected with DPAPI for the account
-  that runs the app. On Linux and macOS they're plain files: keep the data folder readable only by the account that runs the app.
-- If you restore to another computer or account, users may have to sign in again and a new certificate may be made: phones then
-  need the new certificate.
+- **Back up both data folders** (`api/data` and `web/data` next to the programs, or `/var/lib/meshcore-computer-client/api`
+  and `/web` with the `.deb`). Stop both programs first so the database is consistent.
+  - The API's holds messages (`meshcore.db`), users (`appsettings.auth.json`), its encryption keys (`keys/`), the
+    certificate for its website endpoint (`internal-https/`) and the logs.
+  - The website's holds its own keys (`keys/`), the certificates phones trust (`https/`) and its logs.
+  - Back up both `appsettings.json` files too: they hold the encrypted website password and your changes.
+- **Each `keys/` folder belongs to the files encrypted with it**: the users file and the API's website password, or the
+  website's certificates and its copy of the password. On Windows they're protected with DPAPI for the account that runs
+  the program (for the services, `NT SERVICE\meshcore-api` and `NT SERVICE\meshcore-web`). On Linux and macOS they're
+  plain files: keep the data folders readable only by the account that runs each program.
+- If you restore to another computer or account, the encrypted values can't be read there. Set a new website password
+  ([WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)); users may have to sign in again, and a new certificate may be made, so
+  phones then need the new certificate.
 - **Updating** is covered in each install guide. Database changes are applied automatically on start.
 
 ## Build it yourself
@@ -307,7 +336,8 @@ meant for CI runners).
 | USB radio not found | Companion **USB** firmware? Try `meshcore-cli ports`, then set `MeshCore:Connection` to the port. |
 | Phone can't open the site | Same WiFi network? Firewall allows 5080/5443? Use the computer's IP, not its name. |
 | Browser warns about the certificate | Install the certificate ([phones](#phones-https-and-install-as-app)), or check the address is one the certificate covers (listed in the log at start). |
-| Something else | Look in the log files (`logs` in the data folder). Set `Serilog:MinimumLevel:Override:MeshCore` to `Debug` for more detail. |
+| Website says "The API refused the website password" | The two programs have different passwords: [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md#when-something-is-wrong). |
+| Something else | Look in the log files (`logs` in each program's data folder). Set `Serilog:MinimumLevel:Override:MeshCore` to `Debug` for more detail. |
 
 Problems specific to one system: [Windows](install-windows.md#windows-problems), [Linux](install-linux.md#linux-problems),
 [macOS](install-macos.md#macos-problems).

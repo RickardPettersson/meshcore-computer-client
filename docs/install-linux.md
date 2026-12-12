@@ -62,6 +62,9 @@ Coming from 1.x (one service, `meshcore-computer-client`)? The package turns the
 users, radio setting and the certificate authority phones trust over; everyone signs in again once. The 1.x data is kept in
 `/var/lib/meshcore-computer-client/1.x`. See [Upgrade from 1.x](UPGRADE-1X.md).
 
+The API on one computer and the website on another? See
+[Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere).
+
 ### Remove
 
 ```bash
@@ -74,7 +77,7 @@ sudo apt purge meshcore-computer-client      # also deletes settings, data (mess
 | What | Where |
 |---|---|
 | Programs | `/opt/meshcore-computer-client/{api,web}`, and `meshcore-cli` in `/usr/bin` |
-| Settings | `/etc/meshcore-computer-client/api/appsettings.json` (radio, users), `/etc/meshcore-computer-client/web/appsettings.json` (website) |
+| Settings | `/etc/meshcore-computer-client/api/appsettings.json` (radio, ports), `/etc/meshcore-computer-client/web/appsettings.json` (website, HTTPS); the website password in `appsettings.Local.json` next to each |
 | The website password | `appsettings.Local.json` next to each, encrypted, readable only by that service's user |
 | Data: messages, users, keys | `/var/lib/meshcore-computer-client/api` (back this up, see [backup](SETUP.md#back-up-and-move)) |
 | Data: website keys, certificate | `/var/lib/meshcore-computer-client/web` |

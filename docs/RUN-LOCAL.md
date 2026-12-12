@@ -1,12 +1,9 @@
-# Run the whole platform on your own computer (v2.0)
+# Run the whole platform on your own computer
 
-> **Applies from v2.0** (Phase 9, see [SPLIT-PLAN.md](SPLIT-PLAN.md)). This page describes what works today and is
-> kept up to date as the tasks in [SPLIT-TASKS.md](SPLIT-TASKS.md) are done. The two programs share a **website
-> password** that secures the link between them; `start-platform.ps1` (or `start-platform.sh` on Linux and macOS) sets
-> it up (see
-> [The website password](#the-website-password-once)).
+The two programs share a **website password** that secures the link between them; `start-platform.ps1` (or
+`start-platform.sh` on Linux and macOS) sets it up (see [The website password](#the-website-password-once)).
 
-From v2.0 the platform is two programs. Both run as ordinary **console applications** (on Windows, Linux and macOS):
+The platform is two programs. Both run as ordinary **console applications** (on Windows, Linux and macOS):
 you start them, you see their log in the window, and Ctrl+C stops them. To run them as two services that start with the
 computer instead, see the install guide for [Windows](install-windows.md), [Linux](install-linux.md) or [macOS](install-macos.md).
 

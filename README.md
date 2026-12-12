@@ -1,33 +1,38 @@
 # MeshCore Computer Client
 
-A .NET 10 app that connects to a [MeshCore](https://github.com/meshcore-dev/MeshCore) **companion radio** over
-WiFi (TCP) or USB serial. It stores messages, contacts and channels in SQLite, and will host a REST API and a
-responsive website (see [docs/PLAN.md](docs/PLAN.md)).
+A .NET 10 platform that connects to a [MeshCore](https://github.com/meshcore-dev/MeshCore) **companion radio** over
+WiFi (TCP) or USB serial, and gives everyone on your network a chat website for it, on phones and desktops.
 
-**Status:** all 8 planned phases done. See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware and code size.
+It is two programs:
+- **`MeshCore.Api`** holds the connection to the radio, stores messages, contacts, channels and users in SQLite, and
+  serves a REST API.
+- **`MeshCore.Web`** is the responsive website. It has no radio or database of its own: every page goes through the API.
 
-**Coming in v2.0 (Phase 9):** the app is being split into two ASP.NET Core apps, a Web API (`MeshCore.Api`) and an MVC
-website (`MeshCore.Web`), with a mutual-TLS link between them, so they can also run on different computers. Both stay easy to run as two console apps on one Windows computer
-(the API holds the TCP connection to the companion); see [docs/RUN-LOCAL.md](docs/RUN-LOCAL.md) for what's needed and how to start them.
-The design is in [docs/SPLIT-PLAN.md](docs/SPLIT-PLAN.md), and the task list anyone can follow is in [docs/SPLIT-TASKS.md](docs/SPLIT-TASKS.md).
+They run on one computer, as two console apps or two services, or on two computers (the API next to the radio, the
+website elsewhere). A generated **website password** secures the link between them
+([docs/WEBSITE-PASSWORD.md](docs/WEBSITE-PASSWORD.md)). How it's built: [docs/PLAN.md](docs/PLAN.md).
+
+**Status:** version 2.0, all 9 planned phases done. See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware
+and code size. Version 1.x was one program (`MeshCore.Host`); [docs/UPGRADE-1X.md](docs/UPGRADE-1X.md) brings its data over.
 
 **Installing it for real?** Download the package for your computer from
 [Releases](https://github.com/RickardPettersson/meshcore-computer-client/releases) (no .NET needed) and follow its guide:
 [Windows](docs/install-windows.md), [Linux](docs/install-linux.md) (a `.deb` for Ubuntu, Debian and Raspberry Pi OS, or a `.tar.gz`)
-or [macOS](docs/install-macos.md) (Apple silicon or Intel). The [setup guide](docs/SETUP.md) covers settings, HTTPS for phones and backups.
+or [macOS](docs/install-macos.md) (Apple silicon or Intel). The [setup guide](docs/SETUP.md) covers settings, HTTPS for phones, two computers and backups.
 
 **Radio:** a Heltec V4 over WiFi works well. [docs/HELTEC-V4-WIFI.md](docs/HELTEC-V4-WIFI.md) shows how to build and flash the WiFi companion firmware.
 
 **Releases** are built by GitHub Actions ([release.yml](.github/workflows/release.yml)) when a version tag is pushed.
-Each platform (`win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64`) is built and smoke-tested on its own runner,
-and the two `.deb` packages are installed, checked and purged there:
+Each platform (`win-x64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64`) is built and smoke-tested on its own runner.
+On all but `osx-x64` the two services are also installed, updated (from 1.4 too) and removed there, and the `.deb`
+packages are installed, checked and purged:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v2.0.0
+git push origin v2.0.0
 ```
 
-The same build can be run by hand: `./build/package.ps1 -Version 1.0.0 -Runtime linux-arm64` gives `artifacts/release/*.tar.gz`
+The same build can be run by hand: `./build/package.ps1 -Version 2.0.0 -Runtime linux-arm64` gives `artifacts/release/*.tar.gz`
 (`.zip` for Windows). Build macOS packages on a Mac, so they get signed.
 
 Developer reference for the radio protocol, with pinned firmware sources: [docs/PROTOCOL.md](docs/PROTOCOL.md).
@@ -92,14 +97,16 @@ Open **http://localhost:5080** on this computer, or **http://&lt;this computer's
    them all. It uses free OpenStreetMap tiles (no account or key); contacts that share no location are counted but not shown.
    To use another tile server, set `Web:MapTileUrl` and `Web:MapAttribution` in `appsettings.json`.
 
-Windows may ask to allow the app through the firewall the first time, so phones can reach port 5080.
+Windows may ask to allow the website through the firewall the first time, so phones can reach port 5080 (the service
+installers add the rule themselves).
 For phones, use **HTTPS on port 5443**. The app makes its own certificate; open `/Account/Certificate` on the phone to install it (see the [setup guide](docs/SETUP.md#phones-https-and-install-as-app)).
 
 | Port | What | Reachable from |
 |---|---|---|
-| 5080 | Website over HTTP (redirects to HTTPS) | your network (`Kestrel:Endpoints:Web`) |
-| 5443 | Website over HTTPS | your network (`Web:Https`) |
-| 5081 | REST API | this computer only (`Kestrel:Endpoints:Api`) |
+| 5080 | Website over HTTP (redirects to HTTPS) | your network (`Kestrel:Endpoints:Web`, website) |
+| 5443 | Website over HTTPS | your network (`Web:Https`, website) |
+| 5081 | REST API for your own scripts | this computer only (`Kestrel:Endpoints:Local`, API) |
+| 5082 | REST API for the website | this computer only, or the website's computer over HTTPS (`Kestrel:Endpoints:Internal`, API) |
 
 ## REST API
 
@@ -136,7 +143,7 @@ Admins add more users with `POST /api/v1/users`. Each new user must change their
 **Live updates:** connect a SignalR client to `http://127.0.0.1:5081/api/v1/hub`. Send the token as a bearer header,
 or as `?access_token=` for WebSockets. It sends `message` (new message or delivery status), `radio`, `contacts` and `channels` events.
 
-> The WiFi firmware serves **one client at a time**. While this app runs, don't connect the phone app or
+> The WiFi firmware serves **one client at a time**. While the API runs, don't connect the phone app or
 > `meshcore-cli` to the same radio. If something else takes the radio over, the app waits 2 minutes before reconnecting.
 
 ## Radio features
@@ -175,7 +182,7 @@ The CLI commands are `ports`, `info`, `contacts`, `channels`, `messages`, `liste
 
 ## Screenshots
 
-Version 1.1.0, with the built-in radio simulator.
+Version 1.1.0, with the built-in radio simulator. The website looks the same in 2.0.
 
 **Desktop**
 
