@@ -159,7 +159,7 @@ public class RouteApiTests
 
     private static async Task WaitAsync(Func<Task<bool>> condition)
     {
-        var until = DateTime.UtcNow.AddSeconds(20);
+        var until = DateTime.UtcNow.AddSeconds(60);
         while (!await condition())
         {
             Assert.True(DateTime.UtcNow < until, "Timed out waiting for the simulator.");

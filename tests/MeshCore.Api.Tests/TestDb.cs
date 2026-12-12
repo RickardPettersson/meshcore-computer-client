@@ -12,12 +12,15 @@ namespace MeshCore.Api.Tests;
 internal sealed class TestDb : IDbContextFactory<MeshDbContext>, IAsyncDisposable
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"meshcore-test-{Guid.NewGuid():N}.db");
+    private readonly string _connectionString;
     private readonly DbContextOptions<MeshDbContext> _options;
 
     private TestDb()
     {
-        var connection = new SqliteConnectionStringBuilder { DataSource = _path, Pooling = false }.ToString();
-        _options = new DbContextOptionsBuilder<MeshDbContext>().UseSqlite(connection).Options;
+        // Pooled, as in the app: opening the file afresh for every context is slow on CI runners. The pool still gives
+        // each open context a connection of its own.
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = _path }.ToString();
+        _options = new DbContextOptionsBuilder<MeshDbContext>().UseSqlite(_connectionString).Options;
     }
 
     public static async Task<TestDb> CreateAsync()
@@ -32,6 +35,10 @@ internal sealed class TestDb : IDbContextFactory<MeshDbContext>, IAsyncDisposabl
 
     public ValueTask DisposeAsync()
     {
+        using (var connection = new SqliteConnection(_connectionString))
+        {
+            SqliteConnection.ClearPool(connection); // pooled connections keep the file open
+        }
         foreach (var file in new[] { _path, _path + "-wal", _path + "-shm", _path + "-journal" })
         {
             try
