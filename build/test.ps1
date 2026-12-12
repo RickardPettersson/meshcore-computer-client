@@ -3,9 +3,16 @@
     Runs all tests in Release. On GitHub Actions, each failing test also becomes an error annotation
     (test name + message), which anyone can read on the run page or through the public API, without signing in.
 
+.PARAMETER Path
+    What to test: the whole solution (default), or one test project.
+
 .EXAMPLE
     ./build/test.ps1
+
+.EXAMPLE
+    ./build/test.ps1 tests/MeshCore.Security.Tests
 #>
+param([string] $Path = "MeshCore.slnx")
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -14,7 +21,7 @@ $results = "artifacts/test-results"
 Remove-Item $results -Recurse -Force -ErrorAction SilentlyContinue
 
 dotnet --version
-$output = dotnet test MeshCore.slnx -c Release --nologo -v q --logger "trx" --results-directory $results 2>&1 | ForEach-Object { "$_" }
+$output = dotnet test $Path -c Release --nologo -v q --logger "trx" --results-directory $results 2>&1 | ForEach-Object { "$_" }
 $exit = $LASTEXITCODE
 $output | Write-Host
 

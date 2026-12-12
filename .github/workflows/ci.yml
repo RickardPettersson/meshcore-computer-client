@@ -30,3 +30,20 @@ jobs:
       - name: Test
         shell: pwsh
         run: ./build/test.ps1
+
+  # The security test suite (S-16) on Linux too: both programs as real processes on loopback sockets.
+  security-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Security tests
+        shell: pwsh
+        run: ./build/test.ps1 tests/MeshCore.Security.Tests

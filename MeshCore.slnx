@@ -12,6 +12,7 @@
     <Project Path="tests/MeshCore.Client.Tests/MeshCore.Client.Tests.csproj" />
     <Project Path="tests/MeshCore.Api.Tests/MeshCore.Api.Tests.csproj" />
     <Project Path="tests/MeshCore.Protocol.Tests/MeshCore.Protocol.Tests.csproj" />
+    <Project Path="tests/MeshCore.Security.Tests/MeshCore.Security.Tests.csproj" />
     <Project Path="tests/MeshCore.Web.Tests/MeshCore.Web.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
