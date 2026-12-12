@@ -331,6 +331,10 @@ Command-line overrides work out of the box, e.g. `MeshCore.Api.exe --MeshCore:Co
 | 7 | Advanced: repeater login/status/telemetry/trace/CLI, radio settings, contact management, key import/export | ✅ All features checked against the simulator; read-only values checked on the Heltec |
 | 8 | Polish: HTTPS for LAN (own CA + site certificate), log files (Serilog), Windows service / systemd, single-file publish (win-x64, linux-x64, linux-arm64), setup guide | ✅ Published exe run from another folder: HTTPS verified with a strict client, logs written, Heltec connected |
 | 9 | Split into `MeshCore.Api` + `MeshCore.Web`: shared Contracts/Hosting libraries, browser hub relay, the website password (HTTPS with a pinned certificate between two computers), two services on Windows, Linux and macOS, upgrade from 1.x, a two-computer guide ([SPLIT-TASKS.md](SPLIT-TASKS.md)) | ✅ Both programs against the simulator and, after the owner's upgrade, the Heltec; installers and the 1.4 → 2.0 upgrade tested in CI on four platforms. Released as v2.0.0 (task S-24) |
+| 10 | Route map: each message's path through the repeaters on a map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md)) | Planned: tasks R-01 … R-12 |
+| 11 | Radio bridge: a small program next to the radio, so the API can run elsewhere ([BRIDGE-PLAN.md](BRIDGE-PLAN.md)) | Planned: tasks B-01 … B-11 |
+| 12 | SQLite or MySQL, chosen in the settings, and a command to copy between them ([DATABASE-PLAN.md](DATABASE-PLAN.md)) | Planned: tasks D-01 … D-10 |
+| 13 | Kubernetes: the API and website in a cluster, the bridge at home | Planned: its own plan, after Phase 12 |
 
 ## 9. Decisions
 

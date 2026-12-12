@@ -1,0 +1,184 @@
+# Plan: SQLite or MySQL, chosen in the settings (Phase 12)
+
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), nothing built yet · Order: route map (10) → radio bridge (11) → **database (12)** →
+Kubernetes (13)*
+
+**Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
+It's built so that a third database, **SQL Server**, is mostly a package and a set of migrations later. A command
+copies an existing SQLite database to MySQL (and back), with a step-by-step guide. This comes before Kubernetes,
+where a MySQL server is easier to run and back up than a SQLite file on a volume.
+
+## 1. Where we are
+
+The data layer is already clean EF Core:
+- **`MeshCore.Data`** has `MeshDbContext` (5 tables: Contacts, Channels, Messages, ReadMarkers, BatteryReadings),
+  `MeshStore` and 5 migrations.
+- **Dates** are stored as Unix milliseconds (a value converter), so they sort and compare the same on every database.
+- **No raw SQL, no explicit transactions.** Queries use LINQ, `ExecuteUpdate` and `ExecuteDelete` only.
+- **Public keys are stored in lowercase**, and code lowercases input before comparing.
+
+What's tied to SQLite:
+
+| Where | What |
+|---|---|
+| `ApiServer.cs` | `UseSqlite(connectionString)` from `ConnectionStrings:Mesh` or `data/meshcore.db` |
+| `MeshDbContext.cs` | the design-time factory (`UseSqlite`) for `dotnet ef` |
+| `Migrations/` | generated for SQLite. **EF migrations are per database type**: MySQL needs its own set. |
+| `Import1x.cs`, `SelfCheck.cs` | SQLite directly: the 1.x database *is* SQLite (unchanged), and the self-check loads the native library |
+| tests | an in-memory SQLite database with the real migrations (`TestDb`) |
+
+The users (`appsettings.auth.json`) and the encryption keys are files, not in the database (see §8, question 3).
+
+## 2. Choosing the database
+
+```jsonc
+// api/appsettings.json
+"Database": {
+  "Provider": "Sqlite",              // "Sqlite" (default) or "MySql"; later "SqlServer"
+  "ConnectionString": null,          // SQLite: null = data/meshcore.db. MySQL: "Server=db;Port=3306;Database=meshcore;User=meshcore"
+  "Password": null                   // MySQL's password, kept apart from the connection string and encrypted (enc:v1:)
+}
+```
+
+- **Default is SQLite**, with the same file as today, so existing installs change nothing.
+- **`ConnectionStrings:Mesh`** (today's setting) still works as the SQLite connection string.
+- **`Database:Password`** is a secret: like the website password it's encrypted in place on the first start
+  (`enc:v1:`), and on Kubernetes it can come from a Secret (an environment variable). A password written inside
+  `ConnectionString` is refused at start, with a message to use `Database:Password` instead, so it can't stay
+  readable.
+- **An unknown provider, or a database that can't be reached:** the API says so clearly ("can't reach MySQL at db:3306:
+  …") and keeps retrying with a backoff, because in a cluster the database may start after the API. `/healthz` reports
+  `database: unavailable` meanwhile.
+- **Migrations run on start** for both, as today.
+
+## 3. The design: one model, one migrations project per database
+
+This is the layout Microsoft recommends for several providers (*migrations in separate assemblies*):
+
+```
+src/MeshCore.Data/            MeshDbContext, entities, MeshStore: no provider package at all
+src/MeshCore.Data.Sqlite/     UseSqlite + the SQLite migrations (today's 5, moved unchanged)
+src/MeshCore.Data.MySql/      UseMySQL + the MySQL migrations (one Initial migration with today's whole schema)
+(later) MeshCore.Data.SqlServer/
+```
+
+- **`MeshDbContext` stays one class.** Each provider project registers it with `MigrationsAssembly(...)` pointing at
+  itself, and has its own design-time factory.
+- **Existing SQLite databases keep working.** The 5 migrations move with their IDs unchanged, and EF matches them by
+  ID in `__EFMigrationsHistory`.
+- **One command adds a migration everywhere:** `build/add-migration.ps1 <Name>` runs `dotnet ef migrations add` for
+  each provider. A CI test fails if any provider's migrations are behind the model (`HasPendingModelChanges()`), so
+  nobody can change the model for one database and forget the other.
+- **A small `DatabaseSetup.Add(services, options)`** picks the provider project from `Database:Provider`. The API, the
+  tests and the copy command all use it.
+
+### MySQL specifics
+
+- **Provider:** Oracle's **`MySql.EntityFrameworkCore`**. It's the one with an EF Core 10 release today (10.0.x).
+  Pomelo, the more widely used provider, supports EF Core 9 and earlier; its EF Core 10 work is still open, and its
+  README points EF Core 10 users to a fork. Check again when the task starts. Since only `MeshCore.Data.MySql`
+  references the package, switching later means changing the package and generating the migrations again.
+- **Versions:** MySQL 8.0 and 8.4 LTS. MariaDB isn't supported by Oracle's provider (§8, question 2).
+- **Text:** `utf8mb4` (emoji in messages) with the binary collation `utf8mb4_bin`. SQLite compares text exactly, so
+  this keeps the results identical, including the sorting of contact names.
+- **IDs:** `Messages.Id` and `BatteryReadings.Id` are `AUTO_INCREMENT`. The copy keeps the IDs, because read markers
+  point at message IDs.
+- **Types:**
+  - dates are `BIGINT` (Unix ms), as on SQLite;
+  - `byte[]` becomes `VARBINARY`;
+  - `uint` (ACK codes) becomes `INT UNSIGNED`;
+  - `double` stays `DOUBLE`.
+- **Transient failures:** connection retries with a backoff (EF's execution strategy). There are no explicit
+  transactions to wrap.
+- **Rights the MySQL user needs:** `CREATE, ALTER, DROP, INDEX, REFERENCES, SELECT, INSERT, UPDATE, DELETE` on its own
+  database (for the migrations on start).
+
+## 4. Copying SQLite to MySQL: `MeshCore.Api migrate-database`
+
+```
+MeshCore.Api migrate-database --to MySql [--connection "Server=db;Database=meshcore;User=meshcore"] [--password-stdin]
+                              [--from Sqlite --from-connection "Data Source=…"] [--dry-run] [--force] [--switch]
+```
+
+1. **The API must be stopped.** For SQLite, the command takes the file exclusively and refuses if something holds it.
+2. **The target must be empty** (no tables, or only an empty schema). `--force` drops and recreates it, after asking
+   on the console unless `--force` is given twice.
+3. **Creates the schema** by running the target's migrations, so the result is exactly what the API would make.
+4. **Copies the tables** in a safe order (Channels, Contacts, Messages, ReadMarkers, BatteryReadings):
+   - in batches of 1,000, with explicit IDs;
+   - then sets each `AUTO_INCREMENT` past the highest ID;
+   - with progress on the console (`Messages: 1,575 / 1,575`).
+5. **Checks the copy:** row counts per table, the highest ID, and a checksum over every row's values, for both sides.
+   Any difference stops it with exit code 1 and leaves the target for inspection.
+6. **Never changes the source.** The SQLite file stays as the way back.
+7. **`--switch`** then sets `Database:Provider`, `Database:ConnectionString` and `Database:Password` in the API's
+   `appsettings.json`:
+   - the password is written plain and encrypted by the API on its next start, the same way the service installers
+     handle the website password;
+   - without `--switch`, it prints the three settings to set.
+8. **Works in every direction** (MySQL → SQLite too): useful as a backup, or to go back.
+
+Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 the target isn't empty.
+
+**For the services:**
+- **Linux:** `configure-services.sh migrate-database --to MySql …` stops `meshcore-api`, runs the copy as the
+  `meshcore-api` user, and starts the service again.
+- **Windows:** `install-windows-service.ps1 -MigrateDatabase MySql -DatabaseConnection "…"` does the same, and asks for
+  the password hidden.
+
+**The guide**, a new `docs/DATABASE.md`, covers:
+- choosing a database;
+- creating the MySQL database and user (the exact SQL, with `utf8mb4_bin`);
+- the settings;
+- the copy, step by step, and how to check it worked;
+- backups with `mysqldump`;
+- going back to SQLite.
+
+## 5. Testing both
+
+- **Every data and API test runs on SQLite**, in memory, as today, and **on MySQL too** when
+  `MESHCORE_TEST_MYSQL` holds a connection string. Locally that's optional.
+- **CI** gets a job with a **MySQL 8.4 service container** that runs the API tests and the migration tests against it.
+- **A parity test** runs the same scripted workload on both, then compares every row and the results of every
+  `MeshStore` query, including sort orders and date ranges.
+- **Migration tests:**
+  - SQLite → MySQL → SQLite gives identical rows;
+  - a non-empty target is refused;
+  - a broken copy is detected by the checksum;
+  - read markers still point at the right messages.
+- **A copy of the owner's real data** (in the scratchpad, deleted afterwards) is copied to a local MySQL and checked
+  table by table.
+
+## 6. Tasks
+
+| # | Task | Done when |
+|---|---|---|
+| D-01 | `Database` settings and `DatabaseSetup`; `ConnectionStrings:Mesh` kept; `Database:Password` encrypted in place; a password inside the connection string refused; clear errors and retry when the database is down; `/healthz` shows the database state | The API starts as before on SQLite with no settings changed; an unknown provider and a refused connection give clear messages |
+| D-02 | Split into `MeshCore.Data` (provider-free), `MeshCore.Data.Sqlite` (today's migrations, IDs unchanged) and the design-time factories; `build/add-migration.ps1` | An existing 2.0 database (a copy of real data) starts with no migration applied; all tests pass |
+| D-03 | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
+| D-04 | Tests on both providers: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
+| D-05 | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
+| D-06 | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
+| D-07 | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
+| D-08 | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
+| D-09 | Docs: `DATABASE.md`, SETUP settings, PLAN §2 and §7, STATUS | — |
+| D-10 *(later)* | SQL Server: `MeshCore.Data.SqlServer`, `IDENTITY_INSERT` in the copy, `uint` mapped to `bigint` | Same tests as D-04 against SQL Server |
+
+## 7. What changes in the Kubernetes step (Phase 13)
+
+- The API uses MySQL (in the cluster or managed). Its password comes from a Kubernetes Secret.
+- The database no longer needs a persistent volume. The users file and the encryption keys still do, unless they move
+  into the database (§8, question 3).
+- SQLite on a volume stays possible for a small install.
+
+## 8. Decisions (agreed with the owner, 2026-12-12)
+
+1. **MySQL provider:** Oracle's `MySql.EntityFrameworkCore`, since it supports EF Core 10 today. Pomelo's status is
+   checked again when D-03 starts; switching means changing the package in `MeshCore.Data.MySql` and generating its
+   migrations again.
+2. **MariaDB** isn't supported in this phase (Oracle's provider doesn't support it). It can come later with Pomelo.
+3. **Users and encryption keys stay files** in this phase. Moving them into the database is decided in the Kubernetes
+   plan (Phase 13).
+4. **Open until D-08: a MySQL server for the hands-on test.** This PC has neither Docker nor MySQL today (checked
+   2026-12-12; WSL is installed). Options: install MySQL 8.4 for Windows, run it in WSL, or use another server on the
+   network. CI covers everything else with its MySQL container.

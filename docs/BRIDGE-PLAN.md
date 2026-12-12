@@ -7,8 +7,10 @@ next to the radio. That program owns the TCP (or USB) connection to the companio
 protocol, the database, the users and the REST API.
 
 **This plan covers the first step:** split the radio connection into its own program, still run on your own network
-on one, two or three computers, secured the same way as the link between the website and the API. Kubernetes comes
-after, as a separate plan; §8 lists what it will need, so nothing in this step blocks it.
+on one, two or three computers, secured the same way as the link between the website and the API.
+
+**Order:** route map (Phase 10) → this bridge (Phase 11) → SQLite or MySQL ([DATABASE-PLAN.md](DATABASE-PLAN.md),
+Phase 12) → Kubernetes (Phase 13, its own plan). §8 lists what Kubernetes will need, so nothing in this step blocks it.
 
 ## 1. Names
 
@@ -142,12 +144,14 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-10 | Hands-on with the Heltec: the bridge on this PC, the API and website in a second folder, then on two computers | Real messages and the route map work through the bridge; pulling the network cable recovers by itself |
 | B-11 | Docs: a "Radio bridge" section in SETUP (layouts B–D, firewall, passwords), PLAN, PROTOCOL (the link), STATUS, install guides | — |
 
-## 8. Later: Kubernetes (its own plan)
+## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
 What the cluster step will need, so this step doesn't block it:
 - **Container images** for the API and the website (Linux x64 and ARM64), with logs to stdout and `/healthz` probes.
-- **One API replica** (StatefulSet). SQLite and the single radio link mean the API can't run twice.
-- **Persistent volume** for the API's data: the database, the users and the Data Protection keys.
+- **One API replica** (StatefulSet). The single radio link means the API can't run twice.
+- **The database in MySQL** (Phase 12, [DATABASE-PLAN.md](DATABASE-PLAN.md)), or SQLite on a volume for a small
+  install. A persistent volume is still needed for the users and the Data Protection keys, unless Phase 12 moves them
+  into the database.
 - **Secrets from Kubernetes:** Linux has no DPAPI, so the website and bridge passwords come from a Kubernetes Secret
   (an environment variable or a mounted file) instead of `enc:v1:` in the settings.
 - **Ingress with a real certificate** (for example Let's Encrypt) for the website and the bridge link. A certificate
