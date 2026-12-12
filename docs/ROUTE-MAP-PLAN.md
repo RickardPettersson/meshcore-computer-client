@@ -105,7 +105,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | # | Task | Done when |
 |---|---|---|
 | R-01 ✅ (`56fd279`) | Protocol: parse `RxLogData` (0x88) and `RawPacket`, the path with 1/2/3-byte hashes, transport codes | Golden-frame tests, including a transport-flood and a 2-byte-hash packet |
-| R-02 | Protocol: `GroupText` decrypt and channel hash | Test vectors made with the firmware's algorithm; a wrong MAC is rejected |
+| R-02 ✅ (`c44ce24`) | Protocol: `GroupText` decrypt and channel hash | Test vectors made with the firmware's algorithm; a wrong MAC is rejected |
 | R-03 | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
 | R-04 | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
 | R-05 | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
@@ -138,6 +138,21 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 - PROTOCOL.md documents the push and the packet layout.
 - **Not tried on the Heltec:** the owner's running 2.0 holds the radio's only connection. The simulator sends these
   pushes from R-03, and the Heltec test is R-10.
+
+**R-02** (`c44ce24`):
+- `GroupText.ChannelHash` follows `BaseChatMesh::setChannel`: the first byte of SHA-256 of the secret. Public is
+  `0x11`, checked separately with Python.
+- `GroupText.TryDecrypt` checks the hash, whole blocks and the 2-byte MAC (compared in fixed time), then decrypts to
+  the timestamp, flags and `"name: text"`.
+  - It drops what the firmware drops: another channel, a bad MAC, part blocks, text types other than plain.
+  - It never throws for bad data.
+- `GroupText.Encrypt` builds a payload the firmware's way, for the simulator in R-03.
+- 17 tests. Their packets are made by following the firmware step by step, not with the library. They cover:
+  - decrypting, a wrong MAC, changed data and another channel;
+  - a shared hash with the wrong secret, a signed text type and short data;
+  - the library's encryption matching the firmware's byte for byte;
+  - a heard copy read all the way from the 0x88 frame to its text.
+- All 451 tests pass. PROTOCOL.md describes channel encryption and why direct messages can't be read.
 
 ## 6. Settings
 
