@@ -13,8 +13,8 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 21 |
-| 🔄 in progress | 1 (S-24: released, the owner's own upgrade to go) |
+| ✅ done | 22 (Phase 9 complete) |
+| 🔄 in progress | 0 |
 | ⬜ to do | 0 |
 | — removed | 2 |
 
@@ -924,13 +924,13 @@ New section in [SETUP.md](SETUP.md):
   - `MeshCore.Host` now appears only as history (1.x, the upgrade guide, SPLIT-PLAN and this list).
 - **This list:** the count table at the top was stale (17 done); it now says 21 done, 1 to do.
 
-### S-24 🔄 Release v2.0.0 (released; waiting for the owner's upgrade) (`3529c41`, tag `v2.0.0`)
+### S-24 ✅ Release v2.0.0 (`3529c41`, tag `v2.0.0`)
 - Release notes: what changed, the upgrade steps, and the sign-in-again note.
 - Tag only when the owner asks.
 
 **Done when:** the release has all packages and the upgrade has been done on the owner's own install.
 
-**Result so far:**
+**Result:**
 - **Release notes** in [release-notes/v2.0.0.md](release-notes/v2.0.0.md): what changed, the upgrade on each system,
   and "everyone signs in again once". The Release workflow now puts a tag's own notes file first, before the download
   table and GitHub's change list.
@@ -938,7 +938,22 @@ New section in [SETUP.md](SETUP.md):
   [The release](https://github.com/RickardPettersson/meshcore-computer-client/releases/tag/v2.0.0) has all 7 packages
   with their `.sha256` files: the win-x64 zip, 4 `.tar.gz` (Linux x64 and ARM, macOS Apple silicon and Intel) and
   2 `.deb`. It is the latest release (not a pre-release), and its notes start with the 2.0 notes.
-- **Still to do:** the owner's own upgrade. Their 1.4 runs by hand from `C:\Tools\MeshCoreComputerClient`, so the
-  path is "1.x started by hand" in [UPGRADE-1X.md](UPGRADE-1X.md): close it, then run the installer with
-  `-Import1x C:\Tools\MeshCoreComputerClient` (or `import-1x` and `start-platform.ps1`). Then check sign-in, messages and the
-  radio, and that phones still trust the site. Running 2.0 against the Heltec is also new: until now only 1.4 had.
+- **Found by the owner's upgrade:** PowerShell refused `start-platform.ps1` from the downloaded zip as "not digitally
+  signed" (the downloaded-from-the-internet mark). The Windows guide, RUN-LOCAL, UPGRADE-1X and the notes file now say
+  to unblock the folder (`b55e1d8`), and the live release notes got the same line.
+- **Three flaky CI checks** showed up after the release, on a docs-only commit; all fixed, none affect the packages:
+  - the Windows installer now waits for a stopped service's process to exit before replacing it (`2418a50`);
+  - the test summary no longer crashes on a failed test without a message (`2418a50`);
+  - a security test waits for the API's thumbprint line (`661b467`).
+- **The owner's own upgrade** (2026-12-12): 1.4 ran by hand from `C:\Tools\MeshCoreComputerClient`. The owner closed it,
+  imported it into a new 2.0 folder with `import-1x`, and started it with `start-platform.ps1`. Checked afterwards:
+  - all four ports answer: `/healthz` says Connected, 5080 redirects to HTTPS, and the sign-in page loads on 5443;
+  - the website password is encrypted in both settings files;
+  - the import brought over 1 user (Admin), 1,572 messages, 76 contacts, 4 channels, the battery history and 9 read
+    markers;
+  - the owner signed in with the 1.x password;
+  - **2.0 connected to the Heltec** (V4.3, firmware v1.18.0, 192.168.1.212:5000), the first time 2.0 ran on real
+    hardware, and new messages arrived after the upgrade;
+  - the website serves the same CA as 1.x (SHA-1 `13B05A09…DD029`), so phones keep trusting it.
+
+  The 1.x folder is left as it was. The upgrade used the console path, not the services.
