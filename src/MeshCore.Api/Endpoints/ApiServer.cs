@@ -40,8 +40,10 @@ public static class ApiServer
         builder.Services.AddOptions<RouteMapOptions>()
             .Bind(builder.Configuration.GetSection(RouteMapOptions.SectionName))
             .Validate(o => o.Retention >= TimeSpan.FromDays(1), "RouteMap:Retention must be at least a day.")
+            .Validate(o => o.MaxHopKm is > 0 and <= 1000, "RouteMap:MaxHopKm must be between 0 and 1000.")
             .ValidateOnStart();
         builder.Services.AddSingleton<RouteMatcher>();
+        builder.Services.AddSingleton<MeshCore.Api.RouteMap.RouteResolver>();
         builder.Services.AddHostedService<RouteRetentionService>();
 
         // ---- Radio --------------------------------------------------------------------

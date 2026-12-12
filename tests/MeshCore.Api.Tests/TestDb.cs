@@ -4,16 +4,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MeshCore.Api.Tests;
 
-/// <summary>An in-memory SQLite database with the real migrations applied. Lives as long as the instance.</summary>
+/// <summary>
+/// A throwaway SQLite database with the real migrations applied, deleted on dispose. Like the app, every context opens
+/// its own connection: one shared connection breaks when the radio writes in the background while a test reads
+/// ("unable to delete/modify user-function due to active statements").
+/// </summary>
 internal sealed class TestDb : IDbContextFactory<MeshDbContext>, IAsyncDisposable
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"meshcore-test-{Guid.NewGuid():N}.db");
     private readonly DbContextOptions<MeshDbContext> _options;
 
     private TestDb()
     {
-        _connection.Open();
-        _options = new DbContextOptionsBuilder<MeshDbContext>().UseSqlite(_connection).Options;
+        var connection = new SqliteConnectionStringBuilder { DataSource = _path, Pooling = false }.ToString();
+        _options = new DbContextOptionsBuilder<MeshDbContext>().UseSqlite(connection).Options;
     }
 
     public static async Task<TestDb> CreateAsync()
@@ -26,5 +30,19 @@ internal sealed class TestDb : IDbContextFactory<MeshDbContext>, IAsyncDisposabl
 
     public MeshDbContext CreateDbContext() => new(_options);
 
-    public ValueTask DisposeAsync() => _connection.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        foreach (var file in new[] { _path, _path + "-wal", _path + "-shm", _path + "-journal" })
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (IOException)
+            {
+                // A background task still had it open; the temp folder is cleaned up eventually.
+            }
+        }
+        return ValueTask.CompletedTask;
+    }
 }

@@ -16,6 +16,9 @@ public sealed class RouteMapOptions
 
     /// <summary>How long routes are kept. The messages themselves stay.</summary>
     public TimeSpan Retention { get; set; } = TimeSpan.FromDays(90);
+
+    /// <summary>The longest hop accepted when choosing between repeaters that share a path hash.</summary>
+    public double MaxHopKm { get; set; } = 100;
 }
 
 /// <summary>
@@ -32,7 +35,7 @@ public sealed class RouteMapOptions
 /// The radio pushes a packet before it queues the message, so copies usually wait here for their message; ones that
 /// match nothing within <see cref="Window"/> are dropped. Thread-safe.
 /// </summary>
-public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> options, TimeProvider time)
+public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> options, TimeProvider time) : IDisposable
 {
     /// <summary>How long a copy waits for its message, and a message for its copies.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(30);
@@ -50,6 +53,11 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
     }
 
     private readonly Lock _lock = new();
+
+    // Route writes one at a time, in the order the copies were heard, so copy numbers follow that order. Each push is
+    // handled in its own task, so without this two copies' writes could finish the other way round. SemaphoreSlim
+    // hands out its slots first come, first served, and the wait starts before any await.
+    private readonly SemaphoreSlim _writes = new(1, 1);
     private readonly List<Copy> _pending = [];
     private readonly List<RecentMessage> _recent = [];
     private readonly Dictionary<string, (long MessageId, bool Exact, DateTimeOffset At)> _matched = new(StringComparer.Ordinal);
@@ -87,7 +95,7 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
         }
         if (target is { } t)
         {
-            await store.AddMessageRoutesAsync(t.Id, [ToEntity(copy, t.Exact)], cancellationToken).ConfigureAwait(false);
+            await WriteAsync(t.Id, [ToEntity(copy, t.Exact)], cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -131,7 +139,20 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
         }
         if (copies.Count > 0)
         {
-            await store.AddMessageRoutesAsync(recent.Id, copies.Select(c => ToEntity(c, exact)), cancellationToken).ConfigureAwait(false);
+            await WriteAsync(recent.Id, [.. copies.Select(c => ToEntity(c, exact))], cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WriteAsync(long messageId, List<MessageRouteEntity> copies, CancellationToken cancellationToken)
+    {
+        await _writes.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await store.AddMessageRoutesAsync(messageId, copies, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _writes.Release();
         }
     }
 
@@ -212,6 +233,8 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
             _matched.Remove(stale);
         }
     }
+
+    public void Dispose() => _writes.Dispose();
 
     private static MessageRouteEntity ToEntity(Copy copy, bool exact) => new()
     {

@@ -48,7 +48,7 @@ Restart that program (or its service, `meshcore-api` / `meshcore-web`) after cha
 | `Kestrel:Endpoints:Internal:Url` | REST API for the website, default `http://127.0.0.1:5082`. On the network only over HTTPS: see [Two computers](#two-computers-the-api-with-the-radio-the-website-elsewhere). |
 | `Api:Website:Password` | The website password, encrypted (`enc:v1:…`). Set by the installers or `MeshCore.Api website-password` ([WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)). |
 | `BatteryLog` | Battery history of "my devices": `Enabled`, `Interval` (`01:00:00`), `Retention` (`90.00:00:00`). See [Battery history](#battery-history). |
-| `RouteMap` | Routes of received messages (the repeaters each one went through), for the route map: `Enabled` (`true`), `Retention` (`90.00:00:00`; the messages themselves stay). |
+| `RouteMap` | Routes of received messages (the repeaters each one went through), for the route map: `Enabled` (`true`), `Retention` (`90.00:00:00`; the messages themselves stay), `MaxHopKm` (`100`: the longest hop accepted when repeaters share a path hash). |
 | `Images` | Photo sharing in chats: `Enabled`, `DefaultExpiry` (`1h`, `12h`, `24h`, `72h` or `keep`), `MaxDimension` (1600 px). See [Images](#images). |
 
 **Website** (`web/appsettings.json`):
