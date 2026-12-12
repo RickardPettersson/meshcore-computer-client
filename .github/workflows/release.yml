@@ -145,6 +145,9 @@ jobs:
           - Check a download against its ``.sha256`` file: ``sha256sum -c <file>.sha256`` (Linux), ``shasum -a 256 -c <file>.sha256`` (macOS),
             ``Get-FileHash <file> -Algorithm SHA256`` (Windows).
           "@
+          # A version's own notes (what changed, how to upgrade) go first: docs/release-notes/<tag>.md, {docs} = the docs link.
+          $own = "docs/release-notes/$tag.md"
+          if (Test-Path $own) { $notes = (Get-Content $own -Raw).Replace('{docs}', $docs) + "`n" + $notes }
           $files = Get-ChildItem artifacts/release -File | ForEach-Object FullName
           if (@($files | Where-Object { $_ -notlike '*.sha256' }).Count -ne 7) { throw "Expected 7 packages (5 archives, 2 .deb), got: $($files -join ', ')" }
           $flags = @('--title', "MeshCore Computer Client $tag", '--notes', $notes, '--generate-notes')
