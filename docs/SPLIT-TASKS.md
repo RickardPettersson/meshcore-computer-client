@@ -294,7 +294,7 @@ both workflows so they build the two apps.
   plus `meshcore-cli` at the top.
   - Smoke test: `--self-check` for both, then the API with the simulator until `/healthz` says Connected, then the
     website until it shows its setup page (which it gets from the API).
-  - Until S-20 there are no service scripts in the package and no `.deb`. Those were built for one service, and S-20
+  - Until S-20 (done) there were no service scripts in the package and no `.deb`. Those were built for one service, and S-20
     rebuilds them for two. The 1.x versions stay in `tools/` until then.
   - `release.yml` builds five packages instead of seven. S-19 finishes the 2.0 packaging and the release notes.
 - **`build/take-screenshots.cs`:** its start steps use the two programs. `build/test.ps1` and `ci.yml` needed no change.
@@ -715,7 +715,7 @@ Was the certificate security test suite; replaced by S-16.
 - **Not yet run:** the Linux and macOS smoke tests on GitHub's runners. They run on a manual Release run or a tag
   (`v2.0.0-test.1`, only when asked).
 
-### S-20 ⬜ Services and installers
+### S-20 ✅ Services and installers (`a45a40c`, `27a2964`)
 Optional: running as console apps (S-10) stays fully supported. Two services, `meshcore-api` and `meshcore-web`, with the website starting after the API:
 - Windows: `tools/service/install-windows-service.ps1`;
 - Linux: systemd units and `tools/deb/`;
@@ -727,6 +727,57 @@ user (or Linux user) that encrypted it.
 
 **Done when:** install, upgrade and uninstall work on Windows, Ubuntu (deb) and a Raspberry Pi, with both services
 running after a reboot.
+
+**Result:**
+- **Windows** (`service\install-windows-service.ps1`, as Administrator from the unpacked zip):
+  - copies both programs to `C:\Program Files\MeshCore Computer Client`;
+  - creates the services `meshcore-api` and `meshcore-web`, each under its own virtual account
+    (`NT SERVICE\meshcore-api`, `NT SERVICE\meshcore-web`). Both are Automatic, the website depends on the API, and
+    both restart on failure;
+  - adds a firewall rule for 5080/5443 on Private networks.
+  - There's no way to run a command as a virtual account, so the website password is set up differently than on
+    Linux. The script puts a new plain password into both `appsettings.json` files, readable only by Administrators,
+    SYSTEM and that service. Each service encrypts it with its own keys on first start (S-11), and the script waits
+    until both show `enc:v1:`.
+  - Options: `-Radio`, `-NewWebsitePassword`, `-NoFirewall`, `-Uninstall`. An update keeps settings, the password
+    and data. It refuses while the 1.x `MeshCoreComputerClient` service exists (S-21).
+- **Linux:**
+  - two systemd units in `tools/linux/`, each under its own system user, hardened, the website after the API;
+  - `tools/linux/configure-services.sh`, shared by the `.deb` and the `.tar.gz` installer. It creates the users
+    (`meshcore-api` joins `dialout`) and the folders, turns off a 1.x service, and sets up the website password. That
+    runs the programs' own commands **as each service's user** (`runuser`), piped from one to the other, into
+    `appsettings.Local.json` (mode 600).
+  - The **`.deb` is back**: programs in `/opt/meshcore-computer-client/{api,web}`, settings in
+    `/etc/meshcore-computer-client/{api,web}` (conffiles), data in `/var/lib/meshcore-computer-client/{api,web}`,
+    `meshcore-cli` in `/usr/bin`. `apt remove` keeps data and settings; `purge` deletes them and the two users.
+  - `service/install-linux-service.sh` in the `.tar.gz` installs the same layout (`--new-website-password`,
+    `--uninstall`).
+- **macOS** (`service/install-macos-service.sh`): two LaunchAgents running in place in the unpacked folder (RunAtLoad,
+  KeepAlive), with the password set up through the same pipe as `start-platform.sh` (both run as you). It removes the
+  quarantine flag. Options `--radio`, `--new-website-password`, `--uninstall`.
+- **Packaging:** each package has a `service/` folder with its installer. Linux builds made where `dpkg-deb` exists
+  also produce a `.deb`. The release again expects seven packages, and the release notes list the `.deb` files.
+- **The install test** (`build/test-install.ps1`, run by `package.ps1 -TestInstall`) does install, check, update,
+  check and uninstall on the runner itself. Each check confirms:
+  - both run as their own accounts and are set to start at boot;
+  - the API has the (simulated) radio;
+  - 5080 redirects to HTTPS and the pages come through the API on 5443, static files included;
+  - the password is encrypted on both sides.
+
+  The update must keep the password, settings and the Admin made before it. On Linux it tests the `.deb` (including
+  remove and purge), then the `.tar.gz` installer. A new CI job, **`installers`**, runs it on `windows-latest`,
+  `ubuntu-latest`, `ubuntu-24.04-arm` and `macos-latest`. The release builds run it too.
+- **Checked:** CI run #42 is green on all four install jobs, plus the tests and the Linux security suite. The first
+  run (#41) passed every install and running check, but failed at making the test Admin: the password contained the
+  username, which the API refuses. The same run's Windows test job failed with no failed test; it passed locally (413
+  tests, Debug and Release) and on the rerun, and `build/test.ps1` now always annotates a failed run with its summary.
+- **Not covered:**
+  - **A real reboot.** The tests check that the services are enabled / Automatic / RunAtLoad, which is what starts
+    them at boot.
+  - **A physical Raspberry Pi.** The ARM run is Ubuntu 24.04 arm64 on GitHub, with the same `.deb` a Pi gets.
+  - The Windows installer couldn't run on the user's PC (no admin there). It ran on GitHub's Windows runner.
+- The install guides (`docs/install-windows.md`, `install-linux.md`, `install-macos.md`) are rewritten for the two
+  programs and services. RUN-LOCAL, SETUP and WEBSITE-PASSWORD point to them.
 
 ### S-21 ⬜ Upgrade from 1.x
 On first start of 2.0, the installer or the API moves the 1.x data folder into place:
