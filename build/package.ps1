@@ -2,13 +2,17 @@
 .SYNOPSIS
     Builds a release package for one platform: the two programs, each self-contained and single-file (no .NET install
     needed), in their own folders: api/MeshCore.Api (the radio, the database and the REST API) and web/MeshCore.Web (the
-    website). Plus meshcore-cli and the docs, with a SHA-256 checksum.
+    website). Plus the start scripts (start-platform.ps1 in every package, start-platform.sh for Linux and macOS),
+    meshcore-cli and the docs, with a SHA-256 checksum.
     Windows gets a .zip; Linux and macOS get a .tar.gz (it keeps the executable bit).
     Used by .github/workflows/release.yml; run it locally to get the same result.
 
     When this computer can run the build (same OS and CPU, or an Intel Mac build on Apple silicon with Rosetta),
-    it also runs a smoke test: "--self-check" for both programs (SQLite, SkiaSharp and certificates), then starts the
-    API with the simulator, waits for /healthz, starts the website and loads a page through it.
+    it also runs a smoke test on a copy of the package (the package itself stays without a password):
+    "--self-check" for both programs (SQLite, SkiaSharp and certificates); the website password set on both sides
+    with the programs' own commands; both started with the simulator; then /healthz, the setup page and, after a
+    script makes the Admin, the sign-in page, loaded through the website. On Linux and macOS start-platform.sh does
+    the password and the starting, as a user would run it.
 
     Until S-20 (two services) the package has no service scripts and Linux gets no .deb.
 
@@ -91,7 +95,10 @@ Copy-Item $cliExe $stage
 New-Item -ItemType Directory -Force -Path "$stage/docs" | Out-Null
 Copy-Item "docs/SETUP.md", "docs/RUN-LOCAL.md", "docs/WEBSITE-PASSWORD.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md" "$stage/docs"
 Copy-Item "README.md", "LICENSE" $stage
-if ($isWindowsBuild) { Copy-Item "start-platform.ps1" $stage } # starts both programs (docs/RUN-LOCAL.md)
+# Start both programs (docs/RUN-LOCAL.md): the PowerShell script everywhere (pwsh runs it on Linux and macOS too), and
+# a bash one for Linux and macOS, where PowerShell usually isn't installed.
+Copy-Item "start-platform.ps1" $stage
+if (-not $isWindowsBuild) { Copy-Item "start-platform.sh" $stage }
 
 # A release must never ship someone's data, keys or users.
 $leaks = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match '\.(db|pfx|key)$' -or $_.Name -eq 'appsettings.auth.json' -or $_.Name -eq 'appsettings.Local.json' }
@@ -131,66 +138,143 @@ if ($SkipSmokeTest) {
         }
     }
 
-    # Starts one program from the package; its log goes to a temp file.
-    function Start-Program([string] $binary, [string[]] $programArgs, [string] $log) {
+    # The rest runs on a copy, so setting the password up never touches the package.
+    $smoke = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-$([guid]::NewGuid().ToString('n'))"
+    New-Item -ItemType Directory -Force -Path $smoke | Out-Null
+    Copy-Item "$stage/*" $smoke -Recurse
+    $apiCopy = Join-Path $smoke "api/MeshCore.Api$exe"
+    $webCopy = Join-Path $smoke "web/MeshCore.Web$exe"
+    if (-not $isWindowsBuild) { chmod +x $apiCopy $webCopy (Join-Path $smoke "start-platform.sh") }
+    $log = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-$Runtime.log"
+    Remove-Item $log, "$log.err" -ErrorAction SilentlyContinue
+    $ports = @{ Web = 5980; Local = 5981; Internal = 5982 } # what start-platform.sh --port-offset 900 uses
+
+    function Show-Log([string[]] $files) {
+        foreach ($file in $files) {
+            Write-Host "    --- $(Split-Path $file -Leaf)"
+            Get-Content $file -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { Write-Host "    $_" }
+        }
+    }
+
+    # One program from the copy (under Rosetta when needed), its output to a file.
+    function Start-Program([string] $binary, [string[]] $programArgs, [string] $out) {
         $file = if ($launcher) { $launcher[0] } else { $binary }
         $fileArgs = if ($launcher) { @($launcher[1], $binary) + $programArgs } else { $programArgs }
         Start-Process -FilePath $file -ArgumentList $fileArgs -WorkingDirectory (Split-Path $binary -Parent) -PassThru `
-            -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+            -RedirectStandardOutput $out -RedirectStandardError "$out.err"
     }
 
-    function Show-Log([string] $log) {
-        Get-Content $log, "$log.err" -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { Write-Host "    $_" }
+    # A password command of the copy, in its folder; returns its exit code (the output says nothing secret).
+    function Invoke-Copy([string] $binary, [string[]] $programArgs) {
+        Push-Location (Split-Path $binary -Parent)
+        try {
+            if ($launcher) { & $launcher[0] $launcher[1] $binary @programArgs | Out-Host } else { & $binary @programArgs | Out-Host }
+            return $LASTEXITCODE
+        } finally { Pop-Location }
     }
 
-    Write-Host "==> Smoke test: start the API with the simulator and wait for /healthz, then the website"
-    $data = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-$([guid]::NewGuid().ToString('n'))"
-    $apiLog = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-api-$Runtime.log"
-    $webLog = Join-Path ([System.IO.Path]::GetTempPath()) "meshcore-smoke-web-$Runtime.log"
-    # Both programs need the same website password (S-13). A throwaway one, through the environment, so nothing is
-    # written into the staged appsettings.json files.
-    $env:Api__Website__Password = $env:Web__Api__Password = -join ((1..48) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) })
-    $api = Start-Program $apiBinary @("--MeshCore:Connection=simulator", "--MeshCore:DataDirectory=$data/api",
-        "--MeshCore:ConsoleChat=false", "--BatteryLog:Enabled=false",
-        "--Kestrel:Endpoints:Local:Url=http://127.0.0.1:5981", "--Kestrel:Endpoints:Internal:Url=http://127.0.0.1:5982") $apiLog
-    $web = $null
+    $apiArgs = @("--MeshCore:Connection=simulator", "--MeshCore:DataDirectory=data-sim", "--MeshCore:ConsoleChat=false",
+        "--BatteryLog:Enabled=false", "--Kestrel:Endpoints:Local:Url=http://127.0.0.1:$($ports.Local)",
+        "--Kestrel:Endpoints:Internal:Url=http://127.0.0.1:$($ports.Internal)")
+    $webArgs = @("--Web:ApiBaseUrl=http://127.0.0.1:$($ports.Internal)", "--Kestrel:Endpoints:Web:Url=http://127.0.0.1:$($ports.Web)",
+        "--Web:Https:Port=6343", "--Web:Https:RedirectHttp=false")
+    if ($isWindowsBuild -and $env:GITHUB_ACTIONS -ne "true") {
+        # The website's HTTPS port listens on the network, which makes Windows Firewall ask on a desktop: leave it off
+        # here. On GitHub Actions it is on, so the release build checks the certificate is made.
+        Write-Host "    (local run: the website's HTTPS is off, so Windows Firewall doesn't ask)"
+        $webArgs += "--Web:Https:Enabled=false"
+    }
+    $processes = @()
+    $logs = @()
     try {
+        if ($isWindowsBuild) {
+            # The website password, as a user sets it up by hand (docs/WEBSITE-PASSWORD.md): one line, through a pipe.
+            Write-Host "==> Smoke test: set the website password on both sides, then start both with the simulator"
+            Push-Location $smoke
+            try {
+                & $apiCopy website-password --quiet @apiArgs | & $webCopy api-password --stdin @webArgs | Out-Null
+            } finally { Pop-Location }
+            foreach ($check in @(@{ B = $apiCopy; C = "website-password"; A = $apiArgs }, @{ B = $webCopy; C = "api-password"; A = $webArgs })) {
+                $code = Invoke-Copy $check.B (@($check.C, "--status") + $check.A)
+                if ($code -ne 0) { throw "Smoke test failed: $(Split-Path $check.B -Leaf) $($check.C) --status gave $code after setting the password" }
+            }
+            $processes += Start-Program $apiCopy $apiArgs "$log-api"
+            $logs += "$log-api", "$log-api.err"
+        } else {
+            # start-platform.sh, as a user runs it: it sets the password up and starts both.
+            Write-Host "==> Smoke test: start-platform.sh --simulator (sets the website password up, starts both)"
+            $processes += Start-Process -FilePath "bash" -ArgumentList @((Join-Path $smoke "start-platform.sh"), "--simulator",
+                "--no-browser", "--port-offset", "900") -WorkingDirectory $smoke -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+            $logs += $log, "$log.err"
+        }
+
         $healthy = $false
         $health = $null
-        for ($i = 0; $i -lt 60 -and -not $api.HasExited; $i++) {
+        for ($i = 0; $i -lt 90 -and -not ($processes | Where-Object HasExited); $i++) {
             Start-Sleep -Seconds 1
             try {
-                $health = Invoke-RestMethod "http://127.0.0.1:5981/healthz" -TimeoutSec 5
+                $health = Invoke-RestMethod "http://127.0.0.1:$($ports.Local)/healthz" -TimeoutSec 5
                 if ("$($health.state)" -eq "Connected") { $healthy = $true; break }
             } catch { }
         }
         if (-not $healthy) {
-            Show-Log $apiLog
-            throw "Smoke test failed: the API didn't report a connected (simulated) radio within 60 s (last /healthz: $($health | ConvertTo-Json -Compress))"
+            Show-Log $logs
+            throw "Smoke test failed: the API didn't report a connected (simulated) radio within 90 s (last /healthz: $($health | ConvertTo-Json -Compress))"
         }
 
-        $web = Start-Program $webBinary @("--Web:DataDirectory=$data/web", "--Web:ApiBaseUrl=http://127.0.0.1:5982",
-            "--Kestrel:Endpoints:Web:Url=http://127.0.0.1:5980", "--Web:Https:Port=5943", "--Web:Https:RedirectHttp=false") $webLog
-        # No users yet, so the website asks the API and sends the browser to the setup page: that page proves both work.
+        if ($isWindowsBuild) {
+            $processes += Start-Program $webCopy $webArgs "$log-web"
+            $logs += "$log-web", "$log-web.err"
+        }
+        # No users yet, so the website asks the API and shows its setup page: that page proves the link works.
+        # start-platform.sh runs the website as installed, which sends HTTP to HTTPS: load the pages over HTTPS there
+        # (its own certificate, made on first start, isn't trusted by this computer).
+        $site = if ($isWindowsBuild) { "http://127.0.0.1:$($ports.Web)" } else { "https://127.0.0.1:6343" }
+        $pageArgs = @{ UseBasicParsing = $true; TimeoutSec = 10 }
+        if (-not $isWindowsBuild) { $pageArgs.SkipCertificateCheck = $true }
         $page = $null
-        for ($i = 0; $i -lt 30 -and -not $web.HasExited; $i++) {
+        for ($i = 0; $i -lt 60 -and -not ($processes | Where-Object HasExited); $i++) {
             Start-Sleep -Seconds 1
-            try { $page = Invoke-WebRequest "http://127.0.0.1:5980/" -UseBasicParsing -TimeoutSec 10; break } catch { }
+            try { $page = Invoke-WebRequest "$site/" @pageArgs; break } catch { }
         }
         if (-not $page -or $page.StatusCode -ne 200 -or $page.Content -notmatch 'Welcome to MeshCore') {
-            Show-Log $webLog
+            Show-Log $logs
             $status = if ($page) { $page.StatusCode } else { "no answer" }
-            throw "Smoke test failed: the website didn't show its setup page within 30 s (status: $status)"
+            throw "Smoke test failed: the website didn't show its setup page within 60 s (status: $status)"
         }
-        $httpsMade = Test-Path (Join-Path $data "web/https")
-        Write-Host "    API and website are up, the radio (simulator) is connected; HTTPS certificate made: $httpsMade"
+
+        # A script makes the Admin on the API's own endpoint; then the website shows its sign-in page.
+        $admin = @{ username = "smoke-admin"; password = -join ((1..24) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) }) }
+        Invoke-RestMethod "http://127.0.0.1:$($ports.Local)/api/v1/auth/setup" -Method Post -ContentType "application/json" `
+            -Body ($admin | ConvertTo-Json) -TimeoutSec 10 | Out-Null
+        $login = Invoke-WebRequest "$site/Account/Login" @pageArgs
+        if ($login.StatusCode -ne 200 -or $login.Content -notmatch '<h1[^>]*>Sign in</h1>') {
+            Show-Log $logs
+            throw "Smoke test failed: the website didn't show its sign-in page (status: $($login.StatusCode))"
+        }
+
+        # The password is in both copies' settings, encrypted; never in the package.
+        foreach ($settings in "api/appsettings.json", "web/appsettings.json") {
+            if ((Get-Content (Join-Path $smoke $settings) -Raw) -notmatch '"Password":\s*"enc:v1:') { throw "Smoke test failed: no encrypted password in the copy's $settings" }
+            if ((Get-Content (Join-Path $stage $settings) -Raw) -match 'enc:v1:') { throw "Smoke test failed: the package's $settings has a password" }
+        }
+        Write-Host "    The website password is set on both sides; API and website are up; the radio (simulator) is connected;"
+        Write-Host "    the setup page and, after the Admin was made, the sign-in page load through the website."
     } finally {
-        foreach ($process in $web, $api) {
-            if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
-            if ($process) { $process.WaitForExit() }
+        foreach ($process in $processes) {
+            if ($process.HasExited) { continue }
+            if ($isWindowsBuild) { Stop-Process -Id $process.Id -Force }
+            else {
+                /bin/kill -TERM $process.Id # start-platform.sh stops both programs on SIGTERM
+                if (-not $process.WaitForExit(20000)) { Stop-Process -Id $process.Id -Force }
+            }
         }
-        Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Item Env:Api__Website__Password, Env:Web__Api__Password -ErrorAction SilentlyContinue
+        foreach ($process in $processes) { $process.WaitForExit() }
+        if (-not $isWindowsBuild) {
+            # Make sure nothing from the copy keeps running, whatever happened to the script.
+            pkill -f ([regex]::Escape($smoke)) 2>$null
+        }
+        Remove-Item $smoke -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -205,7 +289,7 @@ if ($isWindowsBuild) {
     # Everything under one folder, with both programs and meshcore-cli executable.
     $archive = Join-Path $OutputDir "$name.tar.gz"
     Remove-Item $archive -ErrorAction SilentlyContinue
-    $executables = @("api/MeshCore.Api", "web/MeshCore.Web", "meshcore-cli")
+    $executables = @("api/MeshCore.Api", "web/MeshCore.Web", "meshcore-cli", "start-platform.sh")
     Invoke-Step "Pack $name.tar.gz" { dotnet run (Join-Path $PSScriptRoot "pack-tar.cs") -- $stage $archive $name @executables }
 }
 $archiveName = Split-Path $archive -Leaf

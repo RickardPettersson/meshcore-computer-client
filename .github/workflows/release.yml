@@ -4,9 +4,12 @@
 #   Run it manually (Actions tab → "Release" → Run workflow)  →  same builds, packages kept as workflow
 #   artifacts for 14 days, no release created. Use that to try a change to the packaging before tagging.
 #
-# Each platform is built on its own kind of runner, so its package can be smoke-tested there (the API starts with the
-# simulator and its native libraries load, the website shows a page from it) and macOS builds get signed (Apple
-# silicon refuses unsigned code). Until S-19 finishes the 2.0 packaging, the notes and guides still describe 1.x.
+# Each package has both programs (api/ and web/, single-file each), the start scripts (start-platform.ps1, and
+# start-platform.sh on Linux and macOS), meshcore-cli and the docs. Each platform is built on its own kind of runner,
+# so its package can be smoke-tested there by build/package.ps1: --self-check for both programs, the website password
+# set on both sides, both started with the simulator (by start-platform.sh on Linux and macOS), then /healthz, the
+# setup page and the sign-in page through the website. macOS builds get signed (Apple silicon refuses unsigned code).
+# Services and the .deb come back in S-20; the install guides are brought up to date in S-20 and S-23.
 name: Release
 run-name: Release ${{ inputs.version || github.ref_name }}
 
@@ -118,7 +121,10 @@ jobs:
           $notes = @"
           ## Downloads
 
-          No .NET install needed. Pick the file for your computer, then follow its install guide:
+          No .NET install needed. Pick the file for your computer and unpack it. It holds two programs, ``api/MeshCore.Api``
+          (the radio and the data) and ``web/MeshCore.Web`` (the website), and a script that sets them up and starts both:
+          ``.\start-platform.ps1`` on Windows, ``./start-platform.sh`` on Linux and macOS. Then open http://localhost:5080/.
+          Details: [running the two programs]($docs/RUN-LOCAL.md), [the website password]($docs/WEBSITE-PASSWORD.md).
 
           | Computer | File | Guide |
           |---|---|---|
