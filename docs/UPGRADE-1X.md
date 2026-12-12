@@ -18,6 +18,9 @@ your way back. Delete it once 2.0 works.
 
 ## Windows
 
+First unblock the unzipped 2.0 folder, or PowerShell refuses its scripts as "not digitally signed":
+`Get-ChildItem <the 2.0 folder> -Recurse | Unblock-File` ([details](install-windows.md#1-download-and-unpack)).
+
 **1.x as a service** (installed with its `install-windows-service.ps1`): unzip 2.0 in a new folder and, in an
 **Administrator** PowerShell there, run:
 

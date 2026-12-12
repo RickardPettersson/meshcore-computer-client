@@ -12,6 +12,14 @@ the computer.
    `MeshCoreComputerClient-<version>-win-x64.zip`.
 2. Unzip it, e.g. to `C:\MeshCore`. It holds `api\`, `web\`, `start-platform.ps1`, `meshcore-cli.exe` and `service\`.
 3. Optional: check the download. `Get-FileHash <zip> -Algorithm SHA256` must match the `.sha256` file.
+4. Unblock the files. Windows marks everything from a downloaded zip as "from the internet", and PowerShell then
+   refuses the scripts because they aren't digitally signed. In PowerShell:
+
+   ```powershell
+   Get-ChildItem C:\MeshCore -Recurse | Unblock-File
+   ```
+
+   (Or right-click the zip → *Properties* → tick *Unblock* → OK, before unzipping it.)
 
 ## 2. Try it
 
@@ -94,6 +102,7 @@ has to be set up again (`-NewWebsitePassword`).
 | A service won't start | Look in its `data\logs` folder and in *Event Viewer → Windows Logs → Application*. |
 | The site says "API unreachable" | Is `meshcore-api` running? Its log says why it stopped. |
 | The site says "The API refused the website password" | One side got a new password and the other didn't: run the installer with `-NewWebsitePassword`. |
+| "start-platform.ps1 is not digitally signed" or "running scripts is disabled on this system" | The files still carry the downloaded-from-the-internet mark: unblock them ([step 1](#1-download-and-unpack)). Or allow scripts for that one window: `Set-ExecutionPolicy -Scope Process Bypass`. |
 | Coming from 1.x | The installer finds the 1.x service, brings its data over and removes it; a 1.x you started yourself: `-Import1x <its folder>`. See [Upgrade from 1.x](UPGRADE-1X.md). |
 
 More problems: [troubleshooting](SETUP.md#troubleshooting).

@@ -71,7 +71,14 @@ certificate, so the browser warns once. To trust it on this computer and on phon
 
 To stop, press **Ctrl+C** in each window (the website first), or close the windows. Both shut down cleanly.
 
-If Windows refuses to run the script ("running scripts is disabled on this system"), allow it for this one window:
+If Windows refuses to run the script, it's usually because the files came from a downloaded zip
+("…is not digitally signed"). Unblock the folder once:
+
+```powershell
+Get-ChildItem C:\MeshCore -Recurse | Unblock-File
+```
+
+If it says "running scripts is disabled on this system" instead, allow scripts for this one window:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
@@ -206,4 +213,5 @@ Windows user, so it can't be copied to another computer: set it again there. Fro
 | Website: "Live updates are paused" | The API was restarted (it resumes by itself), or the website password is wrong. Reloading the page also shows new messages. |
 | The browser warns about the certificate | Expected the first time: the website makes its own. See [SETUP.md](SETUP.md#phones-https-and-install-as-app) to trust it. |
 | API: "Radio busy" / reconnecting every 2 minutes | Another program (often the phone app) is using the companion. Disconnect it. |
+| "start-platform.ps1 is not digitally signed" | The files came from a downloaded zip: `Get-ChildItem <the folder> -Recurse \| Unblock-File`, once. |
 | "Running scripts is disabled on this system" | Run `Set-ExecutionPolicy -Scope Process Bypass` in that window first. |
