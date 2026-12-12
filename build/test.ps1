@@ -16,13 +16,24 @@ param([string] $Path = "MeshCore.slnx")
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 Set-Location (Split-Path $PSScriptRoot -Parent)
+# Whatever stops this script also becomes an annotation, so a failure is never silent on GitHub.
+trap {
+    if ($env:GITHUB_ACTIONS -eq "true") {
+        $text = "$($_.Exception.Message) [$($_.InvocationInfo.PositionMessage)]" -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
+        Write-Host "::error title=build/test.ps1 stopped::$text"
+    }
+    break
+}
 
 $results = "artifacts/test-results"
 Remove-Item $results -Recurse -Force -ErrorAction SilentlyContinue
 
 dotnet --version
+# A line on stderr (a test's process writing there, say) must not stop the script: only the exit code counts.
+$ErrorActionPreference = "Continue"
 $output = dotnet test $Path -c Release --nologo -v q --logger "trx" --results-directory $results 2>&1 | ForEach-Object { "$_" }
 $exit = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
 $output | Write-Host
 
 if ($exit -ne 0 -and $env:GITHUB_ACTIONS -eq "true") {
