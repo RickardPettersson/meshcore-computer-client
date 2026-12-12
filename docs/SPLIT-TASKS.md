@@ -13,9 +13,9 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 
 | Status | Count |
 |---|---|
-| ✅ done | 17 |
+| ✅ done | 21 |
 | 🔄 in progress | 0 |
-| ⬜ to do | 5 |
+| ⬜ to do | 1 (S-24, the release) |
 | — removed | 2 |
 
 ---
@@ -887,7 +887,7 @@ New section in [SETUP.md](SETUP.md):
 - **Not done:** two physical machines. The steps ran on one computer (loopback, and a CI runner playing both sides).
   "Followed by someone without asking questions" needs a real try.
 
-### S-23 ⬜ Documentation pass
+### S-23 ✅ Documentation pass (`920c8e3`)
 - Update [README.md](../README.md) (ports table, REST API, Run, Develop) and [RUN-LOCAL.md](RUN-LOCAL.md) (remove the
   "applies from v2.0" note).
 - Update [PLAN.md](PLAN.md) §2, §4, §5, §7 and §9 to describe the two apps as built.
@@ -896,6 +896,33 @@ New section in [SETUP.md](SETUP.md):
 - Mark this list complete.
 
 **Done when:** nothing in `docs/` describes the single `MeshCore.Host` as current.
+
+**Result:**
+- **README:** what the two programs are, status 2.0, the four ports with their settings (5081 `Local`, 5082
+  `Internal`), and the release section with `v2.0.0` and the install tests. Run and Develop were already right.
+- **RUN-LOCAL and WEBSITE-PASSWORD:** the "applies from v2.0" notes are gone.
+- **PLAN:**
+  - the header describes the two programs;
+  - §2 has the layout with the five test projects and the scripts;
+  - §4 covers the two endpoints, the website password and the audit log;
+  - §5 says how the website calls the API (the "separate ports in one process" text is gone);
+  - §7 shows both `appsettings.json` files;
+  - §8 marks Phase 9 done;
+  - §9 adds the decisions behind the split.
+- **SPLIT-PLAN** is marked as history: where it differs from what was built, the guides are right.
+- **SETUP:** settings per program and file, both data folders in the backup notes, 5082 in the ports table, and a
+  troubleshooting line for a refused website password.
+- **Install guides** (rewritten in S-20 and S-21): the Files tables no longer say `appsettings.json` holds the users
+  (they're in the data folder), and each guide points to the two-computer guide.
+- **STATUS:**
+  - 2.0 is now current; code size counted again (16,651 lines of application code) and 418 tests (all passing).
+  - Says plainly that 2.0 hasn't run against the Heltec yet (1.4 holds the radio) and that two computers weren't tried
+    on two machines. PLAN had claimed Heltec tests for 2.0; corrected.
+- **Checks:**
+  - a script resolved every relative link and `#anchor` in README and `docs/` (none broken);
+  - the setting names in the docs were checked against the code;
+  - `MeshCore.Host` now appears only as history (1.x, the upgrade guide, SPLIT-PLAN and this list).
+- **This list:** the count table at the top was stale (17 done); it now says 21 done, 1 to do.
 
 ### S-24 ⬜ Release v2.0.0
 - Release notes: what changed, the upgrade steps, and the sign-in-again note.
