@@ -1,0 +1,174 @@
+# Plan: a radio bridge, so the API can run anywhere (Phase 11)
+
+*Written 2026-12-12 · Status: agreed (§9), nothing built yet · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+
+**Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
+next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
+protocol, the database, the users and the REST API.
+
+**This plan covers the first step:** split the radio connection into its own program, still run on your own network
+on one, two or three computers, secured the same way as the link between the website and the API. Kubernetes comes
+after, as a separate plan; §8 lists what it will need, so nothing in this step blocks it.
+
+## 1. Names
+
+| Program | Name | What it does |
+|---|---|---|
+| **New** | **`MeshCore.Bridge`**, "the radio bridge" | Holds the connection to the companion (WiFi/TCP, USB or the simulator) and passes frames between it and the API. No database, no users, no website. |
+| Today's API | **`MeshCore.Api`**, unchanged | Protocol, radio logic, SQLite, users, REST API and live hub. |
+| Website | `MeshCore.Web`, unchanged | — |
+
+**Why not rename the API to "Platform API":** the name is in the service names (`meshcore-api`), settings paths,
+installers, the `.deb`, the 1.x upgrade, CI and every guide. Renaming touches all of them and adds an upgrade step for
+everyone, without changing what the program does. The guides can still call the three parts *radio bridge*, *API* and
+*website*. If you'd still like the rename, it's best done as its own task, before the bridge ships (§9, question 1).
+
+## 2. Where to cut: a transport at a distance
+
+The API reaches the radio only through `ITransport` (`MeshCore.Client/Transport`): `OpenAsync`, `SendAsync(frame)`,
+and a stream of received `Frames`. TCP, USB serial and the simulator are all `ITransport`s. The bridge becomes one
+more, at a distance:
+
+```
+companion ──TCP 5000 / USB──► MeshCore.Bridge ══ WebSocket over HTTPS, bridge password ══► MeshCore.Api ──► SQLite
+                              (TcpTransport,       (frames, radio state, ping)              (RemoteTransport →
+                               SerialTransport,                                              MeshCoreClient, MeshRadio,
+                               simulator)                                                    everything as today)
+```
+
+- **The API is unchanged above the transport.** A new `RemoteTransport` replaces `TcpTransport` when
+  `MeshCore:Connection` is `bridge`. The protocol, handshake, reconnect logic, takeover backoff, message sync, route
+  map and REST API all stay as they are.
+- **The bridge is small** and has no protocol knowledge beyond framing. It reuses `MeshCore.Client`'s transports,
+  endpoint parsing and USB auto-detect, and `MeshCore.Hosting` for services, logs, settings encryption and certificates.
+- **Why not a "smart" bridge** with its own API for messages and contacts: it would duplicate `MeshRadio`, need its
+  own storage and versioning, and every new radio feature would have to be built twice.
+
+**Who connects to whom: the bridge dials out to the API.** The bridge opens the connection, like a VPN client, and
+the API only listens:
+- **No open port next to the radio.** At home this means no port forwarding and no inbound firewall rule, which
+  matters once the API is in a cluster on another network.
+- **WebSocket over HTTPS** passes Kubernetes ingress controllers and reverse proxies as ordinary HTTPS. A raw TCP port
+  would need a load balancer of its own.
+- **On your own network** it works the same way: the API listens on a new port, **5083**, opened only for the bridge's
+  address.
+
+## 3. The link
+
+**Endpoint:** `wss://<api>:5083/bridge/v1/link` (`Kestrel:Endpoints:Bridge:Url`, default `http://127.0.0.1:5083`). The
+rules are the same as the website's endpoint (5082):
+- **Plain HTTP is allowed only on 127.0.0.1.** Anything else must be HTTPS, or the API refuses to start.
+- **Over HTTPS** the API uses its own certificate (the same one as 5082), and the bridge pins its SHA-256 thumbprint.
+- **One bridge at a time.** A second connection is refused and recorded in the audit log.
+
+**Messages** are binary WebSocket messages, each with a 1-byte type:
+
+| Type | From | Contents |
+|---|---|---|
+| `hello` | bridge | link version, bridge version and name, the radio's description (`192.168.1.212:5000`, `COM11`) |
+| `open` / `close` | API | open or close the radio connection (what `ITransport.OpenAsync` / dispose do today) |
+| `radio-state` | bridge | opened, closed with reason (refused, dropped, taken over by another client) |
+| `frame` | both | one companion frame, plus the time the bridge received it from the radio (the route map matches by time) |
+| `refused` | bridge | a command the bridge won't pass to the radio (§9, decision 4), with its code |
+| `ping` / `pong` | both | every 15 s; three missed means the link is down |
+
+**When the link drops:** the API sees its transport close, exactly as if the radio's TCP connection dropped, and its
+usual reconnect logic takes over. The bridge closes the radio connection when the link drops, so the API always starts
+a clean session. (Picking up a session after a short network drop comes with the Kubernetes step, §8.)
+
+**Timeouts:** each command's answer timeout (about 5 s) gets the measured round-trip time of the link added to it, so a
+slow link isn't mistaken for a silent radio.
+
+## 4. Security: the same model as the website password
+
+The link carries complete control of the radio: messages, contacts, settings, the private key export and factory
+reset. So it's protected at least as well as the website's link.
+
+| | Website ↔ API (today) | Bridge ↔ API (new) |
+|---|---|---|
+| Secret | the website password | **the bridge password**: 256 random bits, its own, separate from the website's |
+| Sent as | `Authorization: Basic` on every request | `Authorization: Basic` on the WebSocket upgrade |
+| Stored | encrypted (`enc:v1:`) in both `appsettings.json` | encrypted in both: `Api:Bridge:Password` and `Bridge:Api:Password` |
+| Made by | `MeshCore.Api website-password` | `MeshCore.Api bridge-password` (shows the password and the thumbprint once) |
+| Given with | `MeshCore.Web api-password [--thumbprint]` | `MeshCore.Bridge api-password [--thumbprint] [--check]` |
+| Over the network | HTTPS with the API's own certificate, pinned | the same |
+| Wrong guesses | 5 from one address in a minute block it for 5 minutes, audit log | the same |
+| Firewall | 5082 only from the website's address | 5083 only from the bridge's address |
+
+- **The two passwords are separate**, so a leaked website password can't take over the radio, and the reverse.
+- **The bridge never listens on the network**, so nothing at the radio's site can be attacked from outside.
+- **Carrying the password** works as in the two-computer guide: typed or pasted into the prompt, never sent by mail or
+  chat.
+
+## 5. Layouts it supports
+
+| Layout | Computers | Radio connection |
+|---|---|---|
+| **A. All in one** (today, stays the default) | 1: API + website | the API connects to the radio directly: `MeshCore:Connection = 192.168.1.212:5000` |
+| **B. Bridge by the radio** | 2: bridge · API + website | `MeshCore:Connection = bridge`; the bridge has `Bridge:Radio:Connection` |
+| **C. Three computers** | 3: bridge · API · website | as B, plus the two-computer website setup |
+| **D. Three programs on one computer** | 1 | for testing; `start-platform.ps1 -Bridge` |
+
+The default stays **A**, with no third program to run when you don't need one.
+
+A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere.
+
+## 6. Running the bridge
+
+- **As a console app:** `MeshCore.Bridge`, showing the link state and the radio state.
+- **As a service:**
+  - Windows: `meshcore-bridge`, under its own `NT SERVICE` account, via `install-windows-service.ps1 -Only bridge`;
+  - Linux: a third systemd unit in the `.deb`, off until you choose it;
+  - macOS: a LaunchAgent.
+- **Settings** (`bridge/appsettings.json`): `Bridge:Radio:Connection`, `Bridge:ApiUrl`, `Bridge:Api:Password`,
+  `Bridge:Api:CertificateThumbprint`, `Bridge:Name`, `Bridge:AllowCommands` (empty: factory reset and private key
+  export/import refused, §9).
+- **Status:** `MeshCore.Bridge --status` prints the link state, the radio state and the last error. The API's
+  Device page and `/healthz` show "radio via bridge *name*", with the bridge's state.
+
+## 7. Tasks (local, one to three computers)
+
+| # | Task | Done when |
+|---|---|---|
+| B-01 | Move `SimulatedRadio` from `MeshCore.Api` to `MeshCore.Client` (or a small `MeshCore.Simulator` library), so the bridge can run it | The API's tests pass unchanged; the simulator has no ASP.NET dependency |
+| B-02 | Link protocol in a shared library (`MeshCore.Contracts` or a new `MeshCore.Link`): message types, framing, version check | Unit tests: round trip for every message, an unknown type and a newer version are refused |
+| B-03 | `MeshCore.Bridge` program: radio connection (TCP, USB with auto-detect, simulator), the outbound WebSocket with reconnect and backoff, ping, `--status`, `--self-check`; refuses factory reset and private key export/import unless `Bridge:AllowCommands` lists them | Console bridge with the simulator connects to a test endpoint and passes frames both ways; a refused command gets a `refused` message and never reaches the radio |
+| B-04 | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
+| B-05 | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
+| B-06 | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
+| B-07 | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
+| B-08 | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
+| B-09 | Service installers: `-Only bridge`, plus `-BridgeAddress` on `-Only api` (firewall 5083 for that address only); Linux `meshcore-bridge` unit and `configure-services.sh bridge-password` / `bridge-api-password`; macOS LaunchAgent; the release package gains `bridge/` | Install tests in CI: API and bridge on one runner as layout B, with the bridge's password and thumbprint |
+| B-10 | Hands-on with the Heltec: the bridge on this PC, the API and website in a second folder, then on two computers | Real messages and the route map work through the bridge; pulling the network cable recovers by itself |
+| B-11 | Docs: a "Radio bridge" section in SETUP (layouts B–D, firewall, passwords), PLAN, PROTOCOL (the link), STATUS, install guides | — |
+
+## 8. Later: Kubernetes (its own plan)
+
+What the cluster step will need, so this step doesn't block it:
+- **Container images** for the API and the website (Linux x64 and ARM64), with logs to stdout and `/healthz` probes.
+- **One API replica** (StatefulSet). SQLite and the single radio link mean the API can't run twice.
+- **Persistent volume** for the API's data: the database, the users and the Data Protection keys.
+- **Secrets from Kubernetes:** Linux has no DPAPI, so the website and bridge passwords come from a Kubernetes Secret
+  (an environment variable or a mounted file) instead of `enc:v1:` in the settings.
+- **Ingress with a real certificate** (for example Let's Encrypt) for the website and the bridge link. A certificate
+  renewed every 90 days changes its thumbprint, so the bridge also needs "trust the system's CAs, check the host name"
+  as an alternative to pinning.
+- **Picking up a session after a short network drop:** sequence numbers on frames, and the bridge keeps the radio open
+  and buffers for about 30 seconds. Then a blip on the internet path doesn't restart the radio session.
+- The scripts' endpoint (5081) is off in the cluster.
+
+## 9. Decisions (agreed with the owner, 2026-12-12)
+
+1. **Names:** the API keeps the name `MeshCore.Api`, and the new program is `MeshCore.Bridge`, "the radio bridge".
+   The guides call the three parts *radio bridge*, *API* and *website*.
+2. **Direction:** the bridge dials out to the API (WebSocket over HTTPS). Nothing listens at the radio's site.
+3. **Default:** layout A, the API straight to the radio, stays the default for one computer. The bridge is optional.
+4. **Dangerous commands are refused by the bridge by default:** factory reset (`CMD_FACTORY_RESET` 51), private key
+   export (23) and import (24). It's a guard at the radio's site in case the API is ever compromised.
+   - The bridge never sends such a frame to the radio. It answers with a `refused` link message naming the command,
+     which the API's `RemoteTransport` turns into a clear error for that command, so it can't be mistaken for a radio
+     error. The bridge logs it with the command name, never the frame's contents.
+   - The website then says this is turned off at the radio bridge, and how to allow it.
+   - To allow them: `Bridge:AllowCommands` in the bridge's own settings, e.g. `[ "FactoryReset", "ExportPrivateKey",
+     "ImportPrivateKey" ]`, then restart the bridge. The API can't change this setting.
+   - Layout A (the API straight to the radio) is unchanged: the Admin-only rules in the API apply as today.
