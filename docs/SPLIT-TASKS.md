@@ -14,8 +14,8 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
 | Status | Count |
 |---|---|
 | ✅ done | 21 |
-| 🔄 in progress | 0 |
-| ⬜ to do | 1 (S-24, the release) |
+| 🔄 in progress | 1 (S-24: released, the owner's own upgrade to go) |
+| ⬜ to do | 0 |
 | — removed | 2 |
 
 ---
@@ -924,8 +924,21 @@ New section in [SETUP.md](SETUP.md):
   - `MeshCore.Host` now appears only as history (1.x, the upgrade guide, SPLIT-PLAN and this list).
 - **This list:** the count table at the top was stale (17 done); it now says 21 done, 1 to do.
 
-### S-24 ⬜ Release v2.0.0
+### S-24 🔄 Release v2.0.0 (released; waiting for the owner's upgrade) (`3529c41`, tag `v2.0.0`)
 - Release notes: what changed, the upgrade steps, and the sign-in-again note.
 - Tag only when the owner asks.
 
 **Done when:** the release has all packages and the upgrade has been done on the owner's own install.
+
+**Result so far:**
+- **Release notes** in [release-notes/v2.0.0.md](release-notes/v2.0.0.md): what changed, the upgrade on each system,
+  and "everyone signs in again once". The Release workflow now puts a tag's own notes file first, before the download
+  table and GitHub's change list.
+- **Tagged `v2.0.0`** on `3529c41` when the owner asked. The Release run built and tested every platform.
+  [The release](https://github.com/RickardPettersson/meshcore-computer-client/releases/tag/v2.0.0) has all 7 packages
+  with their `.sha256` files: the win-x64 zip, 4 `.tar.gz` (Linux x64 and ARM, macOS Apple silicon and Intel) and
+  2 `.deb`. It is the latest release (not a pre-release), and its notes start with the 2.0 notes.
+- **Still to do:** the owner's own upgrade. Their 1.4 runs by hand from `C:\Tools\MeshCoreComputerClient`, so the
+  path is "1.x started by hand" in [UPGRADE-1X.md](UPGRADE-1X.md): close it, then run the installer with
+  `-Import1x C:\Tools\MeshCoreComputerClient` (or `import-1x` and `start-platform.ps1`). Then check sign-in, messages and the
+  radio, and that phones still trust the site. Running 2.0 against the Heltec is also new: until now only 1.4 had.
