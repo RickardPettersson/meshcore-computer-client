@@ -106,7 +106,7 @@ if ($Uninstall) {
 
 # ---- What to install --------------------------------------------------------------------------------------------
 # Both programs, or with -Only just one of them (two computers). The files of both are copied either way.
-$installed = if ($Only) { @($services | Where-Object { $_.Part -eq $Only }) } else { $services }
+$installed = @(if ($Only) { $services | Where-Object { $_.Part -eq $Only } } else { $services }) # always a list
 $installs = { param($part) [bool]($installed | Where-Object { $_.Part -eq $part }) }
 if (-not $Only -and ($WebsiteAddress -or $ApiUrl -or $ApiThumbprint -or $WebsitePassword)) {
     throw "-WebsiteAddress, -ApiUrl, -ApiThumbprint and -WebsitePassword are for two computers: use them with -Only api or -Only web."
