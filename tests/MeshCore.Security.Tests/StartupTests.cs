@@ -76,7 +76,12 @@ public sealed partial class StartupTests : IDisposable
         var internalUrl = $"https://127.0.0.1:{@internal}";
         await using var api = RunningProgram.Start("MeshCore.Api", Path.Combine(folder, "api"), Lab.ApiSettings($"http://127.0.0.1:{local}", internalUrl));
         await api.WaitUntilListeningAsync(new Uri($"http://127.0.0.1:{local}/healthz"));
-        var thumbprint = ThumbprintRegex().Match(api.Output).Groups[1].Value;
+        // The local port can answer before the line with the thumbprint is written: wait for it.
+        var thumbprint = "";
+        for (var until = DateTime.UtcNow.AddSeconds(15); thumbprint.Length == 0 && DateTime.UtcNow < until; await Task.Delay(100))
+        {
+            thumbprint = ThumbprintRegex().Match(api.Output).Groups[1].Value;
+        }
         Assert.False(string.IsNullOrEmpty(thumbprint), api.Output);
 
         // A pin that doesn't match: the certificate page, naming what the API has. The password never left the website.
