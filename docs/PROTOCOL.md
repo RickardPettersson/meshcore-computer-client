@@ -130,6 +130,7 @@ All offsets include the code byte at `[0]`.
 | `PUSH_ADVERT` 0x80 / `PUSH_PATH_UPDATED` 0x81 | `[1..32]` pub key |
 | `PUSH_SEND_CONFIRMED` 0x82 | `[1..4]` ACK code (matches `SENT` expected ACK) · `[5..8]` round trip ms |
 | `PUSH_MSG_WAITING` 0x83 | — (drain with `SYNC_NEXT_MESSAGE`) |
+| `PUSH_LOG_RX_DATA` 0x88 | `[1]` SNR×4 (int8) · `[2]` RSSI dBm (int8) · `[3..]` the raw packet, see [raw packets](#raw-packets-push_log_rx_data-0x88--rawpacketcs) (`MyMesh::logRxRaw`) |
 
 ### Node settings, contacts, repeaters and identity — `Commands.Advanced.cs`
 
@@ -192,6 +193,30 @@ comes back to us. A contact with an unknown route can't be traced. 3-byte path h
 - `0xFF` means "none": a contact with an unknown out-path, or a message that was sent direct rather than flooded.
 - Otherwise the low 6 bits are the hop count and the top 2 bits are the hash size minus one.
   So the path takes `hops × hashSize` bytes. See `Packet::getPathHashSize()`.
+
+### Raw packets (`PUSH_LOG_RX_DATA` 0x88) — `RawPacket.cs`
+
+`Dispatcher::checkRecv()` calls `logRxRaw()` for **every** packet the radio hears, before it parses or de-duplicates it.
+So the app gets each copy of a flooded message, each with its own path. Packets are sent only while an app is
+connected, and only when they fit in one frame (`len + 3 <= MAX_FRAME_SIZE`, so up to 173 bytes of packet).
+
+Layout (`Packet::writeTo`, read by `Dispatcher::tryParsePacket`):
+
+| Bytes | Field |
+|---|---|
+| `[0]` | header: bits 0–1 route type (`0` transport flood, `1` flood, `2` direct, `3` transport direct) · bits 2–5 payload type (`PAYLOAD_TYPE_*`: `2` text message, `4` advert, `5` group text, …) · bits 6–7 payload version (only `0` is accepted) |
+| `[1..4]` | only on transport routes: two transport codes, uint16 LE each |
+| next | `path_len` (see below; hash mode 3 is reserved and dropped) |
+| next | the path: hop count × hash size bytes, at most `MAX_PATH_SIZE` (64) |
+| rest | the payload, at most `MAX_PACKET_PAYLOAD` (184) |
+
+- **On a flood**, each repeater appends its own hash (the first 1–3 bytes of its public key, `Identity::copyHashTo`)
+  in `Mesh::routeRecvPacket()` before passing the packet on. So the path lists the repeaters in order, from the one
+  next to the sender to the one this radio heard.
+- **On a direct route** the path lists the hops still to go, and each repeater removes itself. So it's usually empty
+  when it reaches us.
+- **The radio sends packets before checking them.** `RawPacket.TryParse` applies the firmware's checks and returns
+  why a packet can't be read, instead of throwing.
 
 ## 4. Gotchas found in the source
 

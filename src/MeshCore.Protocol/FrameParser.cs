@@ -70,6 +70,7 @@ public static class FrameParser
         (byte)PushCode.TraceData => ReadTraceData(ref r),
         (byte)PushCode.ContactDeleted => new ContactDeletedPush(ReadKey(ref r)),
         (byte)PushCode.ContactsFull => new ContactsFullPush(),
+        (byte)PushCode.LogRxData => ReadRxLogData(ref r),
         (byte)ResponseCode.TuningParams => new TuningParams(r.ReadUInt32() / 1000.0, r.ReadUInt32() / 1000.0),
         (byte)ResponseCode.ExportContact => new ExportedContact(r.ReadBytes(r.Remaining).ToArray()),
         (byte)ResponseCode.PrivateKey => new PrivateKey(r.ReadBytes(64).ToArray()),
@@ -82,6 +83,17 @@ public static class FrameParser
     private static double ReadCoordinate(ref FrameReader r) => r.ReadInt32() / CoordinateScale;
 
     private static double ReadSnr(ref FrameReader r) => r.ReadSByte() / 4.0;
+
+    /// <summary><c>[1]</c> SNR×4 · <c>[2]</c> RSSI (dBm, int8) · then the raw packet (<c>MyMesh::logRxRaw</c>).</summary>
+    private static RxLogDataPush ReadRxLogData(ref FrameReader r)
+    {
+        var snr = ReadSnr(ref r);
+        int rssi = r.ReadSByte();
+        var raw = r.ReadBytes(r.Remaining).ToArray();
+        return RawPacket.TryParse(raw, out var packet, out var error)
+            ? new RxLogDataPush(snr, rssi, raw, packet, null)
+            : new RxLogDataPush(snr, rssi, raw, null, error);
+    }
 
     private static SelfInfo ReadSelfInfo(ref FrameReader r) => new(
         Type: (AdvertType)r.ReadByte(),

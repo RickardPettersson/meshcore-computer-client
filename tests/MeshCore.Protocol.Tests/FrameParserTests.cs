@@ -264,10 +264,10 @@ public class FrameParserTests
     [Fact]
     public void Unknown_codes_keep_the_payload()
     {
-        var frame = Parse<UnknownFrame>(Hex("88 0102"));
+        var frame = Parse<UnknownFrame>(Hex("8E 0102")); // PUSH_CODE_CONTROL_DATA, not decoded
 
         Assert.True(frame.IsPush);
-        Assert.Equal(Hex("88 0102"), frame.Payload.ToArray());
+        Assert.Equal(Hex("8E 0102"), frame.Payload.ToArray());
     }
 
     [Fact]
