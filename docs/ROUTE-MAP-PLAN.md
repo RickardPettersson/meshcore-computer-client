@@ -1,0 +1,133 @@
+# Plan: show a message's route on a map (Phase 10)
+
+*Written 2026-12-12 · Status: agreed (§7), nothing built yet · First version: R-01 to R-08, R-10, R-11*
+
+Tap a received message, or a contact, and see on a map which repeaters it went through: the sender, each repeater
+in order, and this radio, with distances and signal where known.
+
+## 1. Is it possible? Yes, for most messages
+
+Checked against the pinned firmware (`companion-v1.18.0`, commit `81dbae5`, see [PROTOCOL.md](PROTOCOL.md)):
+
+| Need | Where it comes from | Source |
+|---|---|---|
+| **Which repeaters a message passed** | Every packet the radio hears is pushed to the app as `PUSH_CODE_LOG_RX_DATA` (0x88): `[1]` SNR×4 · `[2]` RSSI · then the raw packet. The raw packet holds the **path**: one hash per repeater, in order. Each repeater adds its own hash before it floods the packet on. | `Dispatcher::checkRecv()` calls `logRxRaw()` for every packet, before parsing or de-duplication. `Mesh::routeRecvPacket()` appends `self_id.copyHashTo(...)`. `MyMesh::logRxRaw()` writes the frame. |
+| **Every copy, not only the first** | The push happens before the "seen before" check, so a message heard through three repeaters arrives three times, each with its own path. | `Dispatcher.cpp` L199 |
+| **Who a hash is** | A path hash is the first 1, 2 or 3 bytes of the repeater's public key (`Identity::copyHashTo`). The size is in the top 2 bits of `path_len` (`Packet::getPathHashSize()`). | `Identity.h`, `Packet.h` |
+| **Where each repeater is** | Contacts carry the latitude and longitude from the node's advert (`CONTACT` frame `[136..143]`). Heard but not added nodes come as `PUSH_NEW_ADVERT` with the same layout. | Already parsed by `MeshCore.Protocol` |
+| **Where the sender and we are** | The sender's contact (by public key prefix for direct messages, by name for channel messages), and `SELF_INFO` `[36..43]`. | Already parsed |
+| **Which message a raw packet belongs to** | Channel messages (`GRP_TXT`): `channel hash (1) · MAC (2) · AES-128-ECB data`. The app already has each channel's secret (`GET_CHANNEL`), so it can decrypt the copy itself (HMAC-SHA256 with the secret as key, first 2 bytes; data = timestamp · flags · `"name: text"`) and match it exactly to the stored message. Direct messages (`TXT_MSG`): `dest hash (1) · src hash (1) · MAC · data`, encrypted with a key only the radio has, so they're matched by sender hash, hop count and arrival time. | `Mesh::onRecvPacket()`, `Utils::MACThenDecrypt()` |
+
+**In your own data today:** 47 repeaters and room servers, and all 47 share their position. 1,386 stored messages
+went through repeaters (up to 15 hops).
+
+### What it can't show
+
+- **Messages stored before this feature.** The firmware never stored their path. Routes start with the first message
+  received after the update.
+- **Messages the radio got while the app was disconnected.** The radio keeps them in its queue, but it pushes raw
+  packets only to a connected app.
+- **Direct-routed private messages.** On a direct route the path is used up hop by hop, so it arrives empty. For these
+  the plan shows the known route to that contact (its `out_path`, reversed) and labels it "known route, not measured".
+- **Repeaters without a position, or ones we've never heard an advert from.** They show as a gap in the line:
+  "unknown repeater (hash 3F)".
+- **Ambiguous 1-byte hashes.** In your contacts, 17 of the 47 repeaters share their 1-byte hash with another one. With
+  2-byte hashes, none do. See §3.
+- **Very long packets.** The firmware pushes a packet only if it fits in one frame: 173 bytes of packet. That limits a
+  channel message's text to about 155 bytes with 3 one-byte hops, or about 139 with 15. Longer ones arrive without a
+  route.
+
+## 2. How it fits the two programs
+
+```
+radio ──0x88 raw packet──► MeshCore.Api: RxLog → PacketParser → RouteMatcher ──► MessageRoutes (SQLite)
+                                          ▲                         │
+                     contacts, heard nodes┘   GET /api/v1/messages/{id}/route  (resolved hops, candidates, positions)
+                                                                    ▼
+                                    MeshCore.Web: route page with the Leaflet map (already used for the contact map)
+```
+
+- **MeshCore.Protocol:** parse 0x88 (`RxLogData`); a `RawPacket` reader (header: route type, payload type, version;
+  transport codes on transport routes; `path_len`; path; payload); a `GroupText` decryptor; a channel hash
+  (`SHA-256(secret)[0]`).
+- **MeshCore.Api:**
+  - `RouteMatcher` keeps raw copies for about 30 seconds and links them to the message when it arrives from the radio's
+    queue. Channel copies are matched exactly by decrypting; direct ones by sender hash, hop count and time.
+  - `NodeDirectory` holds public key, type, name, position and last heard for every node we know: contacts plus heard
+    nodes. It's kept in SQLite, because today's "heard nodes" list lives only in memory.
+  - `RouteResolver` turns hashes into nodes (§3).
+- **SQLite:** a new table `MessageRoutes` (message id, copy number, received at, SNR, RSSI, hash size, path bytes,
+  route type, matched exactly or by timing). Only the path and signal are stored, never the raw packet.
+- **REST API:**
+  - `GET /api/v1/messages/{id}/route`: the copies, each hop with its node or candidates, the sender and this radio.
+  - `GET /api/v1/contacts/{key}/route`: the route we use to reach a contact (`out_path`), and the latest heard paths
+    from them.
+  - The `message` live event gains `hasRoute`.
+- **Website:**
+  - A small route button on received messages that have a route opens `/Messages/Route/{id}`.
+  - The page has a map with numbered markers (sender → repeaters → us) and a line between them. Uncertain hops are
+    dashed, unknown ones are a gap.
+  - Beside the map, a list with each hop's name, distance from the previous hop, and the signal of the last hop.
+  - "Heard 3 times" switches between the copies.
+  - On a contact's page, "Route on map" shows the same for its out-path, with the existing **Trace route** button to
+    measure each hop's SNR right now.
+  - Without JavaScript, the list still shows.
+
+## 3. Resolving hashes to repeaters
+
+1. **Candidates** for each hash are known repeaters and room servers whose public key starts with those bytes.
+   Companions don't forward, so chat nodes aren't candidates.
+2. **One candidate:** certain.
+3. **Several candidates:** choose the chain that makes the most sense geographically. A small search over the
+   candidates (Viterbi) finds the order with the shortest total distance from the sender to us, and rejects any hop
+   longer than `RouteMap:MaxHopKm` (default 100 km). The hop is shown as "probably X" with the others listed.
+   - The last hop is the repeater we heard directly, so its candidate should be within radio range of us.
+   - Repeaters heard more recently rank higher.
+4. **No candidate:** "unknown repeater (hash 3F)". If an advert with that prefix is heard later, old routes resolve
+   too, because only the hash is stored.
+
+**Two-byte path hashes** remove the guessing in your mesh. The hash size is the sender's choice (the "path hash mode"
+setting, firmware v10+, already read from `DEVICE_INFO` `[81]`). The route page can say which size a message used.
+Repeaters have to understand multi-byte hashes, though, so it's a choice for the whole mesh, not for this app.
+
+## 4. Extras that come almost for free
+
+- **Your own sent messages ("heard repeats"):** when a repeater floods our own channel message on, we hear it again
+  with that repeater as the last hop. The route page for a sent message can show "repeated by X, Y (SNR …)". It's the
+  closest we get to seeing how far our message went.
+- **Positions from overheard adverts:** adverts are signed but not encrypted (`public key · timestamp · signature ·
+  flags · lat · lon · name`). Reading them from the raw packets fills the directory with repeaters the radio never
+  turned into contacts. The signature (Ed25519) should be checked before trusting a position, which needs a library
+  (BouncyCastle, or NSec). So this is a later task.
+
+## 5. Tasks
+
+| # | Task | Done when |
+|---|---|---|
+| R-01 | Protocol: parse `RxLogData` (0x88) and `RawPacket`, the path with 1/2/3-byte hashes, transport codes | Golden-frame tests, including a transport-flood and a 2-byte-hash packet |
+| R-02 | Protocol: `GroupText` decrypt and channel hash | Test vectors made with the firmware's algorithm; a wrong MAC is rejected |
+| R-03 | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
+| R-04 | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
+| R-05 | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
+| R-06 | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
+| R-07 | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
+| R-08 | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
+| R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
+| R-10 | Hands-on with the Heltec | Real channel messages show routes over your repeaters (only listening, nothing transmitted) |
+| R-11 | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
+| R-12 *(later)* | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
+
+## 6. Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `RouteMap:Enabled` | `true` | Turns the raw-packet handling off completely |
+| `RouteMap:MaxHopKm` | `100` | The longest hop the resolver accepts when choosing between candidates |
+| `RouteMap:Retention` | `90.00:00:00` | How long routes are kept |
+
+## 7. Decisions (agreed with the owner, 2026-12-12)
+
+1. **Ambiguous hops** are shown as the best guess: a dashed line, with the other candidates listed beside the map.
+2. **A sender without a position:** the line starts at the first repeater, and the sender is named in the list only.
+3. **First version:** R-01 to R-08, R-10 (the Heltec) and R-11 (docs). "Heard repeats" for our own messages (R-09)
+   and positions from overheard adverts (R-12) come later.
