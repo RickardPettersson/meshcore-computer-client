@@ -218,6 +218,24 @@ Layout (`Packet::writeTo`, read by `Dispatcher::tryParsePacket`):
 - **The radio sends packets before checking them.** `RawPacket.TryParse` applies the firmware's checks and returns
   why a packet can't be read, instead of throwing.
 
+### Channel packets (`GRP_TXT`) — `GroupText.cs`
+
+A channel message's payload is `channel hash (1) · MAC (2) · encrypted data` (`Mesh::createGroupDatagram`). The app
+already has every channel's secret (`GET_CHANNEL`), so it can read a heard copy itself and match it exactly to the
+message the radio delivered:
+
+- **Channel hash:** the first byte of SHA-256 of the secret, over 16 bytes, or 32 when the second half isn't zero
+  (`BaseChatMesh::setChannel`). The Public channel's is `0x11`. One byte means channels share hashes, so the hash only
+  picks candidates.
+- **MAC:** the first 2 bytes of HMAC-SHA256 over the encrypted data, keyed with the 32-byte secret field (the secret
+  zero-padded) (`Utils::encryptThenMAC`). A copy whose MAC doesn't match is another channel's, or damaged.
+- **Data:** AES-128-ECB with the secret's first 16 bytes, the last block zero-padded (`Utils::encrypt`). Inside:
+  timestamp (uint32 LE) · flags (text type in the top 6 bits; anything but plain is dropped) · `"name: text"` · NUL
+  (`BaseChatMesh::sendGroupMessage`).
+
+Direct messages (`TXT_MSG`) can't be read this way: they're encrypted with a key shared by the two nodes, which only
+the radio has.
+
 ## 4. Gotchas found in the source
 
 - `SYNC_NEXT_MESSAGE` **removes** the message from the radio's queue, so the app must save it itself.
