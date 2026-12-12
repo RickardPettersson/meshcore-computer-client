@@ -88,6 +88,14 @@ function Stop-MeshCoreServices([object[]] $which = $services) {
             Stop-Service -Name $s.Name -Force
             $service.WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
         }
+        # "Stopped" can come a moment before the process has exited and let go of its files: wait for that too, or
+        # replacing the program fails with "access denied".
+        $exe = Join-Path $InstallFolder "$($s.Part)\$($s.Exe)"
+        $until = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $until -and (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($s.Exe)) -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -and $_.Path -eq $exe })) {
+            Start-Sleep -Milliseconds 250
+        }
     }
 }
 

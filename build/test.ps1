@@ -46,8 +46,11 @@ if ($exit -ne 0 -and $env:GITHUB_ACTIONS -eq "true") {
     foreach ($trx in Get-ChildItem $results -Filter *.trx -Recurse -ErrorAction SilentlyContinue) {
         [xml] $doc = Get-Content -LiteralPath $trx.FullName -Raw
         foreach ($r in @($doc.TestRun.Results.UnitTestResult) | Where-Object { $_ -and $_.outcome -eq "Failed" }) {
-            $message = "$($r.Output.ErrorInfo.Message)".Trim()
-            $stack = "$($r.Output.ErrorInfo.StackTrace)".Trim() -split "`n" | Select-Object -First 3
+            # Not every failed result has an ErrorInfo (or a Message in it): read them without assuming they exist.
+            $info = $r.SelectSingleNode("*[local-name()='Output']/*[local-name()='ErrorInfo']")
+            $part = { param($name) if ($info) { $node = $info.SelectSingleNode("*[local-name()='$name']"); if ($node) { $node.InnerText } } }
+            $message = "$(& $part 'Message')".Trim()
+            $stack = "$(& $part 'StackTrace')".Trim() -split "`n" | Select-Object -First 3
             # Annotation text: newlines must be encoded as %0A.
             $text = (@($message) + $stack) -join "`n" -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'
             Write-Host "::error title=Test failed: $($r.testName)::$text"
