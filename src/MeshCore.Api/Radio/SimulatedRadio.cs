@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.Channels;
 using MeshCore.Client.Transport;
 using MeshCore.Protocol;
+using MeshCore.Protocol.Models;
 using Microsoft.Extensions.Logging;
 
 namespace MeshCore.Api.Radio;
@@ -12,6 +13,8 @@ namespace MeshCore.Api.Radio;
 /// <c>MeshCore:Connection = "simulator"</c>: a pretend companion radio for demos and UI work without
 /// hardware (and without transmitting anything). It speaks the real protocol, has a few contacts and
 /// channels, receives a message now and then, ACKs direct messages, and sometimes replies.
+/// Like a real radio it also pushes every packet it "hears" (<c>PUSH_CODE_LOG_RX_DATA</c>), so received messages arrive
+/// with routes through its repeaters, for the route map.
 /// </summary>
 public sealed record SimulatorEndpoint(TimeSpan MessageInterval) : MeshCoreEndpoint
 {
@@ -24,14 +27,51 @@ public sealed record SimulatorEndpoint(TimeSpan MessageInterval) : MeshCoreEndpo
 
 public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) : ITransport
 {
-    private sealed record Node(string Name, byte Seed, AdvertType Type);
+    /// <param name="HashByte">Replaces the key's first byte, to give two repeaters the same 1-byte path hash.</param>
+    /// <param name="Position">Latitude and longitude in micro-degrees; (0, 0) means none. Default: a few km apart, by seed.</param>
+    private sealed record Node(string Name, byte Seed, AdvertType Type, byte? HashByte = null, (int Lat, int Lon)? Position = null)
+    {
+        public byte[] PublicKey
+        {
+            get
+            {
+                var key = Key(Seed);
+                if (HashByte is { } first)
+                {
+                    key[0] = first;
+                }
+                return key;
+            }
+        }
 
-    private static readonly Node[] Nodes =
-    [
-        new("Alice", 0x10, AdvertType.Chat),
-        new("Bob", 0x30, AdvertType.Chat),
-        new("Hilltop RPT", 0x50, AdvertType.Repeater),
-    ];
+        public (int Lat, int Lon) Location => Position ?? (59_300_000 + Seed * 1_000, 18_000_000 + Seed * 1_500); // around Stockholm
+    }
+
+    private static readonly Node Alice = new("Alice", 0x10, AdvertType.Chat);
+    private static readonly Node Bob = new("Bob", 0x30, AdvertType.Chat);
+    private static readonly Node Hilltop = new("Hilltop RPT", 0x50, AdvertType.Repeater);
+    private static readonly Node Ridge = new("Ridge RPT", 0x60, AdvertType.Repeater, Position: (59_362_000, 17_948_000));
+    private static readonly Node Harbour = new("Harbour RPT", 0x70, AdvertType.Repeater, HashByte: 0x50, Position: (59_306_000, 18_160_000)); // same 1-byte hash as Hilltop
+    private static readonly Node Tower = new("Tower RPT", 0x90, AdvertType.Repeater, Position: (59_402_000, 18_020_000));
+    private static readonly Node Island = new("Island RPT", 0xA0, AdvertType.Repeater, Position: (0, 0)); // shares no position
+
+    /// <summary>A repeater that isn't a contact, so its hash resolves to nothing.</summary>
+    private static readonly Node Stranger = new("(not a contact)", 0x3F, AdvertType.Repeater);
+
+    private static readonly Node[] Nodes = [Alice, Bob, Hilltop, Ridge, Harbour, Tower, Island];
+
+    /// <summary>
+    /// The copies of a flood each sender's messages reach us by, each a path in order (the repeater next to the sender
+    /// first, the one we hear last). Bob's private messages come by a direct route instead, which arrives with an empty path.
+    /// </summary>
+    private static readonly Dictionary<byte, Node[][]> Routes = new()
+    {
+        [Alice.Seed] = [[Ridge, Hilltop], [Harbour], [Stranger, Tower]],
+        [Bob.Seed] = [[Hilltop], [Tower, Island]],
+    };
+
+    /// <summary>A channel we don't have: its packets are heard but can't be read.</summary>
+    private static readonly byte[] ForeignChannelSecret = Convert.FromHexString("d1ce5ec2e7d1ce5ec2e7d1ce5ec2e7d1");
 
     private static readonly string[] Chatter =
     [
@@ -132,7 +172,7 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
                     // LPP: ch1 voltage (0.01 V units, drifting over the day), ch1 temperature 21.5 °C (big-endian values)
                     var centivolts = (ushort)(SimulatedMillivolts(telemetryNode.Seed, 3950, 180) / 10);
                     var decidegrees = (short)SimulatedMillivolts((byte)(telemetryNode.Seed + 2), 180, 60); // 12–24 °C over the day
-                    _ = PushLaterAsync(Concat([0x8B, 0], Key(telemetryNode.Seed)[..6],
+                    _ = PushLaterAsync(Concat([0x8B, 0], telemetryNode.PublicKey[..6],
                         [1, 116, (byte)(centivolts >> 8), (byte)centivolts, 1, 103, (byte)(decidegrees >> 8), (byte)decidegrees]));
                 }
                 break;
@@ -194,7 +234,7 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
                 break;
             case CommandCode.SendTextMessage:
                 var recipient = cmd.Slice(7, 6).ToArray();
-                var to = Nodes.FirstOrDefault(n => Key(n.Seed).AsSpan(0, 6).SequenceEqual(recipient));
+                var to = Nodes.FirstOrDefault(n => n.PublicKey.AsSpan(0, 6).SequenceEqual(recipient));
                 var text = Encoding.UTF8.GetString(cmd[13..]);
                 if (cmd[1] == (byte)TextType.CliData)
                 {
@@ -254,11 +294,11 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
                 break;
             case CommandCode.SendLogin:
                 var password = Encoding.UTF8.GetString(cmd[33..]);
-                Reply(Concat([6, 0], Key(node.Seed)[..4], U32(3000)));
+                Reply(Concat([6, 0], node.PublicKey[..4], U32(3000)));
                 // Any password gets admin; blank gets guest; "wrong" is refused.
                 var login = password == "wrong"
-                    ? Concat([0x86, 0], Key(node.Seed)[..6])
-                    : Concat([0x85, password.Length > 0 ? (byte)1 : (byte)0], Key(node.Seed)[..6], U32(Now), [0, 1]);
+                    ? Concat([0x86, 0], node.PublicKey[..6])
+                    : Concat([0x85, password.Length > 0 ? (byte)1 : (byte)0], node.PublicKey[..6], U32(Now), [0, 1]);
                 if (password.Length > 0 && password != "wrong")
                 {
                     _adminLogins.Add(node.Seed);
@@ -266,13 +306,13 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
                 if (password != "wrong" && _routeReset.Remove(node.Seed))
                 {
                     // The login flooded and the answer brought a route back: the radio says so with PATH_UPDATED.
-                    _ = PushLaterAsync(Concat([0x81], Key(node.Seed)));
+                    _ = PushLaterAsync(Concat([0x81], node.PublicKey));
                 }
                 _ = PushLaterAsync(login);
                 break;
             case CommandCode.SendStatusRequest:
                 Reply(Concat([6, 0], U32(Interlocked.Increment(ref _ack)), U32(3000)));
-                _ = PushLaterAsync(Concat([0x87, 0], Key(node.Seed)[..6],
+                _ = PushLaterAsync(Concat([0x87, 0], node.PublicKey[..6],
                     U16(4120), U16(0), U16(unchecked((ushort)-118)), U16(unchecked((ushort)-92)), U32(15_234), U32(8_120), U32(1_820), U32(372_000),
                     U32(5_000), U32(3_120), U32(11_000), U32(4_234), U16(2), U16(unchecked((ushort)(sbyte)26)), U16(17), U16(410), U32(9_000), U32(3)));
                 break;
@@ -302,7 +342,7 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
                 "neighbors" => "Alice:-6.5dB, Bob:3.25dB",
                 _ => $"Unknown command: {command.Trim()}",
             };
-        Enqueue(Concat([0x10, 0x28, 0, 0], Key(to.Seed)[..6], [0xFF, (byte)TextType.CliData], U32(Now), Text(reply)));
+        Enqueue(Concat([0x10, 0x28, 0, 0], to.PublicKey[..6], [0xFF, (byte)TextType.CliData], U32(Now), Text(reply)));
     }
 
     private async Task PushLaterAsync(byte[] frame)
@@ -315,7 +355,7 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
     {
         foreach (var n in Nodes)
         {
-            if (Key(n.Seed).AsSpan().SequenceEqual(key))
+            if (n.PublicKey.AsSpan().SequenceEqual(key))
             {
                 return n;
             }
@@ -328,8 +368,8 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
         var (name, flags) = _contactEdits.TryGetValue(n.Seed, out var e) ? e : (n.Name, (byte)0);
         // The repeater is a direct neighbour (0 hops), so it can be traced; the others flood.
         var pathLen = n.Type == AdvertType.Repeater && !_routeReset.Contains(n.Seed) ? (byte)0 : (byte)0xFF;
-        return Concat([code], Key(n.Seed), [(byte)n.Type, flags, pathLen], new byte[64],
-            Fixed(name, 32), U32(Now), I32(59_300_000 + n.Seed * 1_000), I32(18_000_000 + n.Seed * 1_500), U32(Now)); // a few km apart, around Stockholm
+        return Concat([code], n.PublicKey, [(byte)n.Type, flags, pathLen], new byte[64],
+            Fixed(name, 32), U32(Now), I32(n.Location.Lat), I32(n.Location.Lon), U32(Now));
     }
 
     private async Task DeliverAsync(uint ack, Node? to, string text)
@@ -339,7 +379,7 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
         if (to is { Type: AdvertType.Chat } && Random.Shared.Next(2) == 0)
         {
             await Task.Delay(TimeSpan.FromSeconds(3), time, _stop.Token);
-            Enqueue(DirectMessage(to, $"Got it: \"{(text.Length > 40 ? text[..40] + "…" : text)}\""));
+            ReceiveDirect(to, $"Got it: \"{(text.Length > 40 ? text[..40] + "…" : text)}\"");
         }
     }
 
@@ -352,9 +392,18 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
             {
                 var from = Nodes[Random.Shared.Next(2)];
                 var line = Chatter[_tick++ % Chatter.Length];
-                Enqueue(_tick % 4 == 0
-                    ? DirectMessage(from, line)
-                    : Concat([0x11, (byte)(sbyte)Random.Shared.Next(-40, 40), 0, 0, 0, (byte)Random.Shared.Next(0, 4), 0], U32(Now), Text($"{from.Name}: {line}")));
+                if (_tick % 4 == 0)
+                {
+                    ReceiveDirect(from, line);
+                }
+                else
+                {
+                    ReceiveChannel(from, line);
+                }
+                if (_tick % 3 == 0)
+                {
+                    HearForeignChannel();
+                }
             }
         }
         catch (OperationCanceledException)
@@ -368,8 +417,100 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
         Reply([0x83]); // PUSH_CODE_MSG_WAITING
     }
 
-    private byte[] DirectMessage(Node from, string text) =>
-        Concat([0x10, (byte)(sbyte)Random.Shared.Next(-20, 40), 0, 0], Key(from.Seed)[..6], [0xFF, 0], U32(Now), Text(text));
+    /// <summary>
+    /// A channel message from <paramref name="from"/> on channel 0, heard as several flood copies like a real radio hears
+    /// it: the first copy is pushed (0x88), then the radio queues the message with that copy's path length and SNR,
+    /// then the later copies arrive. Every fifth message uses 2-byte path hashes.
+    /// </summary>
+    private void ReceiveChannel(Node from, string line)
+    {
+        var text = $"{from.Name}: {line}";
+        var hashSize = _tick % 5 == 0 ? 2 : 1;
+        byte[]? payload = _channels.TryGetValue(0, out var channel) ? GroupText.Encrypt(channel.Secret, time.GetUtcNow(), text) : null;
+        var (snr, pathLen) = HearCopies(PayloadType.GroupText, Routes[from.Seed], hashSize, payload);
+        Enqueue(Concat([0x11, snr, 0, 0, 0, pathLen, 0], U32(Now), Text(text)));
+    }
+
+    /// <summary>
+    /// A private message. Alice's flood (her route to us isn't known), heard as several copies; Bob's comes by a direct
+    /// route, so its one copy arrives with the path used up and the message has no path length (0xFF), as on a real radio.
+    /// Its data is random: it's encrypted with a key only the two radios have.
+    /// </summary>
+    private void ReceiveDirect(Node from, string text)
+    {
+        var macAndData = new byte[2 + 32];
+        Random.Shared.NextBytes(macAndData);
+        var payload = Concat([Key(0x01)[0], from.PublicKey[0]], macAndData); // dest hash (us) · src hash · MAC · data
+        byte snr, pathLen;
+        if (from == Bob)
+        {
+            snr = (byte)(sbyte)Random.Shared.Next(-20, 40);
+            HearPacket(Header(PayloadType.TextMessage, RouteType.Direct), [], 0, payload, snr);
+            pathLen = PathLength.NoneValue;
+        }
+        else
+        {
+            (snr, pathLen) = HearCopies(PayloadType.TextMessage, Routes[from.Seed], 1, payload);
+        }
+        Enqueue(Concat([0x10, snr, 0, 0], from.PublicKey[..6], [pathLen, 0], U32(Now), Text(text)));
+    }
+
+    /// <summary>A message on a channel we don't have, heard through Tower: a copy no message will match.</summary>
+    private void HearForeignChannel() =>
+        HearCopies(PayloadType.GroupText, [[Tower]], 1, GroupText.Encrypt(ForeignChannelSecret, time.GetUtcNow(), "Someone: not for us"));
+
+    /// <summary>
+    /// Pushes the first copy now and the others over the next second or so. Returns the first copy's SNR byte and
+    /// <c>path_len</c>, which the radio puts on the message it queues.
+    /// </summary>
+    private (byte Snr, byte PathLen) HearCopies(PayloadType type, Node[][] copies, int hashSize, byte[]? payload)
+    {
+        var header = Header(type, RouteType.Flood);
+        byte firstSnr = 0, firstPathLen = 0;
+        for (var i = 0; i < copies.Length; i++)
+        {
+            var path = copies[i].SelectMany(hop => hop.PublicKey[..hashSize]).ToArray();
+            var pathLen = (byte)(((hashSize - 1) << 6) | copies[i].Length);
+            var snr = (byte)(sbyte)Random.Shared.Next(-40, 40);
+            if (i == 0)
+            {
+                (firstSnr, firstPathLen) = (snr, pathLen);
+                if (payload is not null)
+                {
+                    HearPacket(header, path, pathLen, payload, snr);
+                }
+            }
+            else if (payload is not null)
+            {
+                _ = HearLaterAsync(TimeSpan.FromMilliseconds(250 * i), header, path, pathLen, payload, snr);
+            }
+        }
+        return (firstSnr, firstPathLen);
+    }
+
+    private async Task HearLaterAsync(TimeSpan delay, byte header, byte[] path, byte pathLen, byte[] payload, byte snr)
+    {
+        try
+        {
+            await Task.Delay(delay, time, _stop.Token);
+            HearPacket(header, path, pathLen, payload, snr);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary><c>PUSH_CODE_LOG_RX_DATA</c>: SNR×4 · RSSI · the raw packet. Like the firmware, only packets that fit in a frame.</summary>
+    private void HearPacket(byte header, byte[] path, byte pathLen, byte[] payload, byte snr)
+    {
+        var raw = Concat([header, pathLen], path, payload);
+        if (raw.Length + 3 <= ProtocolLimits.MaxFrameSize)
+        {
+            Reply(Concat([(byte)PushCode.LogRxData, snr, (byte)(sbyte)Random.Shared.Next(-120, -60)], raw));
+        }
+    }
+
+    private static byte Header(PayloadType type, RouteType route) => (byte)(((byte)type << 2) | (byte)route);
 
     private void Reply(byte[] frame) => _toApp.Writer.TryWrite(frame);
 

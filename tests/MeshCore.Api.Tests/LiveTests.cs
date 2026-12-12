@@ -203,7 +203,7 @@ public class SimulatorTests
         var sent = await client.SendTextMessageAsync(contacts[0].PublicKey.Prefix, "hello sim");
 
         Assert.Equal("Simulator", client.SelfInfo?.Name);
-        Assert.Equal(["Alice", "Bob", "Hilltop RPT"], contacts.Select(c => c.Name));
+        Assert.Equal(["Alice", "Bob", "Hilltop RPT", "Ridge RPT", "Harbour RPT", "Tower RPT", "Island RPT"], contacts.Select(c => c.Name));
         Assert.Equal(["Public", "Simulator test"], channels.Select(c => c.Name));
         await HubTests.WaitForAsync(() => pushes.OfType<SendConfirmedPush>().Any(a => a.AckCode == sent.ExpectedAck));
         await HubTests.WaitForAsync(() => pushes.OfType<MessagesWaitingPush>().Any());

@@ -33,8 +33,9 @@ public class ContactMapTests
         var allPage = await all.Content.ReadAsStringAsync();
         var ticked = await browser.PageAsync($"/Contacts/Map?id={Hilltop}");
 
-        // All three simulator contacts plus this radio, with the free OpenStreetMap tiles allowed by the CSP.
-        Assert.Contains("3 of all 3 contacts", allPage, StringComparison.Ordinal);
+        // The six simulator contacts with a position (Island RPT shares none) plus this radio, with the free
+        // OpenStreetMap tiles allowed by the CSP.
+        Assert.Contains("6 of all 7 contacts", allPage, StringComparison.Ordinal);
         Assert.Contains("&quot;name&quot;:&quot;Alice&quot;", allPage, StringComparison.Ordinal);
         Assert.Contains("&quot;self&quot;:true", allPage, StringComparison.Ordinal);
         Assert.Contains("https://tile.openstreetmap.org", all.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
