@@ -36,6 +36,7 @@ public static class ApiServer
         builder.Services.AddDbContextFactory<MeshDbContext>(o => o.UseSqlite(connectionString));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<MeshStore>();
+        builder.Services.AddSingleton<NodeDirectory>();
 
         // ---- Radio --------------------------------------------------------------------
         builder.Services.AddSingleton<MeshRadio>();

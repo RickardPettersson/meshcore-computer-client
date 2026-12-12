@@ -50,6 +50,45 @@ public sealed class ContactEntity
 }
 
 /// <summary>
+/// A node heard advertising that isn't a contact (<c>PUSH_CODE_NEW_ADVERT</c>, sent when the radio adds contacts
+/// manually). Kept across restarts so the "heard nodes" list and the route map still know it and where it is. Removed
+/// when it's added as a contact, which then holds it.
+/// </summary>
+public sealed class HeardNodeEntity
+{
+    /// <summary>64 hex chars, lowercase.</summary>
+    public required string PublicKey { get; set; }
+
+    public required string Name { get; set; }
+
+    public AdvertType Type { get; set; }
+
+    public ContactFlags Flags { get; set; }
+
+    /// <summary>Raw packed <c>path_len</c> from the advert; 0xFF = no known path.</summary>
+    public byte OutPathLength { get; set; }
+
+    public byte[] OutPath { get; set; } = [];
+
+    /// <summary>0 and 0 when the node shares no position (MeshCore's "no location").</summary>
+    public double Latitude { get; set; }
+
+    public double Longitude { get; set; }
+
+    /// <summary>When it advertised, by its own clock.</summary>
+    public DateTimeOffset LastAdvert { get; set; }
+
+    /// <summary>The advert's "last modified", by the radio's clock.</summary>
+    public DateTimeOffset LastModified { get; set; }
+
+    /// <summary>When we first heard it (our clock).</summary>
+    public DateTimeOffset FirstHeard { get; set; }
+
+    /// <summary>When we last heard it (our clock).</summary>
+    public DateTimeOffset LastHeard { get; set; }
+}
+
+/// <summary>
 /// One battery check of a node: our own radio (<see cref="Self"/>) or a contact marked "my device".
 /// <see cref="Millivolts"/> is null when the node didn't answer, so outages show in the history too.
 /// </summary>

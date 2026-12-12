@@ -14,7 +14,7 @@ namespace MeshCore.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("MeshCore.Data.BatteryReadingEntity", b =>
                 {
@@ -128,6 +128,55 @@ namespace MeshCore.Data.Migrations
                     b.HasIndex("KeyPrefix");
 
                     b.ToTable("Contacts", (string)null);
+                });
+
+            modelBuilder.Entity("MeshCore.Data.HeardNodeEntity", b =>
+                {
+                    b.Property<string>("PublicKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("FirstHeard")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte>("Flags")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastAdvert")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastHeard")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("OutPath")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<byte>("OutPathLength")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("PublicKey");
+
+                    b.HasIndex("LastHeard");
+
+                    b.ToTable("HeardNodes", (string)null);
                 });
 
             modelBuilder.Entity("MeshCore.Data.MessageEntity", b =>

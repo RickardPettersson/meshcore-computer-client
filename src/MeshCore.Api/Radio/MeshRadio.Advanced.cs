@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using MeshCore.Client;
 using MeshCore.Data;
 using MeshCore.Protocol;
@@ -13,11 +12,13 @@ public sealed record TraceResult(IReadOnlyList<string> HopHashes, IReadOnlyList<
 public sealed partial class MeshRadio
 {
     private const int MaxDiscovered = 50;
-    private readonly ConcurrentDictionary<string, (Contact Contact, DateTimeOffset HeardAt)> _discovered = new(StringComparer.Ordinal);
 
-    /// <summary>Nodes heard advertising that aren't contacts yet (only when the radio adds contacts manually).</summary>
-    public IReadOnlyList<(Contact Contact, DateTimeOffset HeardAt)> Discovered =>
-        [.. _discovered.Values.OrderByDescending(d => d.HeardAt)];
+    /// <summary>
+    /// Nodes heard advertising that aren't contacts yet (only when the radio adds contacts manually), most recent first.
+    /// Kept in the database, so the list survives a restart.
+    /// </summary>
+    public async Task<IReadOnlyList<(Contact Contact, DateTimeOffset HeardAt)>> GetDiscoveredAsync(CancellationToken cancellationToken = default) =>
+        [.. (await store.GetHeardNodesAsync(MaxDiscovered, cancellationToken)).Select(h => (ToContact(h), h.LastHeard))];
 
     // ---- Node settings ---------------------------------------------------------
 
@@ -109,24 +110,30 @@ public sealed partial class MeshRadio
     /// <summary>Adds a node that was heard advertising but isn't a contact yet.</summary>
     public async Task AddDiscoveredAsync(PublicKey key, CancellationToken cancellationToken = default)
     {
-        if (!_discovered.TryGetValue(key.Hex, out var found))
-        {
-            throw new ArgumentException("That node isn't in the list of recently heard nodes.", nameof(key));
-        }
-        await RequireClient().AddOrUpdateContactAsync(ContactData.From(found.Contact), cancellationToken);
-        _discovered.TryRemove(key.Hex, out _);
-        await RefreshContactsAsync(cancellationToken);
+        var found = await store.FindHeardNodeAsync(key, cancellationToken)
+            ?? throw new ArgumentException("That node isn't in the list of recently heard nodes.", nameof(key));
+        await RequireClient().AddOrUpdateContactAsync(ContactData.From(ToContact(found)), cancellationToken);
+        await RefreshContactsAsync(cancellationToken); // the contact holds it from now on
+        await store.RemoveHeardNodeAsync(key, cancellationToken);
     }
 
-    private void Discover(Contact contact, DateTimeOffset now)
+    private async Task DiscoverAsync(Contact contact, DateTimeOffset now)
     {
-        _discovered[contact.PublicKey.Hex] = (contact, now);
-        foreach (var stale in _discovered.OrderByDescending(d => d.Value.HeardAt).Skip(MaxDiscovered).Select(d => d.Key).ToList())
-        {
-            _discovered.TryRemove(stale, out _);
-        }
+        await store.SaveHeardNodeAsync(contact, now);
         ContactsChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    private static Contact ToContact(HeardNodeEntity h) => new(
+        PublicKey: PublicKey.Parse(h.PublicKey),
+        Type: h.Type,
+        Flags: h.Flags,
+        OutPathLength: new PathLength(h.OutPathLength),
+        OutPath: h.OutPath,
+        Name: h.Name,
+        LastAdvert: h.LastAdvert,
+        Latitude: h.Latitude,
+        Longitude: h.Longitude,
+        LastModified: h.LastModified);
 
     // ---- Repeaters and room servers ---------------------------------------------
 

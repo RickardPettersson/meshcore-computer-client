@@ -16,6 +16,8 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
 
     public DbSet<BatteryReadingEntity> BatteryReadings => Set<BatteryReadingEntity>();
 
+    public DbSet<HeardNodeEntity> HeardNodes => Set<HeardNodeEntity>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite can't compare or sort DateTimeOffset; store as Unix milliseconds (UTC) so it can.
@@ -33,6 +35,15 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
             e.Property(c => c.KeyPrefix).HasMaxLength(12);
             e.Property(c => c.Name).HasMaxLength(32);
             e.HasIndex(c => c.KeyPrefix);
+        });
+
+        modelBuilder.Entity<HeardNodeEntity>(e =>
+        {
+            e.ToTable("HeardNodes");
+            e.HasKey(h => h.PublicKey);
+            e.Property(h => h.PublicKey).HasMaxLength(64);
+            e.Property(h => h.Name).HasMaxLength(32);
+            e.HasIndex(h => h.LastHeard);
         });
 
         modelBuilder.Entity<ChannelEntity>(e =>

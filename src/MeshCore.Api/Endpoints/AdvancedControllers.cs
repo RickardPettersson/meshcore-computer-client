@@ -89,8 +89,8 @@ public sealed class ContactActionsController(MeshRadio radio, TimeProvider time)
 {
     /// <summary>Nodes heard advertising that aren't contacts yet (only when "add contacts manually" is on).</summary>
     [HttpGet("discovered")]
-    public IEnumerable<DiscoveredNodeResponse> Discovered() =>
-        radio.Discovered.Select(d => DiscoveredNodeResponse.From(d.Contact, d.HeardAt));
+    public async Task<IEnumerable<DiscoveredNodeResponse>> Discovered(CancellationToken ct) =>
+        (await radio.GetDiscoveredAsync(ct)).Select(d => DiscoveredNodeResponse.From(d.Contact, d.HeardAt));
 
     [HttpPost("discovered/{key}"), Authorize(AuthPolicies.Admin)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

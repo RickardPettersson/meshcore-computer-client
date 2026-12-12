@@ -102,6 +102,66 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         row.UpdatedAt = now;
     }
 
+    // ---- Heard nodes (not contacts) ----------------------------------------------
+
+    /// <summary>The most heard nodes kept; the ones heard longest ago go first.</summary>
+    public const int MaxHeardNodes = 1000;
+
+    /// <summary>Saves a node heard advertising that isn't a contact, or updates its name and position.</summary>
+    public async Task SaveHeardNodeAsync(Contact node, DateTimeOffset heardAt, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var row = await db.HeardNodes.FindAsync([node.PublicKey.Hex], cancellationToken).ConfigureAwait(false);
+        if (row is null)
+        {
+            row = new HeardNodeEntity { PublicKey = node.PublicKey.Hex, Name = node.Name, FirstHeard = heardAt };
+            db.HeardNodes.Add(row);
+        }
+        row.Name = node.Name;
+        row.Type = node.Type;
+        row.Flags = node.Flags;
+        row.OutPathLength = node.OutPathLength.Raw;
+        row.OutPath = node.OutPath.ToArray();
+        row.Latitude = node.Latitude;
+        row.Longitude = node.Longitude;
+        row.LastAdvert = node.LastAdvert;
+        row.LastModified = node.LastModified;
+        row.LastHeard = heardAt;
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        if (await db.HeardNodes.CountAsync(cancellationToken).ConfigureAwait(false) > MaxHeardNodes)
+        {
+            var keep = db.HeardNodes.OrderByDescending(h => h.LastHeard).Take(MaxHeardNodes).Select(h => h.PublicKey);
+            await db.HeardNodes.Where(h => !keep.Contains(h.PublicKey)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Heard nodes that aren't contacts on the radio, most recently heard first.</summary>
+    public async Task<IReadOnlyList<HeardNodeEntity>> GetHeardNodesAsync(int limit, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var contacts = db.Contacts.Where(c => c.IsOnRadio).Select(c => c.PublicKey);
+        return await db.HeardNodes.AsNoTracking()
+            .Where(h => !contacts.Contains(h.PublicKey))
+            .OrderByDescending(h => h.LastHeard)
+            .Take(limit)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<HeardNodeEntity?> FindHeardNodeAsync(PublicKey key, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.HeardNodes.AsNoTracking().SingleOrDefaultAsync(h => h.PublicKey == key.Hex, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Forgets a heard node, once it's a contact (the contact holds it from then on).</summary>
+    public async Task RemoveHeardNodeAsync(PublicKey key, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await db.HeardNodes.Where(h => h.PublicKey == key.Hex).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Marks or unmarks a contact as "my device". False if there's no such contact.</summary>
     public async Task<bool> SetMineAsync(string publicKey, bool mine, CancellationToken cancellationToken = default)
     {

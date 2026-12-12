@@ -297,8 +297,7 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
                     }
                     break;
                 case AdvertPush advert:
-                    await store.MarkHeardAsync(advert.PublicKey);
-                    ContactsChanged?.Invoke(this, EventArgs.Empty);
+                    await UpdateFromAdvertAsync(advert.PublicKey);
                     break;
                 case PathUpdatedPush:
                     await RefreshContactsAsync();
@@ -306,7 +305,7 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
                 case NewAdvertPush n:
                     // Only sent when the radio is set to add contacts manually: offer it in the "heard nodes" list.
                     LogNewNode(n.Contact.Name, n.Contact.Type);
-                    Discover(n.Contact, DateTimeOffset.UtcNow);
+                    await DiscoverAsync(n.Contact, DateTimeOffset.UtcNow);
                     break;
                 case ContactDeletedPush or ContactsFullPush:
                     // The radio overwrote its oldest contact (or is full): resync so the list matches.
@@ -326,9 +325,31 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         }
     }
 
+    /// <summary>
+    /// A contact advertised: the radio has updated its name and position, so read that contact back and save it (the
+    /// route map places repeaters by these positions), then note when we heard it.
+    /// </summary>
+    private async Task UpdateFromAdvertAsync(PublicKey key)
+    {
+        try
+        {
+            var contact = await RequireClient().GetContactAsync(key);
+            await store.SaveContactsAsync([contact], fullList: false);
+        }
+        catch (MeshCoreException ex)
+        {
+            LogAdvertReadFailed(ex, key.Prefix.Hex); // still note that it was heard
+        }
+        await store.MarkHeardAsync(key);
+        ContactsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void Raise(MessageEntity row, bool isNew) => MessageChanged?.Invoke(this, new MessageEventArgs(row, isNew));
 
     public void Dispose() => _syncLock.Dispose();
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Couldn't read contact {Key} back after its advert")]
+    private partial void LogAdvertReadFailed(Exception ex, string key);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Radio ready on {Endpoint}; {Count} queued message(s) fetched")]
     private partial void LogAttached(string endpoint, int count);
