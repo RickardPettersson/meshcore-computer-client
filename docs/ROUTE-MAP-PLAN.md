@@ -109,7 +109,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-03 ✅ (`b6bbdbf`) | Simulator sends 0x88 for its messages, with paths through simulated repeaters that have positions (some with colliding 1-byte hashes) | The simulator's chat produces routes with no radio |
 | R-04 ✅ (`68cf19c`) | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
 | R-05 ✅ (`202056f`) | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
-| R-06 | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
+| R-06 ✅ (`707e29b`) | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
 | R-07 | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
 | R-08 | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
 | R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
@@ -227,6 +227,31 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
   - Messages queued before the service attached have no copies, like a real radio's before the app connects, so the
     test leaves them out.
 - All 478 tests pass.
+
+**R-06** (`707e29b`):
+- `RouteResolver` turns a path into repeaters, as in §3:
+  - The candidates are the known repeaters and room servers whose key starts with the hash; companions never are.
+  - One candidate is certain. None is unknown: a gap in the line, and the next distance spans it.
+  - Several are settled by a Viterbi search for the chain with the shortest total distance from the sender to us.
+    It avoids hops over `RouteMap:MaxHopKm` (100 km). Recently heard repeaters win ties, and ones with a position beat
+    ones without.
+  - Each hop lists its candidates with the chosen one first, its distance from the last point on the map, and whether
+    it's longer than the limit. The route also gives the last leg to us.
+- In the simulator, geography picks the true repeater every time: Alice → Ridge → `50` is Hilltop (16.3 km against
+  19.3), Alice → `50` is Harbour (13.6 against 15.3), and Bob → `50` is Hilltop.
+- 11 tests:
+  - a unique chain, a shared hash settled by distance, and a choice made for the whole chain;
+  - a candidate over the limit losing, and a certain hop over it flagged;
+  - an unknown hash, recency, placed over unplaced, and no positions at all;
+  - the distance formula against an independent value;
+  - the simulator's routes through the real directory.
+- **Found on the way:**
+  - Two copies heard after their message are written by separate tasks, so they could be numbered the wrong way
+    round. Route writes now go one at a time, in the order the copies were heard.
+  - The tests' database gave every context one shared in-memory connection, which failed when the radio wrote in the
+    background while a test read. Each context now opens its own connection to a temporary file, as the app does.
+    The API tests take 17 s instead of 11.
+- All 489 tests pass, in five full runs in a row.
 
 ## 6. Settings
 
