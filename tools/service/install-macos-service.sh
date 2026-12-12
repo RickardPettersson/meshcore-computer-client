@@ -22,6 +22,11 @@ DOMAIN="gui/$(id -u)"
 uninstall() {
     for label in meshcore-web meshcore-api; do
         launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
+        # bootout can return while the program is still stopping ("operation now in progress"): wait for it to go.
+        tries=0
+        while launchctl print "$DOMAIN/$label" >/dev/null 2>&1 && [ $tries -lt 20 ]; do
+            sleep 0.5; tries=$((tries + 1))
+        done
         rm -f "$AGENTS/$label.plist"
     done
 }
