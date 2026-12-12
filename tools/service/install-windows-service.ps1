@@ -240,8 +240,12 @@ if ($legacy) {
                 do {
                     Start-Sleep -Seconds 1
                     $info = Get-ScheduledTaskInfo -TaskName $taskName
-                } while ((Get-Date) -lt $until -and ((Get-ScheduledTask -TaskName $taskName).State -eq "Running" -or $info.LastTaskResult -eq 267011))
+                    # Not done while it's queued or running, or has no result yet: 267009 running, 267011 not run yet,
+                    # 267045 queued (SCHED_S_TASK_*).
+                    $state = (Get-ScheduledTask -TaskName $taskName).State
+                } while ((Get-Date) -lt $until -and ($state -in "Running", "Queued" -or $info.LastTaskResult -in 267009, 267011, 267045))
                 $importExit = $info.LastTaskResult
+                if ($importExit -in 267009, 267011, 267045) { throw "The 1.x import didn't finish within 5 minutes." }
             } finally {
                 Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
             }
