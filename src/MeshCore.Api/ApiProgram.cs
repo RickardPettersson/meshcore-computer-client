@@ -27,6 +27,10 @@ public sealed partial class ApiProgram
         {
             return await WebsitePasswordCommand.RunAsync(args); // makes the website password (docs/WEBSITE-PASSWORD.md)
         }
+        if (args.Length > 0 && args[0] == Import1xCommand.Name)
+        {
+            return await Import1xCommand.RunAsync(args); // brings a 1.x install's data over (docs/UPGRADE-1X.md)
+        }
 
         var builder = WebApplication.CreateBuilder(HostingSetup.Options(args)).AddLocalSettingsFile();
         var dataDirectory = builder.DataDirectory();

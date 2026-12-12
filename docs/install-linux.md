@@ -58,8 +58,9 @@ on the new version. Your settings, the website password and the data are kept. I
 version's default has changed too, apt asks which one to keep; the default answer keeps yours. Database changes are applied
 automatically.
 
-Coming from 1.x (one service, `meshcore-computer-client`)? The package turns the old service off. Your 1.x data stays in
-`/var/lib/meshcore-computer-client` (a guide for moving it into 2.0 comes with task S-21 in [SPLIT-TASKS.md](SPLIT-TASKS.md)).
+Coming from 1.x (one service, `meshcore-computer-client`)? The package turns the old service off and brings your data,
+users, radio setting and the certificate authority phones trust over; everyone signs in again once. The 1.x data is kept in
+`/var/lib/meshcore-computer-client/1.x`. See [Upgrade from 1.x](UPGRADE-1X.md).
 
 ### Remove
 
@@ -114,6 +115,8 @@ It installs the same two services, in the same places, as the `.deb`: programs i
 `/var/lib/meshcore-computer-client/{api,web}`. Everything in [Every day](#every-day) and [Where things are](#where-things-are) applies,
 except that `meshcore-cli` is linked in `/usr/local/bin`.
 
+- **From 1.x** (its `meshcore` service in `/opt/meshcore`): the installer removes that service and brings its data over
+  ([Upgrade from 1.x](UPGRADE-1X.md)).
 - **Update:** unpack the new version and run its `sudo ./service/install-linux-service.sh`. Settings, the website password and data are kept.
 - **A new website password:** `sudo ./service/install-linux-service.sh --new-website-password`.
 - **Remove:** `sudo ./service/install-linux-service.sh --uninstall` removes both services, and keeps the programs, settings and data.

@@ -10,6 +10,9 @@
 # Both run as you, so the website password is set up the same way as start-platform.sh does it: the API makes it and
 # the website stores it, encrypted on both sides, through a pipe. It also removes the "downloaded from the internet"
 # flag from the folder, so macOS lets the programs start. See docs/install-macos.md.
+#
+# Coming from 1.x with its LaunchAgent (meshcore-computer-client)? This stops and removes it and brings its data over
+# (docs/UPGRADE-1X.md); the 1.x folder itself is left as it was.
 set -eu
 
 APP_DIR=$(cd "$(dirname "$0")/.." && pwd)
@@ -43,6 +46,26 @@ chmod +x "$APP_DIR/api/MeshCore.Api" "$APP_DIR/web/MeshCore.Web"
 
 # Stop the old ones first (an update, or a new password: both need a restart).
 uninstall
+
+# 1.x: one LaunchAgent, meshcore-computer-client, running MeshCore.Host in its folder. Its data comes over once.
+LEGACY_PLIST="$AGENTS/meshcore-computer-client.plist"
+if [ -f "$LEGACY_PLIST" ]; then
+    legacy_dir=$(/usr/libexec/PlistBuddy -c "Print :WorkingDirectory" "$LEGACY_PLIST" 2>/dev/null || true)
+    echo "Found MeshCore 1.x (${legacy_dir:-unknown folder}): stopping and removing its LaunchAgent."
+    launchctl bootout "$DOMAIN/meshcore-computer-client" 2>/dev/null || true
+    rm -f "$LEGACY_PLIST"
+    if [ -n "$legacy_dir" ] && [ -f "$legacy_dir/data/meshcore.db" ] && [ ! -f "$APP_DIR/api/data/meshcore.db" ]; then
+        set -- --no-settings
+        [ -z "$radio" ] && [ -f "$legacy_dir/appsettings.json" ] && set -- --settings "$legacy_dir/appsettings.json"
+        import_exit=0
+        (cd "$APP_DIR/api" && ./MeshCore.Api import-1x --from "$legacy_dir/data" --api-data "$APP_DIR/api/data" \
+            --web-data "$APP_DIR/web/data" --api-settings "$APP_DIR/api/appsettings.json" "$@") || import_exit=$?
+        case "$import_exit" in
+            0 | 5) ;;
+            *) echo "Importing the 1.x data didn't work (exit $import_exit). It is unchanged in $legacy_dir/data; see docs/UPGRADE-1X.md." >&2; exit 1 ;;
+        esac
+    fi
+fi
 
 if [ -n "$radio" ]; then
     # MeshCore:Connection in the API's settings (the first "Connection" value in the file).

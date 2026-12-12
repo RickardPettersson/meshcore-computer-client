@@ -57,6 +57,8 @@ Restart `meshcore-api` after changing `api\appsettings.json`, and `meshcore-web`
 
 Don't run `start-platform.ps1` while the services run: they would compete for the radio and the ports.
 
+Coming from 1.x? The installer brings its data over: see [Upgrade from 1.x](UPGRADE-1X.md).
+
 ## 4. Update
 
 Unzip the new version to a new folder and run its `service\install-windows-service.ps1` as Administrator. It stops both services,
@@ -89,6 +91,6 @@ has to be set up again (`-NewWebsitePassword`).
 | A service won't start | Look in its `data\logs` folder and in *Event Viewer → Windows Logs → Application*. |
 | The site says "API unreachable" | Is `meshcore-api` running? Its log says why it stopped. |
 | The site says "The API refused the website password" | One side got a new password and the other didn't: run the installer with `-NewWebsitePassword`. |
-| The installer refuses because of `MeshCoreComputerClient` | That's the 1.x service, which would hold the radio and the ports. Stop and remove it first (its `uninstall-windows-service.ps1`); moving 1.x data into 2.0 comes with task S-21 in [SPLIT-TASKS.md](SPLIT-TASKS.md). |
+| Coming from 1.x | The installer finds the 1.x service, brings its data over and removes it; a 1.x you started yourself: `-Import1x <its folder>`. See [Upgrade from 1.x](UPGRADE-1X.md). |
 
 More problems: [troubleshooting](SETUP.md#troubleshooting).

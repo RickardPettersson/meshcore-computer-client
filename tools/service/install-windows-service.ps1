@@ -22,12 +22,18 @@
     Running the programs as console apps (start-platform.ps1) stays fully supported; don't run both at once.
     See docs\install-windows.md.
 
+    Upgrading from 1.x (docs\UPGRADE-1X.md): when the 1.x service (MeshCoreComputerClient) is installed, this stops it,
+    brings its data over (messages, contacts, users, battery history, the certificate authority phones trust, the
+    radio setting) and removes it. The 1.x folder is left as it was. A 1.x you started yourself: -Import1x <its folder>.
+
 .EXAMPLE
     .\service\install-windows-service.ps1                            # install, or update from a newer release folder
 .EXAMPLE
     .\service\install-windows-service.ps1 -Radio 192.168.1.212:5000  # also set the radio (COM11 for USB, or simulator)
 .EXAMPLE
     .\service\install-windows-service.ps1 -NewWebsitePassword        # a new website password for both services
+.EXAMPLE
+    .\service\install-windows-service.ps1 -Import1x C:\MeshCore      # bring over a 1.x you ran yourself (close it first)
 .EXAMPLE
     .\service\install-windows-service.ps1 -Uninstall                 # remove both services; settings and data stay
 #>
@@ -39,6 +45,9 @@ param(
     [switch] $NewWebsitePassword,
     # Don't open the website's ports in Windows Firewall.
     [switch] $NoFirewall,
+    # A 1.x folder to bring the data over from (the one with MeshCore.Host.exe, or its data folder). A 1.x service is
+    # found by itself.
+    [string] $Import1x,
     [switch] $Uninstall
 )
 
@@ -83,9 +92,8 @@ foreach ($s in $services) {
         throw "$($s.Part)\$($s.Exe) not found in $source. Run this script from the unpacked release folder (service\install-windows-service.ps1)."
     }
 }
-if (Get-Service -Name "MeshCoreComputerClient" -ErrorAction SilentlyContinue) {
-    throw "MeshCore 1.x is installed as the MeshCoreComputerClient service; it would hold the radio and the ports. Remove it first (its uninstall-windows-service.ps1, or: sc.exe delete MeshCoreComputerClient after stopping it)."
-}
+$legacyService = Get-CimInstance Win32_Service -Filter "Name='MeshCoreComputerClient'"
+if ($Import1x -and -not (Test-Path $Import1x)) { throw "-Import1x: $Import1x doesn't exist." }
 $sameFolder = (Resolve-Path $source).Path.TrimEnd('\') -eq [IO.Path]::GetFullPath($InstallFolder).TrimEnd('\')
 
 # ---- Copy (an update keeps settings and data) -------------------------------------------------------------------
@@ -136,6 +144,36 @@ function Get-SettingValue([string] $file, [string] $section, [string] $name) {
     return $null
 }
 
+# ---- MeshCore 1.x (S-21) ------------------------------------------------------------------------------------------
+# The 1.x service, or the folder given with -Import1x: where its data is, and which account can read its keys.
+$legacy = $null
+if ($legacyService -or $Import1x) {
+    if ($legacyService) {
+        $legacyExe = if ($legacyService.PathName -match '^"([^"]+)"') { $Matches[1] } else { ($legacyService.PathName -split ' ')[0] }
+        $legacyFolder = Split-Path $legacyExe -Parent
+    } else {
+        $given = (Resolve-Path $Import1x).Path.TrimEnd('\')
+        $legacyFolder = if (Test-Path (Join-Path $given "meshcore.db")) { Split-Path $given -Parent } else { $given }
+    }
+    $legacySettings = Join-Path $legacyFolder "appsettings.json"
+    $legacyData = Join-Path $legacyFolder "data"
+    if (Test-Path $legacySettings) {
+        $configured = Get-SettingValue $legacySettings "MeshCore" "DataDirectory"
+        if ($configured) { $legacyData = [IO.Path]::GetFullPath([IO.Path]::Combine($legacyFolder, $configured.Replace('\\', '\'))) }
+    }
+    if ($Import1x -and (Test-Path (Join-Path $Import1x "meshcore.db"))) { $legacyData = (Resolve-Path $Import1x).Path }
+    $legacy = @{ Folder = $legacyFolder; Data = $legacyData; Settings = $legacySettings; Account = $(if ($legacyService) { $legacyService.StartName } else { $null }) }
+    if ($legacyService) {
+        Write-Host "Found MeshCore 1.x as the MeshCoreComputerClient service ($legacyFolder): stopping it."
+        if ($legacyService.State -ne "Stopped") {
+            Stop-Service -Name MeshCoreComputerClient -Force
+            (Get-Service MeshCoreComputerClient).WaitForStatus("Stopped", [TimeSpan]::FromSeconds(30))
+        }
+    } elseif (Get-Process -Name MeshCore.Host -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($legacyFolder, [StringComparison]::OrdinalIgnoreCase) }) {
+        throw "MeshCore 1.x is running from $legacyFolder. Close it (Ctrl+C in its window), then run this again."
+    }
+}
+
 if ($Radio) {
     Set-SettingValue (Join-Path $InstallFolder "api\appsettings.json") "MeshCore" "Connection" $Radio
     Write-Host "Radio: $Radio"
@@ -169,6 +207,80 @@ foreach ($s in $services) {
     icacls (Join-Path $folder "appsettings.json") /grant "${account}:M" | Out-Null
 }
 sc.exe config meshcore-web depend= meshcore-api | Out-Null # the website starts after the API
+
+# ---- 1.x data -----------------------------------------------------------------------------------------------------
+# MeshCore.Api import-1x copies the database and users, and hands the certificate authority to the website. Its password
+# is protected with the 1.x keys, which only the account that ran 1.x can read: for a 1.x service (LocalService) the
+# import runs as that account, once, as a scheduled task, into a folder only it and Administrators can use.
+if ($legacy) {
+    $apiData = Join-Path $InstallFolder "api\data"
+    $webData = Join-Path $InstallFolder "web\data"
+    if (Test-Path (Join-Path $apiData "meshcore.db")) {
+        Write-Host "The API already has data: the 1.x data isn't imported again."
+    } elseif (-not (Test-Path (Join-Path $legacy.Data "meshcore.db"))) {
+        throw "No 1.x data in $($legacy.Data) (no meshcore.db). Give its data folder with -Import1x."
+    } else {
+        $apiExe = Join-Path $InstallFolder "api\MeshCore.Api.exe"
+        $serviceAccounts = @{ "NT AUTHORITY\LocalService" = "NT AUTHORITY\LOCALSERVICE"; "NT AUTHORITY\NetworkService" = "NT AUTHORITY\NETWORKSERVICE"
+                              "LocalSystem" = "NT AUTHORITY\SYSTEM"; "NT AUTHORITY\SYSTEM" = "NT AUTHORITY\SYSTEM" }
+        $runAs = if ($legacy.Account) { $serviceAccounts[$legacy.Account] } else { $null }
+        if ($runAs) {
+            $stage = Join-Path $env:windir "Temp\meshcore-1x-import-$([guid]::NewGuid().ToString('n'))"
+            New-Item -ItemType Directory -Path $stage | Out-Null
+            icacls $stage /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "${runAs}:(OI)(CI)M" | Out-Null
+            $log = Join-Path $stage "import.log"
+            $command = "`"$apiExe`" import-1x --from `"$($legacy.Data)`" --api-data `"$stage\api`" --web-data `"$stage\web`" --no-settings > `"$log`" 2>&1"
+            $taskName = "MeshCore 1.x import $([guid]::NewGuid().ToString('n'))"
+            $action = New-ScheduledTaskAction -Execute "$env:windir\System32\cmd.exe" -Argument "/s /c `"$command`""
+            $principal = New-ScheduledTaskPrincipal -UserId $runAs -LogonType ServiceAccount
+            Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal | Out-Null
+            try {
+                Start-ScheduledTask -TaskName $taskName
+                $until = (Get-Date).AddMinutes(5)
+                do {
+                    Start-Sleep -Seconds 1
+                    $info = Get-ScheduledTaskInfo -TaskName $taskName
+                } while ((Get-Date) -lt $until -and ((Get-ScheduledTask -TaskName $taskName).State -eq "Running" -or $info.LastTaskResult -eq 267011))
+                $importExit = $info.LastTaskResult
+            } finally {
+                Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+            }
+            if (Test-Path $log) { Get-Content $log | Out-Host }
+            if ($importExit -in 0, 5) {
+                foreach ($part in @(@{ From = "$stage\api"; To = $apiData }, @{ From = "$stage\web"; To = $webData })) {
+                    if (Test-Path $part.From) {
+                        New-Item -ItemType Directory -Force -Path $part.To | Out-Null
+                        Copy-Item (Join-Path $part.From "*") $part.To -Recurse -Force # takes the folder's permissions
+                    }
+                }
+            }
+            Remove-Item $stage -Recurse -Force
+        } else {
+            # A 1.x you ran yourself (or under your own account): you can read its keys, so it runs here.
+            & $apiExe import-1x --from $legacy.Data --api-data $apiData --web-data $webData --no-settings | Out-Host
+            $importExit = $LASTEXITCODE
+        }
+        if ($importExit -notin 0, 5) {
+            $restart = if ($legacyService) { " To go back: Start-Service MeshCoreComputerClient." } else { "" }
+            throw "Importing the 1.x data didn't work (exit $importExit); the 1.x data is unchanged.$restart See docs\UPGRADE-1X.md."
+        }
+        if ($importExit -eq 5) {
+            Write-Warning "The 1.x certificate authority couldn't be brought over: phones need the new certificate once (http://<this computer>:5080/Account/Certificate)."
+        }
+        if (-not $Radio -and (Test-Path $legacy.Settings)) {
+            $legacyRadio = Get-SettingValue $legacy.Settings "MeshCore" "Connection"
+            if ($legacyRadio) {
+                Set-SettingValue (Join-Path $InstallFolder "api\appsettings.json") "MeshCore" "Connection" $legacyRadio
+                Write-Host "Radio from 1.x: $legacyRadio"
+            }
+        }
+    }
+    if ($legacyService) {
+        sc.exe delete MeshCoreComputerClient | Out-Null
+        Get-NetFirewallRule -DisplayName "MeshCore Computer Client (*)" -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        Write-Host "Removed the 1.x service and its firewall rules. Its folder, $($legacy.Folder), is left as it was: delete it once 2.0 works."
+    }
+}
 
 # ---- The website password -----------------------------------------------------------------------------------------
 $apiSettings = Join-Path $InstallFolder "api\appsettings.json"

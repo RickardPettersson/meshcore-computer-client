@@ -15,6 +15,7 @@ First install it on your computer. Every package is self-contained: **no .NET in
 | Mac (Apple silicon or Intel) | `MeshCoreComputerClient-<version>-osx-arm64.tar.gz` / `-osx-x64.tar.gz` | [Install on macOS](install-macos.md) |
 
 Download them from the [Releases page](https://github.com/RickardPettersson/meshcore-computer-client/releases).
+Coming from 1.x? Your data, users and the certificate phones trust come over: see [Upgrade from 1.x](UPGRADE-1X.md).
 Each guide covers downloading, starting it automatically, updating, where its files are, and problems specific to that system.
 This page covers everything that's the same everywhere.
 

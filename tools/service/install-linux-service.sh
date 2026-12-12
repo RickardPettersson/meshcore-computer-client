@@ -9,6 +9,9 @@
 # The same layout as the .deb: programs in /opt/meshcore-computer-client, settings in /etc/meshcore-computer-client/
 # {api,web}/appsettings.json (kept on update), data in /var/lib/meshcore-computer-client/{api,web}. Each service runs
 # as its own system user, and the website password is set up once, encrypted on both sides. See docs/install-linux.md.
+#
+# Coming from 1.x installed with its install-linux-service.sh (the "meshcore" service in /opt/meshcore)? This stops and
+# removes that service and brings its data over (docs/UPGRADE-1X.md). /opt/meshcore itself is left as it was.
 set -eu
 
 NAME=meshcore-computer-client
@@ -70,8 +73,22 @@ chmod -R u=rwX,go=rX "$OPT"
 chmod 755 "$OPT/api/MeshCore.Api" "$OPT/web/MeshCore.Web" "$OPT/meshcore-cli" "$OPT/configure-services.sh"
 cp "$SRC/service/meshcore-api.service" "$SRC/service/meshcore-web.service" "$UNITS/"
 
-if [ "$mode" = install ] && [ "$upgrade" = true ]; then mode=upgrade; fi
-"$OPT/configure-services.sh" "$mode"
+# 1.x from the .tar.gz: the "meshcore" service running /opt/meshcore. Its data comes over on the first install.
+set -- "$mode"
+LEGACY=/opt/meshcore
+if [ -f "$UNITS/meshcore.service" ] && [ -f "$LEGACY/MeshCore.Host" ]; then
+    echo "Found MeshCore 1.x in $LEGACY: stopping and removing its service, then bringing its data over."
+    systemctl disable --now meshcore.service 2>/dev/null || true
+    rm -f "$UNITS/meshcore.service"
+    systemctl daemon-reload
+    set -- "$mode" --import-1x "$LEGACY/data" "$LEGACY/appsettings.json"
+fi
+
+if [ "$mode" = install ] && [ "$upgrade" = true ]; then
+    shift
+    set -- upgrade "$@"
+fi
+"$OPT/configure-services.sh" "$@"
 # An update leaves them as they were; after one, both were stopped above: start them again.
 [ "$upgrade" = true ] && systemctl start meshcore-api.service meshcore-web.service
 

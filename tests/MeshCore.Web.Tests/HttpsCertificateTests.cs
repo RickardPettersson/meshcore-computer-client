@@ -56,6 +56,28 @@ public sealed class HttpsCertificateTests : IDisposable
     }
 
     [Fact]
+    public void An_authority_imported_from_1x_is_taken_over_and_signs_the_site_certificate()
+    {
+        var first = Load(); // the website already ran once with its own authority
+        using var imported = CertificateIssuer.CreateAuthority("CN=MeshCore Computer Client local CA (1.x)", TimeSpan.FromDays(3650), DateTimeOffset.UtcNow);
+        File.WriteAllBytes(Path.Combine(_dir, HttpsCertificates.ImportFile), imported.Export(X509ContentType.Pkcs12));
+
+        var after = Load();
+
+        Assert.True(after.ImportedAuthority);
+        Assert.Equal(imported.Thumbprint, after.Authority!.Thumbprint);
+        Assert.NotEqual(first.Authority!.Thumbprint, after.Authority.Thumbprint);
+        Assert.Equal(imported.Subject, after.SiteCertificate.Issuer);
+        Assert.True(after.Created);
+        Assert.False(File.Exists(Path.Combine(_dir, HttpsCertificates.ImportFile)), "the unprotected copy is deleted");
+
+        var next = Load(); // saved as its own, protected with this program's keys
+        Assert.False(next.ImportedAuthority);
+        Assert.False(next.Created);
+        Assert.Equal(imported.Thumbprint, next.Authority!.Thumbprint);
+    }
+
+    [Fact]
     public void Certificates_are_reused_on_the_next_start()
     {
         var first = Load();

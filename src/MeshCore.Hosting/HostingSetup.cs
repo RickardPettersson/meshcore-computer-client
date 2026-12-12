@@ -201,7 +201,9 @@ public static class HostingSetup
         ArgumentNullException.ThrowIfNull(app);
         if (https.Certificates is { } c)
         {
-            var which = c.Authority is null ? "your own certificate" : c.Created ? "a new site certificate" : "the saved site certificate";
+            var which = c.Authority is null ? "your own certificate"
+                : c.ImportedAuthority ? "a new site certificate from the 1.x certificate authority (imported; phones keep trusting it)"
+                : c.Created ? "a new site certificate" : "the saved site certificate";
             var names = string.Join(", ", HttpsCertificates.HostNames());
             HostingLog.Https(app.Logger, https.Options.Port, which, names);
         }

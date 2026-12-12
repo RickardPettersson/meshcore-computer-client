@@ -6,6 +6,11 @@
 #   configure-services.sh upgrade                  the same, but restart the services only if they were running
 #   configure-services.sh new-website-password     a new website password for both, then restart them
 #
+#   ... install --import-1x <1.x data folder> [<1.x appsettings.json>]
+#                                                  first, bring a 1.x install's data over (S-21): the database and users to
+#                                                  the API, the certificate authority phones trust to the website, the radio
+#                                                  setting. Done only while the API has no database yet.
+#
 # Layout: programs in /opt/meshcore-computer-client/{api,web}, settings in /etc/meshcore-computer-client/{api,web},
 # data in /var/lib/meshcore-computer-client/{api,web}. Each service runs as its own system user, meshcore-api and
 # meshcore-web.
@@ -21,7 +26,12 @@ OPT=/opt/$NAME
 ETC=/etc/$NAME
 VAR=/var/lib/$NAME
 mode=${1:-}
-case "$mode" in install|upgrade|new-website-password) ;; *) echo "usage: $0 install|upgrade|new-website-password" >&2; exit 2 ;; esac
+case "$mode" in install|upgrade|new-website-password) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]]" >&2; exit 2 ;; esac
+import_from=""; import_settings=""
+if [ "${2:-}" = "--import-1x" ]; then
+    import_from=${3:?--import-1x needs the 1.x data folder}
+    import_settings=${4:-}
+fi
 [ "$(id -u)" -eq 0 ] || { echo "Run this as root (sudo)." >&2; exit 1; }
 
 # ---- Accounts ----------------------------------------------------------------------------------------------------
@@ -62,10 +72,44 @@ for part in api web; do
     fi
 done
 
-# 1.x ran as one service, meshcore-computer-client; it would hold the radio and the ports.
-if [ -d /run/systemd/system ] && systemctl list-unit-files meshcore-computer-client.service >/dev/null 2>&1 \
-    && systemctl list-unit-files meshcore-computer-client.service | grep -q meshcore-computer-client; then
-    systemctl disable --now meshcore-computer-client.service 2>/dev/null || true
+# 1.x ran as one service, meshcore-computer-client; it would hold the radio and the ports. During a .deb upgrade it is
+# still running while its unit file is already gone, so stop it by name.
+if [ -d /run/systemd/system ]; then
+    systemctl stop meshcore-computer-client.service 2>/dev/null || true
+    systemctl disable meshcore-computer-client.service 2>/dev/null || true
+    rm -f /etc/systemd/system/multi-user.target.wants/meshcore-computer-client.service
+fi
+
+# ---- 1.x data (S-21) -----------------------------------------------------------------------------------------------
+if [ -n "$import_from" ] && [ ! -f "$VAR/api/meshcore.db" ]; then
+    if [ -f "$import_from/meshcore.db" ]; then
+        set -- --no-settings
+        [ -n "$import_settings" ] && [ -f "$import_settings" ] && set -- --settings "$import_settings" --api-settings "$ETC/api/appsettings.json"
+        # As root: the 1.x files belong to its own user, and on Linux its keys aren't encrypted. Exit 5: all but the
+        # certificate authority (phones then need the new one once).
+        import_exit=0
+        (cd "$ETC/api" && env DOTNET_ENVIRONMENT=Production DOTNET_BUNDLE_EXTRACT_BASE_DIR="$VAR/api/.net" \
+            "$OPT/api/MeshCore.Api" import-1x --from "$import_from" --api-data "$VAR/api" --web-data "$VAR/web" "$@") || import_exit=$?
+        case "$import_exit" in
+            0 | 5) ;;
+            *) echo "Importing the 1.x data from $import_from didn't work (exit $import_exit). It is unchanged; see docs/UPGRADE-1X.md." >&2; exit 1 ;;
+        esac
+        chown -R meshcore-api:meshcore-api "$VAR/api"
+        chown -R meshcore-web:meshcore-web "$VAR/web"
+        chown "root:meshcore-api" "$ETC/api/appsettings.json"
+        chmod 640 "$ETC/api/appsettings.json"
+        # Out of the way, kept: the 1.x files that were next to the new folders.
+        if [ "$import_from" = "$VAR" ]; then
+            mkdir -p "$VAR/1.x"
+            for old in meshcore.db meshcore.db-wal meshcore.db-shm appsettings.auth.json keys https logs; do
+                [ -e "$VAR/$old" ] && mv "$VAR/$old" "$VAR/1.x/"
+            done
+            chmod 700 "$VAR/1.x"
+            echo "The 1.x data is kept in $VAR/1.x. Delete it once 2.0 works."
+        fi
+    else
+        echo "No 1.x data in $import_from: nothing to import."
+    fi
 fi
 
 # ---- The website password ----------------------------------------------------------------------------------------

@@ -35,17 +35,31 @@ public sealed class HttpsOptions
 public sealed class HttpsCertificates
 {
     private const string CaFile = "meshcore-ca.pfx";
+
+    /// <summary>
+    /// An authority handed over by <c>MeshCore.Api import-1x</c> (S-21): the 1.x authority, as a .pfx without a password,
+    /// in the website's data folder. The next start takes it over (saved like its own, protected with this program's
+    /// keys) and deletes this file, so phones that trust the 1.x authority keep trusting the site.
+    /// </summary>
+    public const string ImportFile = "meshcore-ca.import.pfx";
+
+    /// <summary>The Data Protection purpose of the .pfx passwords (the same since 1.x).</summary>
+    public const string PasswordPurpose = "MeshCore.Https.CertificatePassword.v1";
     private const string SiteFile = "meshcore-site.pfx";
     private static readonly TimeSpan CaLifetime = TimeSpan.FromDays(3650);
     private static readonly TimeSpan SiteLifetime = TimeSpan.FromDays(730);
     private static readonly TimeSpan RenewBefore = TimeSpan.FromDays(30);
 
-    private HttpsCertificates(X509Certificate2 site, X509Certificate2? authority, bool created)
+    private HttpsCertificates(X509Certificate2 site, X509Certificate2? authority, bool created, bool imported = false)
     {
         SiteCertificate = site;
         Authority = authority;
         Created = created;
+        ImportedAuthority = imported;
     }
+
+    /// <summary>True if this start took over an authority from <see cref="ImportFile"/> (an upgrade from 1.x).</summary>
+    public bool ImportedAuthority { get; }
 
     /// <summary>The certificate Kestrel serves.</summary>
     public X509Certificate2 SiteCertificate { get; }
@@ -68,9 +82,10 @@ public sealed class HttpsCertificates
         }
 
         Directory.CreateDirectory(directory);
-        var protector = dataProtection.CreateProtector("MeshCore.Https.CertificatePassword.v1");
+        var protector = dataProtection.CreateProtector(PasswordPurpose);
         var now = time.GetUtcNow();
         var names = HostNames();
+        var imported = TakeOverImport(directory, protector);
 
         var ca = CertificateIssuer.LoadProtected(directory, CaFile, protector);
         if (ca is null || ca.NotAfter.ToUniversalTime() - now.UtcDateTime < RenewBefore)
@@ -94,7 +109,28 @@ public sealed class HttpsCertificates
                    ?? throw new InvalidOperationException("The new HTTPS certificate couldn't be read back.");
             created = true;
         }
-        return new HttpsCertificates(site, ca, created);
+        return new HttpsCertificates(site, ca, created, imported);
+    }
+
+    /// <summary>Saves an authority from <see cref="ImportFile"/> as this program's own, then deletes the file.</summary>
+    private static bool TakeOverImport(string directory, IDataProtector protector)
+    {
+        var path = Path.Combine(directory, ImportFile);
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+        using (var authority = X509CertificateLoader.LoadPkcs12FromFile(path, null, X509KeyStorageFlags.Exportable))
+        {
+            if (!authority.HasPrivateKey)
+            {
+                throw new InvalidOperationException($"{path} has no private key, so it can't sign the site certificate. Delete it, or import again.");
+            }
+            CertificateIssuer.SaveProtected(directory, CaFile, authority, protector);
+        }
+        CertificateIssuer.DeleteProtected(directory, SiteFile); // a site certificate from that authority comes next
+        File.Delete(path);
+        return true;
     }
 
     /// <summary>Names and addresses the site certificate must cover.</summary>

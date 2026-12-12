@@ -264,10 +264,150 @@ function Test-Mac {
     }
 }
 
-if ($Runtime.StartsWith("win-")) { Test-Windows }
-elseif ($Runtime.StartsWith("osx-")) { Test-Mac }
+# ---- Upgrade from 1.4.0 (S-21) ----------------------------------------------------------------------------------------
+# The real 1.4.0 release, installed the 1.x way with the simulator; an Admin, a message and the CA phones trust; then the
+# 2.0 installer. After it: the 1.x service is gone, the Admin signs in to 2.0 with the same password, the message is there,
+# the radio setting came over (2.0 connects to the simulator), and the website serves the same CA.
+$v1 = "1.4.0"
+$script:v1User = $null
+$script:v1Text = $null
+$script:v1Ca = $null
+
+function Get-V1Release([string] $asset) {
+    $path = Join-Path ([IO.Path]::GetTempPath()) $asset
+    if (-not (Test-Path $path)) {
+        Invoke-Step "download $asset" { & $curl -sSfL -o $path "https://github.com/RickardPettersson/meshcore-computer-client/releases/download/v$v1/$asset" }
+    }
+    return $path
+}
+
+function Set-V1Simulator([string] $settings) {
+    $text = [IO.File]::ReadAllText($settings) -replace '"Connection":\s*"[^"]*"', '"Connection": "simulator"'
+    [IO.File]::WriteAllText($settings, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
+function Get-CaBytes {
+    $file = Join-Path ([IO.Path]::GetTempPath()) "meshcore-ca-$([guid]::NewGuid().ToString('n')).crt"
+    $code = & $curl -s -m 10 -o $file -w "%{http_code}" "http://127.0.0.1:5080/Account/CertificateFile"
+    try { if ("$code" -eq "200") { return [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) } else { return $null } }
+    finally { Remove-Item $file -ErrorAction SilentlyContinue }
+}
+
+function New-V1Data {
+    Wait-Until "1.4.0 runs with a connected (simulated) radio" 120 {
+        "$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).state)" -eq "Connected"
+    }
+    $script:v1User = @{ username = "upgrader"; password = "Pw-" + [guid]::NewGuid().ToString("n") }
+    $json = $script:v1User | ConvertTo-Json
+    Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/setup" -Method Post -ContentType "application/json" -Body $json -TimeoutSec 10 | Out-Null
+    $token = (Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/token" -Method Post -ContentType "application/json" -Body $json -TimeoutSec 10).accessToken
+    $script:v1Text = "from 1.4.0 " + [guid]::NewGuid().ToString("n").Substring(0, 8)
+    Invoke-RestMethod "http://127.0.0.1:5081/api/v1/messages/channel" -Method Post -ContentType "application/json" -TimeoutSec 10 `
+        -Headers @{ Authorization = "Bearer $token" } -Body (@{ channel = 0; text = $script:v1Text } | ConvertTo-Json) | Out-Null
+    Wait-Until "1.4.0 serves its certificate authority" 60 { $script:v1Ca = Get-CaBytes; [bool] $script:v1Ca }
+    Write-Host "    1.4.0 runs: made an Admin and a channel message, and noted the CA phones trust"
+}
+
+function Assert-Upgraded([scriptblock] $showLogs) {
+    try {
+        Wait-Until "2.0's API reports the simulated radio (the 1.x radio setting came over)" 120 {
+            "$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).state)" -eq "Connected"
+        }
+        $json = $script:v1User | ConvertTo-Json
+        $token = (Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/token" -Method Post -ContentType "application/json" -Body $json -TimeoutSec 10).accessToken
+        $messages = Invoke-RestMethod "http://127.0.0.1:5081/api/v1/messages?channel=0&take=200" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 10
+        if (-not (@($messages) | Where-Object { $_.text -eq $script:v1Text })) { throw "Install test failed: the 1.x message isn't in 2.0" }
+        Wait-Until "2.0's website serves the same certificate authority as 1.4.0" 90 { (Get-CaBytes) -eq $script:v1Ca }
+    } catch {
+        & $showLogs
+        throw
+    }
+    Write-Host "    Upgraded: the 1.x Admin signs in with the same password, the 1.x message is there, the radio setting came over,"
+    Write-Host "    and the website serves the same certificate authority, so phones keep trusting it"
+}
+
+function Test-WindowsUpgrade {
+    $installer = Join-Path $Stage "service/install-windows-service.ps1"
+    $folder = Join-Path $env:ProgramFiles "MeshCore Computer Client"
+    $old = Join-Path $env:SystemDrive "MeshCore1x"
+    Expand-Archive (Get-V1Release "MeshCoreComputerClient-$v1-win-x64.zip") $old -Force
+    $oldApp = Split-Path (Get-ChildItem $old -Recurse -Filter MeshCore.Host.exe | Select-Object -First 1).FullName -Parent
+    Set-V1Simulator (Join-Path $oldApp "appsettings.json")
+    Invoke-Step "1.4.0 install-windows-service.ps1" { & (Join-Path $oldApp "service\install-windows-service.ps1") -AppFolder $oldApp }
+    if ((Get-Service MeshCoreComputerClient).Status -ne "Running") { Start-Service MeshCoreComputerClient }
+    New-V1Data
+
+    $logs = {
+        Get-Service MeshCoreComputerClient, meshcore-api, meshcore-web -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-Host
+        foreach ($log in Get-ChildItem "$folder\*\data\logs\*.log" -ErrorAction SilentlyContinue) {
+            Write-Host "--- $($log.FullName)"; Get-Content $log.FullName -Tail 30 | Out-Host
+        }
+    }
+    Invoke-Step "2.0 install-windows-service.ps1 over the 1.4.0 service" { & $installer }
+    if (Get-Service MeshCoreComputerClient -ErrorAction SilentlyContinue) { throw "Install test failed: the 1.x service is still there" }
+    Assert-Upgraded $logs
+
+    Invoke-Step "install-windows-service.ps1 -Uninstall" { & $installer -Uninstall }
+    Remove-Item $folder, $old -Recurse -Force
+}
+
+function Test-DebUpgrade {
+    $package = "meshcore-computer-client"
+    $arch = dpkg --print-architecture
+    $old = Get-V1Release "${package}_${v1}_$arch.deb"
+    Invoke-Step "apt install the 1.4.0 .deb" { sudo apt-get install -y --no-install-recommends $old }
+    sudo sed -i -E 's/"Connection":[[:space:]]*"[^"]*"/"Connection": "simulator"/' /etc/$package/appsettings.json
+    sudo systemctl restart "$package.service"
+    New-V1Data
+
+    $path = (Resolve-Path $Deb).Path
+    Invoke-Step "apt install the 2.0 .deb (an upgrade from 1.4.0)" { sudo apt-get install -y --no-install-recommends $path }
+    if ((systemctl is-active "$package.service") -eq "active") { throw "Install test failed: the 1.x service still runs" }
+    Assert-LinuxServices
+    Assert-Upgraded $linuxLogs
+    sudo test -f /var/lib/$package/1.x/meshcore.db
+    if ($LASTEXITCODE -ne 0) { throw "Install test failed: the 1.x data wasn't kept in /var/lib/$package/1.x" }
+    Write-Host "    The 1.x data is kept in /var/lib/$package/1.x"
+    Invoke-Step "apt purge" { sudo apt-get purge -y $package }
+}
+
+function Test-MacUpgrade {
+    $old = Join-Path ([IO.Path]::GetTempPath()) "meshcore-1x-$([guid]::NewGuid().ToString('n'))"
+    $folder = Join-Path ([IO.Path]::GetTempPath()) "meshcore-upgrade-test-$([guid]::NewGuid().ToString('n'))"
+    New-Item -ItemType Directory -Force -Path $old, $folder | Out-Null
+    tar -xzf (Get-V1Release "MeshCoreComputerClient-$v1-$Runtime.tar.gz") -C $old --strip-components 1
+    Set-V1Simulator (Join-Path $old "appsettings.json")
+    Copy-Item "$Stage/*" $folder -Recurse
+    $installer = Join-Path $folder "service/install-macos-service.sh"
+    $uid = id -u
+    $logs = {
+        foreach ($label in "meshcore-computer-client", "meshcore-api", "meshcore-web") { launchctl print "gui/$uid/$label" 2>&1 | Select-Object -First 15 | Out-Host }
+        foreach ($log in Get-ChildItem "$folder/*/data/logs/*.log", "$folder/*/data/launchd-errors.log" -ErrorAction SilentlyContinue) {
+            Write-Host "--- $($log.FullName)"; Get-Content $log.FullName -Tail 30 | Out-Host
+        }
+    }
+    try {
+        Invoke-Step "1.4.0 install-macos-service.sh" { bash (Join-Path $old "service/install-macos-service.sh") }
+        New-V1Data
+        Invoke-Step "2.0 install-macos-service.sh over the 1.4.0 LaunchAgent" { bash $installer }
+        launchctl print "gui/$uid/meshcore-computer-client" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { throw "Install test failed: the 1.x LaunchAgent is still loaded" }
+        $global:LASTEXITCODE = 0
+        Assert-Upgraded $logs
+    } finally {
+        bash $installer --uninstall 2>$null | Out-Null
+        launchctl bootout "gui/$uid/meshcore-computer-client" 2>$null
+        Remove-Item "$HOME/Library/LaunchAgents/meshcore-computer-client.plist" -ErrorAction SilentlyContinue
+        Remove-Item $old, $folder -Recurse -Force -ErrorAction SilentlyContinue
+        $global:LASTEXITCODE = 0
+    }
+}
+
+if ($Runtime.StartsWith("win-")) { Test-WindowsUpgrade; Test-Windows }
+elseif ($Runtime.StartsWith("osx-")) { Test-MacUpgrade; Test-Mac }
 else {
     if (-not $Deb) { throw "-TestInstall on Linux needs the .deb (built where dpkg-deb exists)" }
+    Test-DebUpgrade
     Test-Deb
     Test-LinuxTarball
 }

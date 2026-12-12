@@ -67,6 +67,8 @@ they stop. They run the programs from this folder, so keep it there. The website
 - They run while you're logged in. If phones should reach the site all the time, keep the Mac from sleeping (System Settings →
   Energy / Battery).
 
+Coming from 1.x? See [Upgrade from 1.x](UPGRADE-1X.md): the installer brings its data over.
+
 ## 5. Update
 
 1. Unpack the new version into a new folder, e.g. `~/MeshCore-new`.
