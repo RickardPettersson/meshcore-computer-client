@@ -1,8 +1,8 @@
 # Connect the website to the API: the website password (v2.0)
 
 > Applies from v2.0. The design is in [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link); tasks
-> S-11 to S-15 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it, and S-20 made the service installers set it up. **Still to
-> come:** the full two-computer guide (S-22).
+> S-11 to S-15 in [SPLIT-TASKS.md](SPLIT-TASKS.md) built it, and S-20 made the service installers set it up. Two
+> computers, step by step: [SETUP.md](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere) (S-22).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own
@@ -131,8 +131,8 @@ certificate checking off, in Development neither. If the API answers with anothe
 nothing and its pages say "The API's certificate doesn't match", with both thumbprints. A new certificate, and so a new
 thumbprint, comes only if you change `HostNames` or the endpoint's address, or after ten years.
 
-Allow port 5082 in the API computer's firewall from the website computer's address only. The full two-computer guide
-comes with task S-22.
+Allow port 5082 in the API computer's firewall from the website computer's address only. The full step-by-step guide,
+with the Windows and Linux services: [SETUP.md, "Two computers"](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere).
 
 ## What ends up in the files
 

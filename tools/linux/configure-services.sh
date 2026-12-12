@@ -6,6 +6,11 @@
 #   configure-services.sh upgrade                  the same, but restart the services only if they were running
 #   configure-services.sh new-website-password     a new website password for both, then restart them
 #
+#   configure-services.sh website-password [...]   two computers, on the API's: a new website password, shown once (with
+#                                                  the API's certificate thumbprint over HTTPS); restarts meshcore-api
+#   configure-services.sh api-password [...]       two computers, on the website's: asks for that password (or --stdin;
+#                                                  also --thumbprint <x>, --check); restarts meshcore-web
+#
 #   ... install --import-1x <1.x data folder> [<1.x appsettings.json>]
 #                                                  first, bring a 1.x install's data over (S-21): the database and users to
 #                                                  the API, the certificate authority phones trust to the website, the radio
@@ -26,7 +31,7 @@ OPT=/opt/$NAME
 ETC=/etc/$NAME
 VAR=/var/lib/$NAME
 mode=${1:-}
-case "$mode" in install|upgrade|new-website-password) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]]" >&2; exit 2 ;; esac
+case "$mode" in install|upgrade|new-website-password|website-password|api-password) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]] | website-password | api-password [--stdin] [--thumbprint <x>] [--check]" >&2; exit 2 ;; esac
 import_from=""; import_settings=""
 if [ "${2:-}" = "--import-1x" ]; then
     import_from=${3:?--import-1x needs the 1.x data folder}
@@ -122,6 +127,24 @@ as_web() {
     (cd "$ETC/web" && runuser -u meshcore-web -- env HOME="$VAR/web" DOTNET_ENVIRONMENT=Production \
         DOTNET_BUNDLE_EXTRACT_BASE_DIR="$VAR/web/.net" "$OPT/web/MeshCore.Web" "$@" "--Web:DataDirectory=$VAR/web")
 }
+
+# Two computers: one side at a time, each as its service's user (docs/SETUP.md, "Two computers").
+if [ "$mode" = website-password ] || [ "$mode" = api-password ]; then
+    shift
+    if [ "$mode" = website-password ]; then
+        part=api
+        as_api website-password --file "$ETC/api/appsettings.Local.json" "$@"
+    else
+        part=web
+        as_web api-password --file "$ETC/web/appsettings.Local.json" "$@"
+    fi
+    chown "meshcore-$part:meshcore-$part" "$ETC/$part/appsettings.Local.json"
+    chmod 600 "$ETC/$part/appsettings.Local.json"
+    if [ -d /run/systemd/system ]; then
+        systemctl try-restart "meshcore-$part.service"
+    fi
+    exit 0
+fi
 
 # --status: 0 = a password it can use, 3 = none, 4 = one it can't use. Nothing secret is printed.
 api_ok=0; web_ok=0

@@ -111,6 +111,165 @@ photo itself can't travel over the radio; the link does, and the recipient opens
 - **Rules:** the hosts' own rules apply (for example, no commercial use of Catbox). Each user can upload 20 photos per 10 minutes.
 - **Turn it off:** set `Images:Enabled` to `false`.
 
+## Two computers: the API with the radio, the website elsewhere
+
+The two programs can run on different computers. For example, MeshCore.Api runs on a Raspberry Pi next to the radio, and
+MeshCore.Web runs on an always-on server. On one computer you don't need any of this: the installers and start scripts
+connect the two by themselves.
+
+| Port | Program | Who may reach it |
+|---|---|---|
+| 5080, 5443 | the website | browsers and phones, as on one computer |
+| 5082 | the API's endpoint for the website | **only the website's computer**, over HTTPS |
+| 5081 | the API's endpoint for your own scripts | only the API's computer (it never listens on the network) |
+
+How the link is protected:
+- **The website password.** The website signs in to the API with it, and both computers keep it encrypted. Carry it from
+  one computer to the other by **typing or pasting it into the prompt**, for example in a remote desktop or SSH session.
+  **Never send it by mail or chat.**
+- **HTTPS with a pinned certificate.** Over the network the API's port 5082 must use HTTPS, or the API refuses to start.
+  The API makes its own certificate for it, and the website accepts that one certificate only, by its SHA-256
+  **thumbprint**. The thumbprint isn't secret.
+- **The firewall.** Port 5082 is open only for the website computer's address.
+
+Below, the API's computer is `192.168.1.20` and the website's is `192.168.1.30`: use your own addresses. Give both
+computers fixed addresses, for example a DHCP reservation in your router. First install the release package for each
+computer, following its install guide ([Windows](install-windows.md), [Linux](install-linux.md), [macOS](install-macos.md)).
+
+### Windows (services)
+
+**1. On the API's computer**, in an Administrator PowerShell in the unzipped folder:
+
+```powershell
+.\service\install-windows-service.ps1 -Only api -WebsiteAddress 192.168.1.30 -Radio 192.168.1.212:5000
+```
+
+It does the following:
+- installs only `meshcore-api`;
+- makes its port 5082 HTTPS on the network;
+- opens 5082 in Windows Firewall for `192.168.1.30` only;
+- makes a website password.
+
+At the end it shows the command to run on the website's computer, with the API's thumbprint, and the website password.
+The password is shown **only this once**. Keep this window open.
+
+**2. On the website's computer**, in an Administrator PowerShell in the unzipped folder, run the command it showed:
+
+```powershell
+.\service\install-windows-service.ps1 -Only web -ApiUrl https://192.168.1.20:5082 -ApiThumbprint 3F9A…
+```
+
+It asks for the website password: paste it (nothing shows) and press Enter. It installs only `meshcore-web`. Open
+**http://192.168.1.30:5080**: the setup page (or the sign-in page) comes from the API, so the link works.
+
+### Linux (.deb)
+
+**1. On the API's computer.** Turn the website off:
+
+```bash
+sudo systemctl disable --now meshcore-web
+```
+
+Then make port 5082 HTTPS on the network. In `/etc/meshcore-computer-client/api/appsettings.json`, set
+`Kestrel:Endpoints:Internal:Url` to `https://0.0.0.0:5082`:
+
+```bash
+sudo nano /etc/meshcore-computer-client/api/appsettings.json
+```
+
+Make the website password:
+
+```bash
+sudo /opt/meshcore-computer-client/configure-services.sh website-password
+```
+
+It shows the password once, and the API's thumbprint, then restarts `meshcore-api`. Keep the terminal open.
+
+Open 5082 for the website's computer only, for example with `ufw`:
+
+```bash
+sudo ufw allow from 192.168.1.30 to any port 5082 proto tcp
+```
+
+**2. On the website's computer.** *Mask* the API, so starting the website doesn't start it too (the website's service
+asks for the API's by default):
+
+```bash
+sudo systemctl mask --now meshcore-api
+```
+
+Set `Web:ApiBaseUrl` to `https://192.168.1.20:5082` in `/etc/meshcore-computer-client/web/appsettings.json`:
+
+```bash
+sudo nano /etc/meshcore-computer-client/web/appsettings.json
+```
+
+Give the website the password and the thumbprint:
+
+```bash
+sudo /opt/meshcore-computer-client/configure-services.sh api-password --thumbprint 3F9A… --check
+```
+
+It asks for the password: paste it and press Enter. `--check` asks the API whether it's right. Then the command restarts
+`meshcore-web`.
+
+Don't use `configure-services.sh new-website-password` on a computer that runs only one of the two: it is for both on
+one computer.
+
+### By hand (console apps, macOS, or a mix)
+
+The programs' own commands do the same, run as the user that runs the program.
+
+On the API's computer:
+1. Set `Kestrel:Endpoints:Internal:Url` to `https://0.0.0.0:5082` in `api/appsettings.json`.
+2. Make the password: `./api/MeshCore.Api website-password`. It shows the password and the thumbprint.
+3. Start or restart the API.
+
+On the website's computer:
+1. Set `Web:ApiBaseUrl` to `https://192.168.1.20:5082` in `web/appsettings.json`.
+2. Give it both: `./web/MeshCore.Web api-password --thumbprint <thumbprint> --check`.
+3. Start or restart the website.
+
+[WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md) explains the commands in detail. On a Mac, macOS's firewall can't allow a port
+for one address only. Use your router or another computer's firewall, or keep both programs on the Mac.
+
+### Change the password
+
+Do the two steps again: first on the API's computer, then on the website's.
+- **Windows:** first `-Only api -NewWebsitePassword` on the API's computer, then on the website's computer the
+  `-Only web …` command it shows. There you can leave out `-ApiUrl` and `-ApiThumbprint` if they haven't changed, but
+  add `-NewWebsitePassword`.
+- **Linux:** first `configure-services.sh website-password` on the API's computer, then `configure-services.sh
+  api-password --check` on the website's.
+
+Until the website has the new password, its pages say "The API refused the website password". Change it if it may have
+been seen, and when someone who knew it leaves.
+
+### Names and the certificate
+
+The website trusts the API's certificate by its thumbprint, whatever names it carries, so an IP address in
+`Web:ApiBaseUrl` is fine. To put names in the certificate anyway, list them in `Api:Internal:HostNames` on the API's
+computer, for example `[ "192.168.1.20", "pi.home.lan" ]`.
+
+The certificate (and so the thumbprint) changes only when:
+- you change `HostNames`;
+- you change the address in `Kestrel:Endpoints:Internal:Url`;
+- ten years have passed.
+
+After a change, give the website the new thumbprint (`api-password --thumbprint`, or `-ApiThumbprint` on Windows).
+`MeshCore.Api website-password --thumbprint` shows the current one, run as the API's user. The API's log also shows it on
+every start.
+
+### Two-computer problems
+
+| The website's page says | Check |
+|---|---|
+| "API unreachable" | Is the API running? Does `Web:ApiBaseUrl` have the right address? Is 5082 open for the website's address? Test from the website's computer: `curl -k https://192.168.1.20:5082/healthz` (Windows: `curl.exe`). |
+| "The API's certificate doesn't match" | It shows both thumbprints. Give the website the API's current one. If the API's thumbprint didn't change, something else answers at that address. |
+| "The API refused the website password" | The two sides have different passwords: do [Change the password](#change-the-password). After 5 wrong tries in a minute, the API blocks the website's address for 5 minutes. |
+| The API won't start: "listens on the network over plain HTTP" | `Kestrel:Endpoints:Internal:Url` must start with `https://` when it isn't `127.0.0.1`. |
+| The website won't start: "plain HTTP to another computer" | `Web:ApiBaseUrl` must start with `https://`. |
+
 ## Back up and move
 
 - **Back up** the data folder (`data` next to the app, or `/var/lib/meshcore-computer-client` with the `.deb`). It holds everything:

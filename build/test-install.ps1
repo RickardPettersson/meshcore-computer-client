@@ -122,6 +122,43 @@ function Test-Windows {
     Remove-Item $folder -Recurse -Force
 }
 
+# Two computers (S-22), both halves on this one: -Only api shows the website password and the API's thumbprint once;
+# -Only web takes them, and the website then reaches the API over HTTPS with that certificate pinned.
+function Test-WindowsTwoParts {
+    $installer = Join-Path $Stage "service/install-windows-service.ps1"
+    $folder = Join-Path $env:ProgramFiles "MeshCore Computer Client"
+    $logs = {
+        Get-Service meshcore-api, meshcore-web -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-Host
+        foreach ($log in Get-ChildItem "$folder\*\data\logs\*.log" -ErrorAction SilentlyContinue) {
+            Write-Host "--- $($log.FullName)"; Get-Content $log.FullName -Tail 30 | Out-Host
+        }
+    }
+    Write-Host "==> Install test: install-windows-service.ps1 -Only api -WebsiteAddress 127.0.0.1"
+    $shown = & $installer -Only api -Radio simulator -WebsiteAddress 127.0.0.1 6>&1 | Out-String
+    $password = [regex]::Match($shown, '(?m)^\s{4}([A-Za-z0-9_-]{43})\s*$').Groups[1].Value
+    $thumbprint = [regex]::Match($shown, '-ApiThumbprint ([0-9A-F]{64})').Groups[1].Value
+    if (-not $password -or -not $thumbprint) { & $logs; throw "Install test failed: -Only api didn't show the website password and the thumbprint" }
+    if (Get-Service meshcore-web -ErrorAction SilentlyContinue) { throw "Install test failed: -Only api installed the website too" }
+    $rule = Get-NetFirewallRule -Group "MeshCore API" -ErrorAction SilentlyContinue | Get-NetFirewallAddressFilter
+    if ("$($rule.RemoteAddress)" -ne "127.0.0.1") { throw "Install test failed: port 5082 isn't open for the website's address alone ($($rule.RemoteAddress))" }
+    if ((Get-Content "$folder\api\appsettings.json" -Raw) -notmatch '"Internal":\s*\{\s*"Url":\s*"https://0\.0\.0\.0:5082"') {
+        throw "Install test failed: the API's website endpoint isn't HTTPS on the network"
+    }
+    Write-Host "    -Only api: the API alone, HTTPS on 5082 (open for the website's address only); the password and thumbprint shown once"
+
+    Invoke-Step "install-windows-service.ps1 -Only web -ApiUrl https://127.0.0.1:5082 -ApiThumbprint ..." {
+        & $installer -Only web -ApiUrl "https://127.0.0.1:5082" -ApiThumbprint $thumbprint -WebsitePassword (ConvertTo-SecureString $password -AsPlainText -Force)
+    }
+    Assert-Encrypted "web\appsettings.json" (Get-Content "$folder\web\appsettings.json" -Raw)
+    if ((Get-Service meshcore-api).Status -ne "Running") { throw "Install test failed: -Only web stopped the API" }
+    Test-Running "Welcome to MeshCore" $logs
+    Write-Host "    -Only web: the website reaches the API over HTTPS with its certificate pinned"
+
+    Invoke-Step "install-windows-service.ps1 -Uninstall" { & $installer -Uninstall }
+    if (Get-NetFirewallRule -Group "MeshCore API" -ErrorAction SilentlyContinue) { throw "Install test failed: the 5082 firewall rule is left" }
+    Remove-Item $folder -Recurse -Force
+}
+
 # ---- Linux ------------------------------------------------------------------------------------------------------------
 function Get-RootText([string] $path) { (sudo cat $path) -join "`n" }
 
@@ -173,6 +210,15 @@ function Test-Deb {
     }
     if (-not (Get-Command meshcore-cli -ErrorAction SilentlyContinue)) { throw "Install test failed: meshcore-cli isn't on the PATH" }
     Write-Host "    The update kept the website password and the data; meshcore-cli is on the PATH"
+
+    # Two computers (S-22), one side at a time: the API's new password shown once, given to the website on its stdin.
+    $shown = (sudo /opt/$package/configure-services.sh website-password) -join "`n"
+    $password = [regex]::Match($shown, '(?m)^\s{4}([A-Za-z0-9_-]{43})\s*$').Groups[1].Value
+    if (-not $password) { throw "Install test failed: configure-services.sh website-password didn't show a password" }
+    Invoke-Step "configure-services.sh api-password --stdin" { $password | sudo /opt/$package/configure-services.sh api-password --stdin }
+    Assert-LinuxServices
+    Test-Running "Sign in" $linuxLogs
+    Write-Host "    website-password and api-password (two computers) set a new password, one side each"
 
     sudo rm -rf /etc/systemd/system/meshcore-api.service.d
     Invoke-Step "apt remove (keeps settings and data)" { sudo apt-get remove -y $package }
@@ -403,7 +449,7 @@ function Test-MacUpgrade {
     }
 }
 
-if ($Runtime.StartsWith("win-")) { Test-WindowsUpgrade; Test-Windows }
+if ($Runtime.StartsWith("win-")) { Test-WindowsUpgrade; Test-Windows; Test-WindowsTwoParts }
 elseif ($Runtime.StartsWith("osx-")) { Test-MacUpgrade; Test-Mac }
 else {
     if (-not $Deb) { throw "-TestInstall on Linux needs the .deb (built where dpkg-deb exists)" }

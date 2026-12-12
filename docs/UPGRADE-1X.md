@@ -83,6 +83,15 @@ It removes the 1.x service, brings `/opt/meshcore/data` over, and leaves `/opt/m
 ./start-platform.sh
 ```
 
+## Two computers
+
+Import on the computer that keeps the radio, where the API runs. The certificate authority then lands in that
+computer's website data folder, as `web/data/https/meshcore-ca.import.pfx` (or `/var/lib/meshcore-computer-client/web/https/`).
+That file is the authority's private key, unprotected. Copy it to the same place on the website's computer before the
+website's first start there, then delete it on the API's computer. Use a USB stick or `scp`, never mail or chat. Skip
+this, and phones need the new certificate once. Then connect the two computers:
+[SETUP.md, "Two computers"](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere).
+
 ## The import command
 
 The installers use `MeshCore.Api import-1x`; you can run it yourself too:

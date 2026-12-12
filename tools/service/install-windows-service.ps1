@@ -26,6 +26,11 @@
     brings its data over (messages, contacts, users, battery history, the certificate authority phones trust, the
     radio setting) and removes it. The 1.x folder is left as it was. A 1.x you started yourself: -Import1x <its folder>.
 
+    Two computers (docs\SETUP.md, "Two computers"): -Only api on the computer with the radio, -Only web on the other.
+    -Only api makes the API's website endpoint HTTPS on the network (port 5082, opened for -WebsiteAddress only) and
+    shows the website password once, with the API's certificate thumbprint. -Only web asks for that password and takes
+    the API's address and thumbprint.
+
 .EXAMPLE
     .\service\install-windows-service.ps1                            # install, or update from a newer release folder
 .EXAMPLE
@@ -34,6 +39,10 @@
     .\service\install-windows-service.ps1 -NewWebsitePassword        # a new website password for both services
 .EXAMPLE
     .\service\install-windows-service.ps1 -Import1x C:\MeshCore      # bring over a 1.x you ran yourself (close it first)
+.EXAMPLE
+    .\service\install-windows-service.ps1 -Only api -WebsiteAddress 192.168.1.30   # two computers: the one with the radio
+.EXAMPLE
+    .\service\install-windows-service.ps1 -Only web -ApiUrl https://192.168.1.20:5082 -ApiThumbprint 3F9A...   # the other
 .EXAMPLE
     .\service\install-windows-service.ps1 -Uninstall                 # remove both services; settings and data stay
 #>
@@ -48,6 +57,15 @@ param(
     # A 1.x folder to bring the data over from (the one with MeshCore.Host.exe, or its data folder). A 1.x service is
     # found by itself.
     [string] $Import1x,
+    # Two computers: install only one of the two programs here, "api" (with the radio) or "web" (the website).
+    [ValidateSet("api", "web")] [string] $Only,
+    # -Only api: the website computer's address. Port 5082 is opened in Windows Firewall for that address alone.
+    [string] $WebsiteAddress,
+    # -Only web: the API's address and its certificate thumbprint, as the API computer's installer showed them.
+    [string] $ApiUrl,
+    [string] $ApiThumbprint,
+    # -Only web: the website password the API computer's installer showed. Asked for (hidden) when not given.
+    [securestring] $WebsitePassword,
     [switch] $Uninstall
 )
 
@@ -61,9 +79,10 @@ $services = @(
        Description = "MeshCore: the website for browsers and phones, through meshcore-api." }
 )
 $firewallGroup = "MeshCore website"
+$apiFirewallGroup = "MeshCore API"
 
-function Stop-MeshCoreServices {
-    foreach ($s in @($services[1], $services[0])) { # the website first
+function Stop-MeshCoreServices([object[]] $which = $services) {
+    foreach ($s in @($services[1], $services[0]) | Where-Object { $_.Name -in @($which | ForEach-Object { $_.Name }) }) { # the website first
         $service = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
         if ($service -and $service.Status -ne "Stopped") {
             Stop-Service -Name $s.Name -Force
@@ -80,12 +99,18 @@ if ($Uninstall) {
             Write-Host "Removed the $($s.Name) service."
         }
     }
-    Get-NetFirewallRule -Group $firewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Get-NetFirewallRule -Group $firewallGroup, $apiFirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Write-Host "Firewall rules removed. The programs, settings and data are still in $InstallFolder (delete it yourself if you want)."
     return
 }
 
 # ---- What to install --------------------------------------------------------------------------------------------
+# Both programs, or with -Only just one of them (two computers). The files of both are copied either way.
+$installed = if ($Only) { @($services | Where-Object { $_.Part -eq $Only }) } else { $services }
+$installs = { param($part) [bool]($installed | Where-Object { $_.Part -eq $part }) }
+if (-not $Only -and ($WebsiteAddress -or $ApiUrl -or $ApiThumbprint -or $WebsitePassword)) {
+    throw "-WebsiteAddress, -ApiUrl, -ApiThumbprint and -WebsitePassword are for two computers: use them with -Only api or -Only web."
+}
 $source = Split-Path $PSScriptRoot -Parent
 foreach ($s in $services) {
     if (-not (Test-Path (Join-Path $source "$($s.Part)\$($s.Exe)"))) {
@@ -97,11 +122,11 @@ if ($Import1x -and -not (Test-Path $Import1x)) { throw "-Import1x: $Import1x doe
 $sameFolder = (Resolve-Path $source).Path.TrimEnd('\') -eq [IO.Path]::GetFullPath($InstallFolder).TrimEnd('\')
 
 # ---- Copy (an update keeps settings and data) -------------------------------------------------------------------
-$update = [bool](Get-Service -Name $services[0].Name -ErrorAction SilentlyContinue)
-Stop-MeshCoreServices
+$update = [bool](Get-Service -Name $installed[0].Name -ErrorAction SilentlyContinue)
+Stop-MeshCoreServices $installed # with -Only, the other program (if it runs here) keeps running
 New-Item -ItemType Directory -Force -Path $InstallFolder | Out-Null
 if (-not $sameFolder) {
-    foreach ($s in $services) {
+    foreach ($s in $installed) {
         $from = Join-Path $source $s.Part
         $to = Join-Path $InstallFolder $s.Part
         New-Item -ItemType Directory -Force -Path $to | Out-Null
@@ -174,13 +199,27 @@ if ($legacyService -or $Import1x) {
     }
 }
 
+# Like Set-SettingValue, but adds "<name>": value at the start of the section when it isn't there yet.
+function Set-OrAddSettingValue([string] $file, [string] $section, [string] $name, [string] $value) {
+    if ([regex]::IsMatch([IO.File]::ReadAllText($file), "(?s)`"$section`"\s*:\s*\{[^{}]*?`"$name`"\s*:")) {
+        Set-SettingValue $file $section $name $value
+        return
+    }
+    $text = [IO.File]::ReadAllText($file)
+    $regex = [regex]::new("(`"$section`"\s*:\s*\{)")
+    if (-not $regex.IsMatch($text)) { throw "Can't find the $section section in $file. Set $section`:$name by hand." }
+    $literal = ConvertTo-Json $value
+    $text = $regex.Replace($text, { param($m) $m.Groups[1].Value + "`n      `"$name`": $literal," }, 1)
+    [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
 if ($Radio) {
     Set-SettingValue (Join-Path $InstallFolder "api\appsettings.json") "MeshCore" "Connection" $Radio
     Write-Host "Radio: $Radio"
 }
 
 # ---- Services and what each account may write -----------------------------------------------------------------
-foreach ($s in $services) {
+foreach ($s in $installed) {
     $exe = Join-Path $InstallFolder "$($s.Part)\$($s.Exe)"
     $binPath = "`"$exe`""
     if ($s.Part -eq "api") { $binPath += " --MeshCore:ConsoleChat=false" } # a service has no console to chat in
@@ -206,13 +245,39 @@ foreach ($s in $services) {
     icacls $folder /grant "${account}:(WD)" | Out-Null
     icacls (Join-Path $folder "appsettings.json") /grant "${account}:M" | Out-Null
 }
-sc.exe config meshcore-web depend= meshcore-api | Out-Null # the website starts after the API
+if (-not $Only) {
+    sc.exe config meshcore-web depend= meshcore-api | Out-Null # the website starts after the API
+}
+
+# ---- Two computers: the link between them -------------------------------------------------------------------------
+if ($Only -eq "api") {
+    # Over the network the website's endpoint must be HTTPS (the API refuses plain HTTP there). It then uses its own
+    # certificate, which the website pins by its thumbprint.
+    $apiFile = Join-Path $InstallFolder "api\appsettings.json"
+    if ("$(Get-SettingValue $apiFile "Internal" "Url")" -notlike "https://*") {
+        Set-SettingValue $apiFile "Internal" "Url" "https://0.0.0.0:5082"
+        Write-Host "The website's endpoint (Kestrel:Endpoints:Internal:Url) is now https://0.0.0.0:5082."
+    }
+}
+if ($Only -eq "web") {
+    $webFile = Join-Path $InstallFolder "web\appsettings.json"
+    $configured = Get-SettingValue $webFile "Web" "ApiBaseUrl"
+    if (-not $ApiUrl -and (-not $configured -or $configured -like "http://127.0.0.1:*")) {
+        throw "-Only web needs the API's address: -ApiUrl https://<the API computer>:5082 (and -ApiThumbprint, both shown by the API computer's installer)."
+    }
+    if ($ApiUrl) {
+        if ($ApiUrl -notlike "https://*") { throw "-ApiUrl must start with https:// (the website password crosses the network)." }
+        if (-not $ApiThumbprint) { throw "-ApiUrl needs -ApiThumbprint too: the API computer's installer showed it." }
+        Set-SettingValue $webFile "Web" "ApiBaseUrl" $ApiUrl
+    }
+    if ($ApiThumbprint) { Set-OrAddSettingValue $webFile "Api" "CertificateThumbprint" ($ApiThumbprint -replace '[:\s]', '').ToUpperInvariant() }
+}
 
 # ---- 1.x data -----------------------------------------------------------------------------------------------------
 # MeshCore.Api import-1x copies the database and users, and hands the certificate authority to the website. Its password
 # is protected with the 1.x keys, which only the account that ran 1.x can read: for a 1.x service (LocalService) the
 # import runs as that account, once, as a scheduled task, into a folder only it and Administrators can use.
-if ($legacy) {
+if ($legacy -and $Only -ne "web") {
     $apiData = Join-Path $InstallFolder "api\data"
     $webData = Join-Path $InstallFolder "web\data"
     if (Test-Path (Join-Path $apiData "meshcore.db")) {
@@ -290,14 +355,26 @@ if ($legacy) {
 $apiSettings = Join-Path $InstallFolder "api\appsettings.json"
 $webSettings = Join-Path $InstallFolder "web\appsettings.json"
 $isEncrypted = { param($v) $v -and $v.StartsWith("enc:v1:") }
-$hasPassword = (& $isEncrypted (Get-SettingValue $apiSettings "Website" "Password")) -and (& $isEncrypted (Get-SettingValue $webSettings "Api" "Password"))
-$newPassword = $NewWebsitePassword -or -not $hasPassword
+$passwordChecks = @(@{ F = $apiSettings; S = "Website"; N = "meshcore-api"; Part = "api" }, @{ F = $webSettings; S = "Api"; N = "meshcore-web"; Part = "web" }) |
+    Where-Object { & $installs $_.Part }
+$hasPassword = -not ($passwordChecks | Where-Object { -not (& $isEncrypted (Get-SettingValue $_.F $_.S "Password")) })
+$newPassword = $NewWebsitePassword -or -not $hasPassword -or ($Only -eq "web" -and $WebsitePassword)
+$shownPassword = $null
 if ($newPassword) {
-    # 256 random bits, as MeshCore.Api website-password makes them (43 URL-safe characters).
-    $bytes = New-Object byte[] 32
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    $password = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
-    foreach ($s in $services) {
+    if ($Only -eq "web") {
+        # The password the API computer's installer showed, typed or pasted here (hidden).
+        if (-not $WebsitePassword) { $WebsitePassword = Read-Host "Website password (from the API computer's installer)" -AsSecureString }
+        $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($WebsitePassword))
+        if ($password.Trim().Length -lt 32) { throw "That isn't the website password: it has 43 characters. Copy it again from the API computer." }
+        $password = $password.Trim()
+    } else {
+        # 256 random bits, as MeshCore.Api website-password makes them (43 URL-safe characters).
+        $bytes = New-Object byte[] 32
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+        $password = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        if ($Only -eq "api") { $shownPassword = $password } # shown once at the end, for the website computer
+    }
+    foreach ($s in $installed) {
         $file = Join-Path $InstallFolder "$($s.Part)\appsettings.json"
         # Until the service has encrypted it: Administrators, SYSTEM and that service only.
         icacls $file /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "NT SERVICE\$($s.Name):M" | Out-Null
@@ -309,30 +386,67 @@ if ($newPassword) {
 
 # ---- Firewall and start -------------------------------------------------------------------------------------------
 if (-not $NoFirewall) {
-    Get-NetFirewallRule -Group $firewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    New-NetFirewallRule -DisplayName "MeshCore website (5080, 5443)" -Group $firewallGroup -Direction Inbound -Protocol TCP `
-        -LocalPort 5080, 5443 -Profile Private -Action Allow -Program (Join-Path $InstallFolder "web\MeshCore.Web.exe") | Out-Null
+    if (& $installs "web") {
+        Get-NetFirewallRule -Group $firewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        New-NetFirewallRule -DisplayName "MeshCore website (5080, 5443)" -Group $firewallGroup -Direction Inbound -Protocol TCP `
+            -LocalPort 5080, 5443 -Profile Private -Action Allow -Program (Join-Path $InstallFolder "web\MeshCore.Web.exe") | Out-Null
+    }
+    if ($Only -eq "api" -and $WebsiteAddress) {
+        # The website's endpoint, for the website computer only.
+        Get-NetFirewallRule -Group $apiFirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        New-NetFirewallRule -DisplayName "MeshCore API for the website at $WebsiteAddress (5082)" -Group $apiFirewallGroup -Direction Inbound `
+            -Protocol TCP -LocalPort 5082 -RemoteAddress $WebsiteAddress -Action Allow -Program (Join-Path $InstallFolder "api\MeshCore.Api.exe") | Out-Null
+    } elseif ($Only -eq "api" -and -not (Get-NetFirewallRule -Group $apiFirewallGroup -ErrorAction SilentlyContinue)) {
+        Write-Warning "Port 5082 isn't open in Windows Firewall, so the website computer can't reach the API yet. Run this again with -WebsiteAddress <its IP address>."
+    }
 }
 
-Start-Service -Name meshcore-api
-Start-Service -Name meshcore-web
+foreach ($s in $installed) { Start-Service -Name $s.Name }
 
 if ($newPassword) {
-    # Each service encrypts its copy on start; wait for both, so nothing stays unencrypted.
+    # Each service encrypts its copy on start; wait for them, so nothing stays unencrypted.
     $until = (Get-Date).AddSeconds(60)
-    while ((Get-Date) -lt $until -and -not ((& $isEncrypted (Get-SettingValue $apiSettings "Website" "Password")) -and (& $isEncrypted (Get-SettingValue $webSettings "Api" "Password")))) {
+    while ((Get-Date) -lt $until -and ($passwordChecks | Where-Object { -not (& $isEncrypted (Get-SettingValue $_.F $_.S "Password")) })) {
         Start-Sleep -Milliseconds 500
     }
-    foreach ($check in @(@{ F = $apiSettings; S = "Website"; N = "meshcore-api" }, @{ F = $webSettings; S = "Api"; N = "meshcore-web" })) {
+    foreach ($check in $passwordChecks) {
         if (-not (& $isEncrypted (Get-SettingValue $check.F $check.S "Password"))) {
             throw "$($check.N) didn't encrypt the website password in $($check.F) within 60 seconds. Its log ($(Split-Path $check.F -Parent)\data\logs) says why. Run this script again to retry."
         }
     }
-    Write-Host "The website password is set up: each service encrypted it with its own keys. It isn't shown anywhere."
+    if (-not $shownPassword) { Write-Host "The website password is set up: each service encrypted it with its own keys. It isn't shown anywhere." }
 }
 
 $what = if ($update) { "Updated" } else { "Installed" }
-Write-Host "$what in $InstallFolder. meshcore-api and meshcore-web run now and start with Windows."
-Write-Host "  Website: http://localhost:5080 (from a phone: https://<this computer>:5443)"
-Write-Host "  Radio: $apiSettings (MeshCore:Connection), then: Restart-Service meshcore-api"
-Write-Host "  Logs: $InstallFolder\api\data\logs and $InstallFolder\web\data\logs"
+$names = ($installed | ForEach-Object { $_.Name }) -join " and "
+Write-Host "$what in $InstallFolder. $names run$(if ($installed.Count -eq 1) { 's' }) now and start$(if ($installed.Count -eq 1) { 's' }) with Windows."
+if (& $installs "web") { Write-Host "  Website: http://localhost:5080 (from a phone: https://<this computer>:5443)" }
+if (& $installs "api") { Write-Host "  Radio: $apiSettings (MeshCore:Connection), then: Restart-Service meshcore-api" }
+Write-Host "  Logs: $(($installed | ForEach-Object { "$InstallFolder\$($_.Part)\data\logs" }) -join ' and ')"
+
+if ($Only -eq "api") {
+    # The API's certificate thumbprint, from its log (the API made the certificate on start, with its own keys).
+    $thumbprint = $null
+    $until = (Get-Date).AddSeconds(60)
+    while (-not $thumbprint -and (Get-Date) -lt $until) {
+        $line = Get-ChildItem (Join-Path $InstallFolder "api\data\logs\meshcore-*.log") -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+            Select-String -Pattern "SHA-256 thumbprint ([0-9A-Fa-f]{64})" | Select-Object -Last 1
+        if ($line) { $thumbprint = $line.Matches[0].Groups[1].Value } else { Start-Sleep -Milliseconds 500 }
+    }
+    $address = if ($WebsiteAddress) { "<this computer's address, as $WebsiteAddress reaches it>" } else { "<this computer's address>" }
+    Write-Host ""
+    Write-Host "On the website computer, in an Administrator PowerShell in the unzipped folder, run:"
+    Write-Host ""
+    Write-Host "    .\service\install-windows-service.ps1 -Only web -ApiUrl https://${address}:5082 -ApiThumbprint $(if ($thumbprint) { $thumbprint } else { '<see the API log>' })"
+    Write-Host ""
+    if ($shownPassword) {
+        Write-Host "It asks for the website password. Type or paste it there (for example in a remote desktop session); don't send it by mail or chat."
+        Write-Host "It is shown only now:"
+        Write-Host ""
+        Write-Host "    $shownPassword"
+        Write-Host ""
+    } else {
+        Write-Host "The website password is unchanged (it isn't shown again). For a new one to give the website: -Only api -NewWebsitePassword."
+    }
+    Write-Host "(On a Linux or Mac website computer, see docs\SETUP.md, `"Two computers`".)"
+}
