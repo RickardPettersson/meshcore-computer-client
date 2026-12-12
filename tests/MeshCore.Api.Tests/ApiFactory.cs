@@ -93,6 +93,9 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
     /// <summary>Use the built-in radio simulator instead of <see cref="Radio"/> (no chatter during tests).</summary>
     internal bool UseSimulator { get; init; }
 
+    /// <summary>How often the simulator receives a message (default: once an hour, so never during a test).</summary>
+    internal TimeSpan SimulatorInterval { get; init; } = TimeSpan.FromHours(1);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
@@ -116,7 +119,7 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
             {
                 var service = ActivatorUtilities.CreateInstance<RadioConnectionService>(sp);
                 service.TransportFactory = _ => UseSimulator
-                    ? new SimulatedRadio(TimeSpan.FromHours(1), TimeProvider.System)
+                    ? new SimulatedRadio(SimulatorInterval, TimeProvider.System)
                     : Radio ?? (ITransport)new UnreachableTransport();
                 return service;
             });

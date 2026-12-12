@@ -141,6 +141,24 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
             .ToListAsync(cancellationToken).ConfigureAwait(false)).ToHashSet();
     }
 
+    /// <summary>One message by id, or null.</summary>
+    public async Task<MessageEntity?> GetMessageAsync(long id, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.Messages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The newest received direct messages from a contact that have a route, newest first.</summary>
+    public async Task<IReadOnlyList<MessageEntity>> GetLatestRoutedFromAsync(string keyPrefix, int take, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var routed = db.MessageRoutes.Select(r => r.MessageId);
+        return await db.Messages.AsNoTracking()
+            .Where(m => m.Kind == MessageKind.Direct && m.Direction == MessageDirection.Incoming && m.ContactKeyPrefix == keyPrefix && routed.Contains(m.Id))
+            .OrderByDescending(m => m.Id).Take(take)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>Removes copies heard before <paramref name="before"/>. Returns how many.</summary>
     public async Task<int> PruneMessageRoutesAsync(DateTimeOffset before, CancellationToken cancellationToken = default)
     {

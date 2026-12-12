@@ -130,7 +130,8 @@ package, and don't depend on ASP.NET.
 | `device` | `GET /device` (connection + node + hardware), `GET /device/battery`, `GET /device/time`, `POST /device/time` 🔒, `POST /device/advert`, `POST /device/reboot` 🔒 |
 | `contacts` | `GET /contacts[?includeRemoved]`, `GET /contacts/{key}`, `POST /contacts/refresh`, `POST /contacts/{key}/reset-path` 🔒, `DELETE /contacts/{key}` 🔒 |
 | `channels` | `GET /channels`, `GET /channels/{idx}`, `GET /channels/{idx}/secret` 🔒, `PUT /channels/{idx}` 🔒 (random key if none given), `DELETE /channels/{idx}` 🔒 |
-| `messages` | `GET /messages?contact=&channel=&before=&after=&take=` (paged from the DB; `after` catches up oldest-first), `POST /messages/direct`, `POST /messages/channel`, `POST /messages/sync` |
+| `messages` | `GET /messages?contact=&channel=&before=&after=&take=` (paged from the DB; `after` catches up oldest-first), `POST /messages/direct`, `POST /messages/channel`, `POST /messages/sync`. Each message has `hasRoute` |
+| routes | `GET /messages/{id}/route` (each heard copy, its hops resolved to repeaters), `GET /contacts/{key}/route` (the known route to it, and the routes of its latest messages) |
 | `conversations` | `GET /conversations` (chat list with the signed-in user's unread counts), `POST /conversations/read` (per-user read marker), `POST /conversations/mute` (per-user mute; muted chats are flagged `muted` and left out of badges and toasts) |
 | real-time | SignalR hub `/api/v1/hub` on the API (bearer token, or `?access_token=` for WebSockets). The website relays it to browsers as `/hubs/mesh` (cookie). Events: `message` (new or changed status), `radio`, `contacts`, `channels` |
 

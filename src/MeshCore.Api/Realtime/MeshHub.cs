@@ -52,7 +52,7 @@ public sealed partial class MeshHubBroadcaster(MeshRadio radio, IHubContext<Mesh
         return Task.CompletedTask;
     }
 
-    private void OnMessage(object? sender, MessageEventArgs e) => Send(MeshHub.MessageEvent, MessageResponse.From(e.Message));
+    private void OnMessage(object? sender, MessageEventArgs e) => Send(MeshHub.MessageEvent, MessageResponse.From(e.Message, e.HasRoute));
 
     private void OnStatus(object? sender, RadioStatus status) => Send(MeshHub.RadioEvent, DeviceResponse.From(status));
 

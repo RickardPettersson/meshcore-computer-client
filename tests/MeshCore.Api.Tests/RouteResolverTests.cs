@@ -1,5 +1,6 @@
 using MeshCore.Api.Radio;
 using MeshCore.Api.RouteMap;
+using MeshCore.Contracts;
 using MeshCore.Client;
 using MeshCore.Data;
 using MeshCore.Protocol;

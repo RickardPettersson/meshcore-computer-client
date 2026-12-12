@@ -180,11 +180,11 @@ public sealed class MessagesController(MeshRadio radio) : ControllerBase
         [FromQuery] int take = 50, CancellationToken ct = default)
     {
         var prefix = contact is { Length: >= 12 } ? contact[..12].ToLowerInvariant() : contact;
-        if (after is { } afterId && (prefix is not null || channel is not null))
-        {
-            return (await radio.Store.GetMessagesAfterAsync(prefix, channel, afterId, ct)).Select(MessageResponse.From);
-        }
-        return (await radio.Store.GetMessagesAsync(prefix, channel, before, take, ct)).Select(MessageResponse.From);
+        var messages = after is { } afterId && (prefix is not null || channel is not null)
+            ? await radio.Store.GetMessagesAfterAsync(prefix, channel, afterId, ct)
+            : await radio.Store.GetMessagesAsync(prefix, channel, before, take, ct);
+        var routed = await radio.Store.GetMessagesWithRoutesAsync(messages.Select(m => m.Id), ct);
+        return messages.Select(m => MessageResponse.From(m, routed.Contains(m.Id)));
     }
 
     /// <summary>Sends a direct message. Watch its status for Delivered (ACK) or NotConfirmed.</summary>

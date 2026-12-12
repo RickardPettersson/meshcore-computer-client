@@ -44,6 +44,7 @@ public static class ApiServer
             .ValidateOnStart();
         builder.Services.AddSingleton<RouteMatcher>();
         builder.Services.AddSingleton<MeshCore.Api.RouteMap.RouteResolver>();
+        builder.Services.AddSingleton<MeshCore.Api.RouteMap.RouteService>();
         builder.Services.AddHostedService<RouteRetentionService>();
 
         // ---- Radio --------------------------------------------------------------------

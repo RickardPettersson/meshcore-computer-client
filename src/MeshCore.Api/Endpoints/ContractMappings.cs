@@ -47,9 +47,12 @@ public static class ContractMappings
 
     extension(MessageResponse)
     {
-        public static MessageResponse From(MessageEntity m) => new(
+        public static MessageResponse From(MessageEntity m) => From(m, hasRoute: false);
+
+        /// <param name="hasRoute">At least one heard copy is stored, so the route map can show it.</param>
+        public static MessageResponse From(MessageEntity m, bool hasRoute) => new(
             m.Id, m.Kind, m.Direction, m.ContactKeyPrefix, m.ChannelIndex, m.SenderName, m.Text, m.SenderTimestamp, m.ReceivedAt,
-            m.Snr, m.Hops, m.Status, m.RoundTripMs, m.Flooded, m.SentByUserId, m.Error, m.TextType);
+            m.Snr, m.Hops, m.Status, m.RoundTripMs, m.Flooded, m.SentByUserId, m.Error, m.TextType, hasRoute);
     }
 
     extension(DiscoveredNodeResponse)

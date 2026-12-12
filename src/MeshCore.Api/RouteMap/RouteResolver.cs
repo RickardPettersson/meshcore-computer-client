@@ -1,4 +1,5 @@
 using MeshCore.Api.Radio;
+using MeshCore.Contracts;
 using MeshCore.Data;
 using Microsoft.Extensions.Options;
 
@@ -8,19 +9,6 @@ namespace MeshCore.Api.RouteMap;
 public sealed record RouteEnd(string Name, double? Latitude, double? Longitude, string? PublicKey = null)
 {
     public bool HasPosition => Latitude is not null && Longitude is not null;
-}
-
-/// <summary>How sure the resolver is of a hop.</summary>
-public enum HopCertainty
-{
-    /// <summary>Only one known repeater has this hash.</summary>
-    Certain,
-
-    /// <summary>Several have it; <see cref="ResolvedHop.Node"/> is the one that fits the route best.</summary>
-    Probable,
-
-    /// <summary>No known repeater has it: a gap in the line.</summary>
-    Unknown,
 }
 
 /// <summary>One hop of a route, turned from a hash into a repeater where possible.</summary>

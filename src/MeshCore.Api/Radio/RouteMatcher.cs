@@ -79,33 +79,37 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
     /// keeps copies ahead of the messages they precede.
     /// </summary>
     /// <param name="selfHash">The first byte of this radio's public key: private messages to someone else are ignored.</param>
-    public async Task HeardAsync(RxLogDataPush push, byte? selfHash, CancellationToken cancellationToken = default)
+    /// <returns>The id of a message that got its first route just now (its first copy came after it), else null.</returns>
+    public async Task<long?> HeardAsync(RxLogDataPush push, byte? selfHash, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(push);
         if (!Enabled || push.Packet is not { } packet || Read(push, packet, selfHash) is not { } copy)
         {
-            return;
+            return null;
         }
 
-        (long Id, bool Exact)? target;
+        (long Id, bool Exact, bool First)? target;
         lock (_lock)
         {
             Expire();
             target = Place(copy);
         }
-        if (target is { } t)
+        if (target is not { } t)
         {
-            await WriteAsync(t.Id, [ToEntity(copy, t.Exact)], cancellationToken).ConfigureAwait(false);
+            return null;
         }
+        await WriteAsync(t.Id, [ToEntity(copy, t.Exact)], cancellationToken).ConfigureAwait(false);
+        return t.First ? t.Id : null;
     }
 
     /// <summary>A message was stored: links the copies heard for it, and remembers it for copies still to come.</summary>
-    public async Task MessageStoredAsync(MessageEntity message, CancellationToken cancellationToken = default)
+    /// <returns>True when it has a route now.</returns>
+    public async Task<bool> MessageStoredAsync(MessageEntity message, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
         if (!Enabled || message.Direction != MessageDirection.Incoming)
         {
-            return;
+            return false;
         }
 
         var recent = message.Kind switch
@@ -118,7 +122,7 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
         };
         if (recent is null)
         {
-            return;
+            return false;
         }
 
         List<Copy> copies;
@@ -137,10 +141,12 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
             recent.HasCopy = copies.Count > 0;
             _recent.Add(recent);
         }
-        if (copies.Count > 0)
+        if (copies.Count == 0)
         {
-            await WriteAsync(recent.Id, [.. copies.Select(c => ToEntity(c, exact))], cancellationToken).ConfigureAwait(false);
+            return false;
         }
+        await WriteAsync(recent.Id, [.. copies.Select(c => ToEntity(c, exact))], cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private async Task WriteAsync(long messageId, List<MessageRouteEntity> copies, CancellationToken cancellationToken)
@@ -192,11 +198,11 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
     }
 
     /// <summary>Links a new copy to a message if it can be, else keeps it waiting. Called under the lock.</summary>
-    private (long Id, bool Exact)? Place(Copy copy)
+    private (long Id, bool Exact, bool First)? Place(Copy copy)
     {
         if (_matched.TryGetValue(copy.PayloadHex, out var known))
         {
-            return (known.MessageId, known.Exact); // a further copy of a packet already matched
+            return (known.MessageId, known.Exact, false); // a further copy of a packet already matched
         }
 
         // A copy that arrives after its message (the message was stored first, or this is a late first copy).
@@ -206,9 +212,10 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
         if (message is not null)
         {
             var exact = copy.Channel is not null;
+            var first = !message.HasCopy;
             message.HasCopy = true;
             _matched[copy.PayloadHex] = (message.Id, exact, copy.At);
-            return (message.Id, exact);
+            return (message.Id, exact, first);
         }
 
         _pending.Add(copy);

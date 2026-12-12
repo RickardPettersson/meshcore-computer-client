@@ -80,7 +80,8 @@ public sealed record SetChannelRequest(
 public sealed record MessageResponse(
     long Id, MessageKind Kind, MessageDirection Direction, string? ContactKeyPrefix, byte? ChannelIndex,
     string? SenderName, string Text, DateTimeOffset SenderTimestamp, DateTimeOffset ReceivedAt,
-    double? Snr, int? Hops, DeliveryStatus Status, int? RoundTripMs, bool? Flooded, string? SentByUserId, string? Error, TextType TextType = TextType.Plain);
+    double? Snr, int? Hops, DeliveryStatus Status, int? RoundTripMs, bool? Flooded, string? SentByUserId, string? Error, TextType TextType = TextType.Plain,
+    bool HasRoute = false);
 
 /// <param name="Contact">The contact's public key, or at least its first 12 hex characters.</param>
 public sealed record SendDirectRequest(

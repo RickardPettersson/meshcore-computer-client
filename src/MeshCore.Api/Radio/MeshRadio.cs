@@ -7,9 +7,12 @@ using MeshCore.Protocol.Models;
 
 namespace MeshCore.Api.Radio;
 
-public sealed class MessageEventArgs(MessageEntity message, bool isNew) : EventArgs
+/// <param name="hasRoute">At least one heard copy of it is stored (for the route map).</param>
+public sealed class MessageEventArgs(MessageEntity message, bool isNew, bool hasRoute = false) : EventArgs
 {
     public MessageEntity Message { get; } = message;
+
+    public bool HasRoute { get; } = hasRoute;
 
     /// <summary>True for a newly stored message; false for a status change (sent, delivered…).</summary>
     public bool IsNew { get; } = isNew;
@@ -146,8 +149,8 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
                 {
                     count++;
                     LogReceived(row.Kind, row.SenderName ?? row.ContactKeyPrefix, row.Text);
-                    await LinkRoutesAsync(row, cancellationToken);
-                    Raise(row, isNew: true);
+                    var hasRoute = await LinkRoutesAsync(row, cancellationToken);
+                    Raise(row, isNew: true, hasRoute);
                 }
                 else
                 {
@@ -292,7 +295,10 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
             {
                 case RxLogDataPush heard when routes is not null:
                     // First, before any await: copies are pushed before the message they belong to is queued.
-                    await routes.HeardAsync(heard, SelfHash);
+                    if (await routes.HeardAsync(heard, SelfHash) is { } firstRouteOf && await store.GetMessageAsync(firstRouteOf) is { } routed)
+                    {
+                        Raise(routed, isNew: false, hasRoute: true); // its first copy came after the message
+                    }
                     break;
                 case MessagesWaitingPush:
                     await SyncMessagesAsync();
@@ -354,26 +360,29 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
     /// <summary>The first byte of this radio's public key, which private messages to us start with.</summary>
     private byte? SelfHash => Status.Self is { } self ? Convert.FromHexString(self.PublicKey.Hex[..2])[0] : null;
 
-    /// <summary>Stores the routes heard for a new message. A failure here never stops messages from syncing.</summary>
-    private async Task LinkRoutesAsync(MessageEntity row, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stores the routes heard for a new message; true when it has one. A failure here never stops messages from syncing.
+    /// </summary>
+    private async Task<bool> LinkRoutesAsync(MessageEntity row, CancellationToken cancellationToken)
     {
         if (routes is null)
         {
-            return;
+            return false;
         }
         try
         {
-            await routes.MessageStoredAsync(row, cancellationToken);
+            return await routes.MessageStoredAsync(row, cancellationToken);
         }
 #pragma warning disable CA1031 // The route map is an extra; the message is already stored.
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
             LogRouteFailed(ex, row.Id);
+            return false;
         }
     }
 
-    private void Raise(MessageEntity row, bool isNew) => MessageChanged?.Invoke(this, new MessageEventArgs(row, isNew));
+    private void Raise(MessageEntity row, bool isNew, bool hasRoute = false) => MessageChanged?.Invoke(this, new MessageEventArgs(row, isNew, hasRoute));
 
     public void Dispose() => _syncLock.Dispose();
 
