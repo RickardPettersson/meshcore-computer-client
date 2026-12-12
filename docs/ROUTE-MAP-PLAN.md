@@ -110,7 +110,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-04 ✅ (`68cf19c`) | `NodeDirectory` in SQLite (contacts plus heard nodes, kept across restarts) | Heard nodes survive a restart; positions update from new adverts |
 | R-05 ✅ (`202056f`) | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
 | R-06 ✅ (`707e29b`) | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
-| R-07 | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
+| R-07 ✅ (`b4e56bb`) | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
 | R-08 | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
 | R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
 | R-10 | Hands-on with the Heltec | Real channel messages show routes over your repeaters (only listening, nothing transmitted) |
@@ -252,6 +252,23 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
     background while a test read. Each context now opens its own connection to a temporary file, as the app does.
     The API tests take 17 s instead of 11.
 - All 489 tests pass, in five full runs in a row.
+
+**R-07** (`b4e56bb`):
+- `GET /api/v1/messages/{id}/route` gives every heard copy:
+  - its number, time, SNR and RSSI, flood or direct, hash size, and whether it was matched exactly or by timing;
+  - each hop resolved to a repeater, with its candidates, its distance and whether it's too far;
+  - the sender and this radio, with their positions.
+  - A message no copy was heard of has no copies; an unknown id is a 404.
+- `GET /api/v1/contacts/{key}/route` gives the route the radio knows to the contact, and the routes of its 5 latest
+  messages. The known route (`out_path`) runs from us to the contact, so it's turned round to read like a received
+  message.
+- The sender of a channel message is found by name: a contact first, else the one heard node with that name.
+- Every message has `hasRoute`, in lists and in the live event. When a message's first copy is heard after it was
+  stored, an update event follows.
+- The route records are in `MeshCore.Contracts`, so the website can use them in R-08.
+- 2 tests: a plain User reads the routes of simulator messages end to end (Alice → Ridge → Hilltop, the live event,
+  contact routes, a sent message, 404s, 401 and OpenAPI), and a known route shown from the contact's side.
+- All 491 tests pass.
 
 ## 6. Settings
 
