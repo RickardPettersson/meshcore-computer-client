@@ -111,7 +111,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-05 ✅ (`202056f`) | `RouteMatcher` and `MessageRoutes` table (exact for channels, by timing for direct), several copies per message, retention like battery history (`RouteMap:Retention`, 90 days) | Every simulator channel message gets its routes; tests for late, duplicate and unmatched copies |
 | R-06 ✅ (`707e29b`) | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
 | R-07 ✅ (`b4e56bb`) | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
-| R-08 | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
+| R-08 ✅ (`60211b1`) | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
 | R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
 | R-10 | Hands-on with the Heltec | Real channel messages show routes over your repeaters (only listening, nothing transmitted) |
 | R-11 | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
@@ -269,6 +269,25 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 - 2 tests: a plain User reads the routes of simulator messages end to end (Alice → Ridge → Hilltop, the live event,
   contact routes, a sent message, 404s, 401 and OpenAPI), and a known route shown from the contact's side.
 - All 491 tests pass.
+
+**R-08** (`60211b1`):
+- Received messages with a route have a route button in their bubble. It appears live too, also when the route is
+  heard after the message.
+- `/Messages/Route/{id}` has a map and a list of the same steps:
+  - numbered badges for the sender, each hop and this radio, joined by lines;
+  - a best guess drawn dashed, with the other candidates in the list;
+  - a gap (an unknown repeater, or one with no location) as a dotted line from the last place on the map, the same
+    way the distances are measured;
+  - one tab per heard copy, with the last hop's signal and how the copy was matched;
+  - notes for a message no copy was heard of, a direct route (its path is used up), and a sender with no location.
+- `/Contacts/Route/{key}` shows the known route from the contact's side, with the **Trace route** button, and a tab per
+  recent message route. With no known route both places are shown with no line between them. Contact pages have a
+  **Route on map** button.
+- Without JavaScript the list shows everything.
+- Checked with the simulator at desktop and phone sizes. The phone check led to a shorter map, so the list below it can
+  be reached, and to tabs that scroll sideways in one row. The first desktop check showed that a missing line made the
+  gap invisible against the key, and that a contact with no known route looked directly connected: both fixed.
+- 2 web tests. All 493 tests pass.
 
 ## 6. Settings
 
