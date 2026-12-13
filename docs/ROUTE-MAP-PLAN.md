@@ -299,6 +299,14 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
   with `Logging:LogLevel:Default=Debug` and `Serilog:MinimumLevel:Override:MeshCore.Api.Radio.MeshRadio=Debug`.
 - To do: run again in a busy hour.
 
+**R-10, second attempt** (2026-12-13, from 07:41 UTC, listening only, stopped early by the owner):
+- 16 packets heard: 6 private messages, 6 channel packets (0, 1 and 2 hops) and 4 adverts.
+- The 6 private messages all came from one contact by a direct route, so their path was used up and they have no
+  repeaters. All 6 were matched to their packets by sender and timing: the timing match works on real traffic.
+- The channel packets came at the very end. Whether they became stored messages with routes wasn't read before the
+  scratch database was deleted, so flood routes over real repeaters are still unchecked.
+- To do: a run in a busy hour that reads the channel messages' routes before stopping.
+
 ## 6. Settings
 
 | Setting | Default | What it does |
