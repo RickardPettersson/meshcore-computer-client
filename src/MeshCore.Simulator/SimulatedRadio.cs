@@ -7,7 +7,7 @@ using MeshCore.Protocol;
 using MeshCore.Protocol.Models;
 using Microsoft.Extensions.Logging;
 
-namespace MeshCore.Api.Radio;
+namespace MeshCore.Simulator;
 
 /// <summary>
 /// <c>MeshCore:Connection = "simulator"</c>: a pretend companion radio for demos and UI work without

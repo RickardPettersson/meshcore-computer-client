@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>MeshCore.Simulator</RootNamespace>
+    <Description>A pretend MeshCore companion radio speaking the real protocol, for demos, tests and the radio bridge. No ASP.NET.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MeshCore.Client\MeshCore.Client.csproj" />
+  </ItemGroup>
+
+</Project>

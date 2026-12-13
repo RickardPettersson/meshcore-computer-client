@@ -17,6 +17,7 @@
     <ProjectReference Include="..\MeshCore.Contracts\MeshCore.Contracts.csproj" />
     <ProjectReference Include="..\MeshCore.Data\MeshCore.Data.csproj" />
     <ProjectReference Include="..\MeshCore.Hosting\MeshCore.Hosting.csproj" />
+    <ProjectReference Include="..\MeshCore.Simulator\MeshCore.Simulator.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Scalar.AspNetCore" />

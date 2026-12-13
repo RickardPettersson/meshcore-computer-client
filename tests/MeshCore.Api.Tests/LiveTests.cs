@@ -11,6 +11,7 @@ using MeshCore.Protocol.Frames;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using static MeshCore.Client.Tests.FakeRadio;
+using MeshCore.Simulator;
 
 namespace MeshCore.Api.Tests;
 

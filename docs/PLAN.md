@@ -70,6 +70,8 @@ meshcore-computer-client/
 │  ├─ MeshCore.Protocol/      # pure library: framing, codes, encoders/decoders, models. No I/O.
 │  ├─ MeshCore.Client/        # transports (ITransport: TCP + Serial; BLE later), MeshCoreClient,
 │  │                          # command queue, push event stream, reconnect, port auto-detect
+│  ├─ MeshCore.Simulator/     # a pretend companion radio speaking the real protocol (MeshCore:Connection = simulator);
+│  │                          # a plain library, so the radio bridge (Phase 11) can run it too
 │  ├─ MeshCore.Contracts/     # API request/response records and shared names (headers, roles, policies)
 │  ├─ MeshCore.Hosting/       # shared by both programs: services, log files, settings encryption, HTTPS certificates
 │  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state, battery history

@@ -3,6 +3,7 @@ using MeshCore.Client;
 using MeshCore.Client.Discovery;
 using MeshCore.Client.Transport;
 using Microsoft.Extensions.Options;
+using MeshCore.Simulator;
 
 namespace MeshCore.Api.Radio;
 

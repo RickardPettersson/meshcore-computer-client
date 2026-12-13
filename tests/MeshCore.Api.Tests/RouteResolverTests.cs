@@ -5,6 +5,7 @@ using MeshCore.Client;
 using MeshCore.Data;
 using MeshCore.Protocol;
 using Microsoft.Extensions.Options;
+using MeshCore.Simulator;
 
 namespace MeshCore.Api.Tests;
 

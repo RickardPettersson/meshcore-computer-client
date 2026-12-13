@@ -3,6 +3,7 @@ using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
 using MeshCore.Data;
 using MeshCore.Protocol.Models;
+using MeshCore.Simulator;
 
 namespace MeshCore.Api.Tests;
 
