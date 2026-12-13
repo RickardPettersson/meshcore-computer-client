@@ -400,6 +400,9 @@ upgrading it. Agreed for when it runs:
   configuration section are up to date.
 - Every anchor link in the changed pages was checked. The guides say the bridge comes in packages after v2.1.
 
+**v2.2.0 released** (2026-12-13, release run #23, tag on `25c601f`): all 7 packages with checksums, each with `bridge/`.
+Next: B-10, once the owner has upgraded to 2.2.
+
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
 What the cluster step will need, so this step doesn't block it:
