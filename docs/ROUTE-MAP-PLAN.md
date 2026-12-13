@@ -1,6 +1,6 @@
 # Plan: show a message's route on a map (Phase 10)
 
-*Written 2026-12-12 · Status: agreed (§7), first version done, R-09 added (R-12 for later) · First version: R-01 to R-08, R-10, R-11*
+*Written 2026-12-12 · Status: agreed (§7), first version done, R-09 and R-12 added · First version: R-01 to R-08, R-10, R-11*
 
 Tap a received message, or a contact, and see on a map which repeaters it went through: the sender, each repeater
 in order, and this radio, with distances and signal where known.
@@ -115,7 +115,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-09 ✅ (`c9b588a`) | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
 | R-10 ✅ | Hands-on with the Heltec: the owner runs 2.1 for a while, then the routes in its database are read (read-only) | Real channel messages show routes over your repeaters |
 | R-11 ✅ (`77b509b`) | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
-| R-12 *(later)* | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
+| R-12 ✅ (`6e77eb6`) | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
 
 ### Results
 
@@ -341,6 +341,22 @@ only, no message text or positions:
   30-second wait, private and disabled sends); the API test follows a sent message's 3 repeats and the live event;
   a website test opens the page. All 634 tests pass. Checked in the browser against the simulator.
 - Not yet seen with the Heltec: a real repeat of a message sent from the app.
+
+**R-12** (`6e77eb6`): positions from overheard adverts.
+- `AdvertPayload` reads an advert's payload the way the firmware does (`Mesh::onRecvPacket`, `AdvertDataParser`):
+  key · timestamp · signature · app data (type, position, features, name), app data cut to 32 bytes.
+- `AdvertListener` checks the Ed25519 signature over key · timestamp · app data with BouncyCastle 2.7.0 (a new
+  package, in the API and the simulator). A forged advert is dropped with a warning. A verified one from a node that
+  isn't a contact is stored as a heard node; the node directory and the route resolver already read those, so the
+  repeater gets its name and place on every route, old ones too. An advert no newer than the stored one is ignored,
+  so a replay can't move a node back. Our own advert and contacts are skipped; `RouteMap:Enabled` turns it off.
+- Simulator: Valley RPT (key starts `b0`, a real Ed25519 key, not a contact) is on one of Bob's routes and
+  advertises through Tower; now and then a forged advert claims it's in London.
+- Tests: 8 listener/parser tests (round trip, no position or name, cut-off adverts, a changed byte, storage, forged,
+  replayed, own/contact/other packets/switch off), 1 simulator test, and an API test that finds Valley on Bob's
+  route, certain, at its genuine position. All 644 tests pass.
+- Not yet seen with the Heltec. With the radio's auto-add on, as on the owner's install, every advertising node is a
+  contact already, so R-12 changes nothing there; it helps with manual add on, or when the contact list is full.
 - **Released in v2.2.2** (2026-12-13, release run #25, tag on `6b8dd11`): all 7 packages with checksums.
 
 **R-11** (`77b509b`):
@@ -363,4 +379,4 @@ only, no message text or positions:
 1. **Ambiguous hops** are shown as the best guess: a dashed line, with the other candidates listed beside the map.
 2. **A sender without a position:** the line starts at the first repeater, and the sender is named in the list only.
 3. **First version:** R-01 to R-08, R-10 (the Heltec) and R-11 (docs). "Heard repeats" for our own messages (R-09)
-   and positions from overheard adverts (R-12) come later.
+   and positions from overheard adverts (R-12) came later (both done).
