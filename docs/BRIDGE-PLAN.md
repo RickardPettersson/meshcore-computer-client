@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-06 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-07 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -138,7 +138,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-04 ✅ (`9030dbf`) | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
 | B-05 ✅ (`d071be1`) | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
 | B-06 ✅ (`4ac754f`) | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
-| B-07 | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
+| B-07 ✅ (`7233a35`) | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
 | B-08 | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
 | B-09 | Service installers: `-Only bridge`, plus `-BridgeAddress` on `-Only api` (firewall 5083 for that address only); Linux `meshcore-bridge` unit and `configure-services.sh bridge-password` / `bridge-api-password`; macOS LaunchAgent; the release package gains `bridge/` | Install tests in CI: API and bridge on one runner as layout B, with the bridge's password and thumbprint |
 | B-10 | Hands-on with the Heltec: the bridge on this PC, the API and website in a second folder, then on two computers | Real messages and the route map work through the bridge; pulling the network cable recovers by itself |
@@ -305,6 +305,31 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
   - A wrong thumbprint: the bridge said so and named the API's, and the API's audit log has no trace of the attempt.
   - The right one: linked, and `/healthz` showed `Connected`/`Linked`.
 - All 596 tests pass.
+
+**B-07** (`7233a35`):
+- **Setup:** the real API runs as its own process, with `MeshCore:Connection = bridge` and its bridge endpoint on
+  loopback (short hello and ping times). Attacks come over real sockets from other 127.x addresses.
+- **11 new tests:**
+  - **Guessing:**
+    - Five wrong passwords from one address block it: 429, also for a WebSocket, even with the right password.
+    - Another address isn't blocked.
+    - The website password still works from the blocked address, so the two lockouts are separate.
+    - The audit log has each refusal and the block. No guess or password appears in any log, and the password is
+      encrypted in the settings file on start.
+  - **No password:** nothing takes the slot (401 for a plain request and for a WebSocket).
+  - **Oversized messages** (64 KiB after the hello, 16 MiB in pieces before it) end the link with `MessageTooBig`
+    long before the API has read them all. The slot is free and the API healthy afterwards.
+  - **No hello:** the link holds the slot only until the hello time (a second bridge gets 409 meanwhile), then is
+    closed as a policy violation and audited.
+  - **No ping answers:** the bridge is dropped and the slot freed.
+  - **Slow headers** (a byte a second) are cut off by the 15 s header limit.
+  - **Startup refuses** a plain `http://` bridge endpoint beyond this computer (`0.0.0.0`, `[::]`, another address)
+    before binding anything.
+  - **The real `MeshCore.Bridge` process** sends nothing to an API whose certificate isn't the pinned one: the API's
+    audit log has no trace of the attempt, and the bridge names the API's thumbprint. With the right pin it links.
+- **No product code changed**: every attack was already handled.
+- **Runs in CI** on Windows (`test`) and Linux (`security-linux`).
+- All 607 tests pass.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
