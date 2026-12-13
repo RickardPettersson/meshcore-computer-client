@@ -1,3 +1,4 @@
+using MeshCore.Data;
 using MeshCore.Api.Auth;
 using MeshCore.Api.Bridge;
 using MeshCore.Api.Endpoints;
@@ -42,7 +43,15 @@ public sealed partial class ApiProgram
         try
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
-            builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey, Bridge.BridgeLinkOptions.PasswordKey);
+            builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey, Bridge.BridgeLinkOptions.PasswordKey, DatabaseSettings.PasswordKey);
+            try
+            {
+                _ = builder.Configuration.DatabaseSettings(dataDirectory); // checked here, so a wrong one stops the start with its message
+            }
+            catch (DatabaseSettingsException ex)
+            {
+                throw new SettingsException(ex.Message);
+            }
             if ((WebsitePassword.Problem(builder.Configuration) ?? Bridge.BridgePassword.Problem(builder.Configuration)) is { } problem)
             {
                 throw new SettingsException(problem);
@@ -91,6 +100,7 @@ public sealed partial class ApiProgram
             Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not found",
                 detail: "This is the MeshCore API. Its endpoints are under /api/v1; the website is a separate program.").ExecuteAsync(http)));
         app.UseMeshCoreWebsiteAuth(); // the website password on the internal endpoint, before anything else looks at the caller
+        app.UseDatabaseGate(); // 503 while the database can't be reached yet; /healthz still answers
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();

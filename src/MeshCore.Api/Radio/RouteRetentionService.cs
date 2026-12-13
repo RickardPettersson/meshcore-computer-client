@@ -5,12 +5,17 @@ namespace MeshCore.Api.Radio;
 
 /// <summary>Removes routes older than <see cref="RouteMapOptions.Retention"/>, a minute after start and then every hour.</summary>
 public sealed partial class RouteRetentionService(
-    MeshStore store, IOptions<RouteMapOptions> options, TimeProvider time, ILogger<RouteRetentionService> logger) : BackgroundService
+    MeshStore store, IOptions<RouteMapOptions> options, TimeProvider time, ILogger<RouteRetentionService> logger,
+    MeshCore.Data.DatabaseState? database = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         try
         {
+            if (database is not null)
+            {
+                await database.WhenReadyAsync(stoppingToken);
+            }
             await Task.Delay(TimeSpan.FromMinutes(1), time, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {

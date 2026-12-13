@@ -31,7 +31,8 @@ public sealed class BatteryLogOptions
 /// The schedule follows the last stored check, so restarting the app doesn't cause extra requests.
 /// </summary>
 public sealed partial class BatteryLogService(
-    MeshRadio radio, MeshStore store, IOptions<BatteryLogOptions> options, TimeProvider time, ILogger<BatteryLogService> logger)
+    MeshRadio radio, MeshStore store, IOptions<BatteryLogOptions> options, TimeProvider time, ILogger<BatteryLogService> logger,
+    MeshCore.Data.DatabaseState? database = null)
     : BackgroundService
 {
     private readonly SemaphoreSlim _running = new(1, 1);
@@ -48,6 +49,10 @@ public sealed partial class BatteryLogService(
         }
         try
         {
+            if (database is not null)
+            {
+                await database.WhenReadyAsync(stoppingToken);
+            }
             await Task.Delay(TimeSpan.FromSeconds(15), time, stoppingToken); // let the radio connect and sync first
             while (!stoppingToken.IsCancellationRequested)
             {

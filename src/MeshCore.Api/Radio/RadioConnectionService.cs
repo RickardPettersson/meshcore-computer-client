@@ -17,7 +17,8 @@ public sealed partial class RadioConnectionService(
     ILoggerFactory loggerFactory,
     TimeProvider time,
     ILogger<RadioConnectionService> logger,
-    Bridge.BridgeLinkHost? bridges = null) : BackgroundService
+    Bridge.BridgeLinkHost? bridges = null,
+    MeshCore.Data.DatabaseState? database = null) : BackgroundService
 {
     private readonly RadioOptions _options = options.Value;
 
@@ -26,6 +27,17 @@ public sealed partial class RadioConnectionService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (database is not null)
+        {
+            try
+            {
+                await database.WhenReadyAsync(stoppingToken); // messages are stored before the radio drops them: no radio without a database
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
         MeshCoreEndpoint? endpoint = null;
         if (!string.Equals(_options.Connection, "auto", StringComparison.OrdinalIgnoreCase))
         {

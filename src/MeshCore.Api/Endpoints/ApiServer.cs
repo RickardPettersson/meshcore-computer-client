@@ -1,6 +1,7 @@
 using MeshCore.Data;
 using MeshCore.Api.Auth;
 using MeshCore.Api.Bridge;
+using MeshCore.Api.Hosting;
 using MeshCore.Hosting;
 using MeshCore.Api.Images;
 using MeshCore.Api.Radio;
@@ -32,11 +33,8 @@ public static class ApiServer
             .ValidateOnStart();
 
         // ---- Storage ------------------------------------------------------------------
-        var connectionString = builder.Configuration.GetConnectionString("Mesh")
-                               ?? $"Data Source={Path.Combine(dataDirectory, "meshcore.db")}";
-        builder.Services.AddDbContextFactory<MeshDbContext>(o => o.UseSqlite(connectionString));
+        builder.Services.AddMeshDatabase(builder.Configuration.DatabaseSettings(dataDirectory));
         builder.Services.AddSingleton(TimeProvider.System);
-        builder.Services.AddSingleton<MeshStore>();
         builder.Services.AddSingleton<NodeDirectory>();
         builder.Services.AddOptions<RouteMapOptions>()
             .Bind(builder.Configuration.GetSection(RouteMapOptions.SectionName))
@@ -77,11 +75,26 @@ public static class ApiServer
         builder.Services.AddMeshCoreBridgeLink(builder.Configuration);
     }
 
-    /// <summary>Brings the database up to date and loads the token signing key. Call after <c>Build()</c>.</summary>
+    /// <summary>
+    /// The <c>Database</c> settings (docs/DATABASE-PLAN.md), with <c>Database:Password</c> already decrypted.
+    /// </summary>
+    /// <exception cref="DatabaseSettingsException">A setting that can't work; the message says what to change.</exception>
+    public static DatabaseSettings DatabaseSettings(this IConfiguration configuration, string dataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return Data.DatabaseSettings.Read(configuration[Data.DatabaseSettings.ProviderKey], configuration[Data.DatabaseSettings.ConnectionStringKey],
+            configuration[Data.DatabaseSettings.LegacyConnectionStringKey], configuration[Data.DatabaseSettings.PasswordKey], dataDirectory);
+    }
+
+    /// <summary>
+    /// Brings the database up to date and loads the token signing key. Call after <c>Build()</c>. A database that can't be
+    /// reached doesn't stop the start: the attempts go on in the background (<see cref="DatabaseStartup"/>).
+    /// </summary>
     public static async Task PrepareMeshCoreApiServerAsync(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        await app.Services.GetRequiredService<MeshStore>().MigrateAsync();
+        await DatabaseStartup.StartAsync(app.Services.GetRequiredService<MeshStore>(), app.Services.GetRequiredService<DatabaseState>(),
+            app.Services.GetRequiredService<DatabaseSettings>(), app.Logger, app.Lifetime.ApplicationStopping);
         await app.Services.GetRequiredService<JwtKeyProvider>().InitializeAsync();
     }
 
@@ -98,10 +111,11 @@ public static class ApiServer
 
         // Minimal, unauthenticated liveness probe; details are behind GET /api/v1/device.
         // With the radio behind a bridge, also whether the bridge is linked (no names: this is unauthenticated).
-        var health = app.MapGet("/healthz", (MeshRadio radio, Microsoft.Extensions.Options.IOptions<RadioOptions> options, BridgeLinkHost bridges) =>
+        // The database too: Ready, or Unavailable while the API keeps trying to reach it (no reason: that may name the server).
+        var health = app.MapGet("/healthz", (MeshRadio radio, Microsoft.Extensions.Options.IOptions<RadioOptions> options, BridgeLinkHost bridges, DatabaseState database) =>
                 options.Value.IsBridge
-                    ? Results.Ok(new { radio.Status.State, Bridge = bridges.Current is null ? "NotLinked" : "Linked" })
-                    : Results.Ok(new { radio.Status.State }))
+                    ? Results.Ok(new { radio.Status.State, Database = database.Status.ToString(), Bridge = bridges.Current is null ? "NotLinked" : "Linked" })
+                    : Results.Ok(new { radio.Status.State, Database = database.Status.ToString() }))
             .AllowAnonymous()
             .ExcludeFromDescription();
         return new ApiEndpoints(controllers, hub, health);

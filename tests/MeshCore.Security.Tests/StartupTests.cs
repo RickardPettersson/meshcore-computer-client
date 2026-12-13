@@ -108,6 +108,38 @@ public sealed partial class StartupTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_database_password_inside_the_connection_string_stops_startup_without_showing_it()
+    {
+        var settings = Lab.ApiSettings($"http://127.0.0.1:{Lab.FreePort()}", $"http://127.0.0.1:{Lab.FreePort()}");
+        settings["Database"] = new JsonObject { ["ConnectionString"] = "Data Source=data/meshcore.db;Password=db-secret-in-plain-sight" };
+
+        await using var running = RunningProgram.Start("MeshCore.Api", Path.Combine(folder, "program"), settings);
+        var exit = await running.WaitForExitAsync();
+
+        Assert.True(exit == 1, $"exit {exit}:\n{running.Output}");
+        Assert.Contains("can't start: Database:ConnectionString has a password in it", running.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("db-secret-in-plain-sight", running.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_plain_database_password_is_encrypted_in_place_even_when_the_start_is_refused()
+    {
+        // SQLite has no password, so the start is refused; the secret is encrypted in the file before that.
+        var settings = Lab.ApiSettings($"http://127.0.0.1:{Lab.FreePort()}", $"http://127.0.0.1:{Lab.FreePort()}");
+        settings["Database"] = new JsonObject { ["Password"] = "db-secret-in-plain-sight" };
+
+        await using var running = RunningProgram.Start("MeshCore.Api", Path.Combine(folder, "program"), settings);
+        var exit = await running.WaitForExitAsync();
+
+        Assert.True(exit == 1, $"exit {exit}:\n{running.Output}");
+        Assert.Contains("SQLite has no password", running.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("db-secret-in-plain-sight", running.Output, StringComparison.Ordinal);
+        var file = await File.ReadAllTextAsync(Path.Combine(folder, "program", "appsettings.json"));
+        Assert.DoesNotContain("db-secret-in-plain-sight", file, StringComparison.Ordinal);
+        Assert.Contains("\"Password\": \"enc:v1:", file, StringComparison.Ordinal);
+    }
+
     /// <summary>Starts <paramref name="program"/> with <paramref name="password"/> as its website password, expecting it to stop.</summary>
     private async Task<(int Exit, string Output)> RefusedAsync(string program, string password)
     {
