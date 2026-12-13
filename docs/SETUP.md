@@ -369,7 +369,7 @@ then every 30 seconds.
 Below, the API's computer is `192.168.1.20`, the bridge's is `192.168.1.40`, and the radio is at
 `192.168.1.212:5000` (or on USB). Use your own addresses, and give both computers fixed ones. First install the release
 package on each computer, following its install guide ([Windows](install-windows.md), [Linux](install-linux.md),
-[macOS](install-macos.md)). Packages after v2.1 have the bridge.
+[macOS](install-macos.md)). Packages from version 2.2 have the bridge.
 
 ### Try it on one computer (layout D)
 

@@ -12,9 +12,9 @@ They run on one computer, as two console apps or two services, or on two compute
 website elsewhere). A generated **website password** secures the link between them
 ([docs/WEBSITE-PASSWORD.md](docs/WEBSITE-PASSWORD.md)). A third, optional program, **`MeshCore.Bridge`** (the radio
 bridge), holds the radio for an API on another computer, over its own password and HTTPS
-([setup guide](docs/SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api); in packages after v2.1). How it's built: [docs/PLAN.md](docs/PLAN.md).
+([setup guide](docs/SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api); from version 2.2). How it's built: [docs/PLAN.md](docs/PLAN.md).
 
-**Status:** version 2.1 adds the route map: the repeaters a message went through, on a map (Phase 10). See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware
+**Status:** version 2.2 adds the radio bridge, so the radio can sit next to another computer than the API (Phase 11). Version 2.1 added the route map. See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware
 and code size. Version 1.x was one program (`MeshCore.Host`); [docs/UPGRADE-1X.md](docs/UPGRADE-1X.md) brings its data over.
 
 **Installing it for real?** Download the package for your computer from

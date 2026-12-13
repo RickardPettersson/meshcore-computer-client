@@ -4,7 +4,7 @@
 #   Run it manually (Actions tab → "Release" → Run workflow)  →  same builds, packages kept as workflow
 #   artifacts for 14 days, no release created. Use that to try a change to the packaging before tagging.
 #
-# Each package has both programs (api/ and web/, single-file each), the start scripts (start-platform.ps1, and
+# Each package has the programs (api/, web/ and the radio bridge in bridge/, single-file each), the start scripts (start-platform.ps1, and
 # start-platform.sh on Linux and macOS), meshcore-cli and the docs. Each platform is built on its own kind of runner,
 # so its package can be smoke-tested there by build/package.ps1: --self-check for both programs, the website password
 # set on both sides, both started with the simulator (by start-platform.sh on Linux and macOS), then /healthz, the
