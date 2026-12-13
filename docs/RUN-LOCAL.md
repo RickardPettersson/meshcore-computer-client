@@ -94,6 +94,9 @@ Options:
 | `-NoBrowser` | Doesn't open the browser |
 | `-PortOffset 10000` | Adds 10000 to all four ports (15080, 15443, 15081, 15082), for example to try 2.0 while 1.x still runs |
 | `-NewWebsitePassword` | Makes a new website password for both programs before starting them |
+| `-Bridge` | Also starts MeshCore.Bridge, the radio bridge: the bridge holds the radio (or the simulator) and the API takes it from the bridge, on this computer only (port 5083). The bridge password is set up like the website password. See [BRIDGE-PLAN.md](BRIDGE-PLAN.md). |
+| `-NewBridgePassword` | With `-Bridge`: makes a new bridge password for the API and the bridge before starting them |
+| `-ThisComputerOnly` | Keeps the website on this computer: plain HTTP on 127.0.0.1, no HTTPS port for other devices |
 
 ### Linux and macOS: `start-platform.sh`
 
@@ -107,7 +110,8 @@ in the repository (with the .NET 10 SDK). Unpack with `tar` (it keeps the progra
 
 Both programs run in that terminal, and **Ctrl+C stops both**. It needs `curl` (to see when the programs are up). The
 options are the same as above, written the Unix way: `--simulator`, `--radio <address>` (for example
-`192.168.1.212:5000` or `/dev/ttyUSB0`), `--port-offset <n>`, `--new-website-password`, `--no-browser`, `--help`.
+`192.168.1.212:5000` or `/dev/ttyUSB0`), `--bridge`, `--port-offset <n>`, `--this-computer-only`,
+`--new-website-password`, `--new-bridge-password`, `--no-browser`, `--help`.
 On macOS, after a download in the browser, see [install-macos.md](install-macos.md) for the one command that lets
 unsigned-by-Apple programs run. `start-platform.ps1` works there too if PowerShell is installed.
 

@@ -115,9 +115,9 @@ public sealed class BridgeOptions
             errors.Add($"No API password is set ({PasswordKey}). Make one on the API's computer with MeshCore.Api bridge-password, "
                        + "then give it to the bridge with MeshCore.Bridge api-password.");
         }
-        else if (Api.Password.Length < MinimumPasswordLength || Api.Password.Any(char.IsWhiteSpace))
+        else if (!MeshCore.Hosting.PasswordSettingStatus.LooksLikePassword(Api.Password))
         {
-            errors.Add($"{PasswordKey} isn't a bridge password (at least {MinimumPasswordLength} characters, no spaces). "
+            errors.Add($"{PasswordKey} isn't a bridge password ({MeshCore.Hosting.PasswordSettingStatus.Rule}). "
                        + "Make one with MeshCore.Api bridge-password.");
         }
 

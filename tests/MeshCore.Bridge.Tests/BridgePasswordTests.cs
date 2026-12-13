@@ -65,6 +65,28 @@ public sealed class BridgePasswordTests : IDisposable
         Assert.Equal((PasswordSettingStatus.Ready, $"{BridgeOptions.PasswordKey}: set."), (status, said.Trim()));
     }
 
+    [Fact]
+    public async Task A_byte_order_mark_in_front_of_the_password_is_not_part_of_it()
+    {
+        // What Windows PowerShell pipes when its $OutputEncoding is UTF-8 with BOM (start-platform.ps1 sets it without).
+        var (code, _, _) = await RunAsync("\uFEFF" + TestApi.Password + "\r\n", "--stdin");
+
+        Assert.Equal(0, code);
+        Assert.Equal(TestApi.Password, SettingsProtector.ForDataDirectory(Data).Unprotect(Stored(BridgeOptions.PasswordKey)));
+    }
+
+    [Fact]
+    public async Task A_stored_password_with_an_invisible_character_is_reported_unusable_so_it_is_made_again()
+    {
+        // Stored before the byte order mark was ignored: --status must not call it fine, or start-platform keeps it.
+        File.WriteAllText(Settings, $$"""{ "Bridge": { "Api": { "Password": "{{SettingsProtector.ForDataDirectory(Data).Protect("\uFEFF" + TestApi.Password)}}" } } }""");
+
+        var (code, said, _) = await RunAsync("", "--status");
+
+        Assert.Equal(PasswordSettingStatus.Unusable, code);
+        Assert.Contains("invisible", said, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("short", "", "isn't a bridge password")]
     [InlineData("has a space in the middle of it but is long enough", "", "isn't a bridge password")]

@@ -298,7 +298,9 @@ public static class ApiPasswordCommand
         string? password;
         if (stdin || prompt is null)
         {
-            password = (await input.ReadToEndAsync()).Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
+            // A byte order mark isn't part of it: Windows PowerShell puts one at the start of what it pipes when its
+            // $OutputEncoding is UTF-8 with BOM, and string.Trim() keeps it.
+            password = (await input.ReadToEndAsync()).Split('\n').Select(l => l.Trim().Trim('\uFEFF').Trim()).LastOrDefault(l => l.Length > 0);
         }
         else
         {
@@ -306,9 +308,9 @@ public static class ApiPasswordCommand
             password = prompt()?.Trim();
             await output.WriteLineAsync();
         }
-        if (string.IsNullOrEmpty(password) || password.Length < MinimumLength || password.Any(char.IsWhiteSpace))
+        if (!PasswordSettingStatus.LooksLikePassword(password))
         {
-            await error.WriteLineAsync($"MeshCore.Web api-password: that isn't a website password (at least {MinimumLength} characters, no spaces). "
+            await error.WriteLineAsync($"MeshCore.Web api-password: that isn't a website password ({PasswordSettingStatus.Rule}). "
                                        + "Make one with: MeshCore.Api website-password");
             return 1;
         }

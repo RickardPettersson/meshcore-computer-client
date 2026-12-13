@@ -87,8 +87,10 @@ public sealed class WebsitePasswordPageTests
         Assert.Contains("Dashboard", await browser.PageAsync("/"), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task The_command_takes_the_last_line_of_its_input_and_stores_it_encrypted()
+    [Theory]
+    [InlineData("Using launch settings from src\\MeshCore.Api\\Properties\\launchSettings.json...\r\n{0}\r\n\r\n")] // from source, dotnet run prints a line first
+    [InlineData("\uFEFF{0}\r\n")] // Windows PowerShell with $OutputEncoding UTF-8 with BOM puts a byte order mark first
+    public async Task The_command_takes_the_last_line_of_its_input_and_stores_it_encrypted(string piped)
     {
         var folder = Directory.CreateTempSubdirectory("meshcore-api-password-").FullName;
         try
@@ -97,8 +99,7 @@ public sealed class WebsitePasswordPageTests
             await File.WriteAllTextAsync(settings, "{\n  \"Web\": {\n    \"Api\": { \"Username\": \"website\", \"Password\": null }\n  }\n}\n");
             var data = Path.Combine(folder, "data");
             var password = ApiFactory.WebsitePassword;
-            // From source, dotnet run prints a line of its own before the password.
-            using var input = new StringReader($"Using launch settings from src\\MeshCore.Api\\Properties\\launchSettings.json...\r\n{password}\r\n\r\n");
+            using var input = new StringReader(string.Format(System.Globalization.CultureInfo.InvariantCulture, piped, password));
             using var output = new StringWriter();
             using var error = new StringWriter();
 

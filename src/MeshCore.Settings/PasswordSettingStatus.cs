@@ -20,6 +20,15 @@ public static class PasswordSettingStatus
 
     public const int MinimumLength = 32;
 
+    /// <summary>What a password between the programs is made of: at least <see cref="MinimumLength"/> printable ASCII
+    /// characters (they're made as base64url), so no spaces and nothing invisible, such as a byte order mark picked up
+    /// from a pipe.</summary>
+    public const string Rule = "at least 32 characters, no spaces or invisible characters";
+
+    /// <summary>Whether <paramref name="password"/> follows <see cref="Rule"/>.</summary>
+    public static bool LooksLikePassword([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? password) =>
+        password is { Length: >= MinimumLength } && password.All(c => c is > ' ' and <= '~');
+
     public static (int Code, string Message) Of(IHostApplicationBuilder builder, string dataDirectory, string key)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -41,9 +50,9 @@ public static class PasswordSettingStatus
                                   + $"another data folder, computer or user). Make a new one.");
             }
         }
-        if (plain.Length < MinimumLength || plain.Any(char.IsWhiteSpace))
+        if (!LooksLikePassword(plain))
         {
-            return (Unusable, $"{key}: set, but it isn't one of these passwords (at least {MinimumLength} characters, no spaces).");
+            return (Unusable, $"{key}: set, but it isn't one of these passwords ({Rule}).");
         }
         return (Ready, $"{key}: set.");
     }

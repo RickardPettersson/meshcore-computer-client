@@ -97,7 +97,9 @@ public static class ApiPasswordCommand
         string? password;
         if (stdin || prompt is null)
         {
-            password = (await input.ReadToEndAsync()).Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0);
+            // A byte order mark isn't part of it: Windows PowerShell puts one at the start of what it pipes when its
+            // $OutputEncoding is UTF-8 with BOM, and string.Trim() keeps it.
+            password = (await input.ReadToEndAsync()).Split('\n').Select(l => l.Trim().Trim('\uFEFF').Trim()).LastOrDefault(l => l.Length > 0);
         }
         else
         {
@@ -105,10 +107,10 @@ public static class ApiPasswordCommand
             password = prompt()?.Trim();
             await output.WriteLineAsync();
         }
-        if (string.IsNullOrEmpty(password) || password.Length < BridgeOptions.MinimumPasswordLength || password.Any(char.IsWhiteSpace))
+        if (!PasswordSettingStatus.LooksLikePassword(password))
         {
-            await error.WriteLineAsync($"MeshCore.Bridge api-password: that isn't a bridge password (at least {BridgeOptions.MinimumPasswordLength} "
-                                       + "characters, no spaces). Make one on the API's computer with: MeshCore.Api bridge-password");
+            await error.WriteLineAsync($"MeshCore.Bridge api-password: that isn't a bridge password ({PasswordSettingStatus.Rule}). "
+                                       + "Make one on the API's computer with: MeshCore.Api bridge-password");
             return 1;
         }
 
