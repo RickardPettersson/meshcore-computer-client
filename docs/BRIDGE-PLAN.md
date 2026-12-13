@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01, B-02 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -133,7 +133,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | # | Task | Done when |
 |---|---|---|
 | B-01 ✅ (`f2e5085`) | Move `SimulatedRadio` from `MeshCore.Api` to `MeshCore.Client` (or a small `MeshCore.Simulator` library), so the bridge can run it | The API's tests pass unchanged; the simulator has no ASP.NET dependency |
-| B-02 | Link protocol in a shared library (`MeshCore.Contracts` or a new `MeshCore.Link`): message types, framing, version check | Unit tests: round trip for every message, an unknown type and a newer version are refused |
+| B-02 ✅ (`faeec09`) | Link protocol in a shared library (`MeshCore.Contracts` or a new `MeshCore.Link`): message types, framing, version check | Unit tests: round trip for every message, an unknown type and a newer version are refused |
 | B-03 | `MeshCore.Bridge` program: radio connection (TCP, USB with auto-detect, simulator), the outbound WebSocket with reconnect and backoff, ping, `--status`, `--self-check`; refuses factory reset and private key export/import unless `Bridge:AllowCommands` lists them | Console bridge with the simulator connects to a test endpoint and passes frames both ways; a refused command gets a `refused` message and never reaches the radio |
 | B-04 | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
 | B-05 | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
@@ -151,6 +151,24 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
   `MeshCore.Client` and, through it, the protocol: no ASP.NET.
 - The API uses it for `MeshCore:Connection = simulator`, as before. The website's architecture test forbids it.
 - 1 new test pins the references. All 494 tests pass.
+
+**B-02** (`faeec09`):
+- A new library, `MeshCore.Link`, with no dependencies, holds the link messages of §3 and their binary layout
+  (`LinkCodec`): `type (1) · body`, little-endian integers, texts as `length (1) · UTF-8`.
+- **Version:** link version 1, sent in `hello`. A newer version is refused before the rest is read, with a message
+  saying which side needs updating.
+- **Reading never throws.** It refuses with the reason:
+  - an unknown type, a message cut short or with bytes left over;
+  - an unknown state or reason, or text that isn't UTF-8;
+  - a frame time outside 1970–9999;
+  - anything over the limits: frames 1–1,024 bytes, texts 255, messages 1,033.
+- Frames carry the time the bridge got them from the radio, for the route map.
+- 38 tests in a new `MeshCore.Link.Tests`:
+  - a round trip for every message, with every type covered, and pinned bytes;
+  - newer and older versions, unknown types, 14 malformed messages and the size limits;
+  - 20,000 random inputs that never throw and re-encode to the same bytes. This one found a frame time out of range
+    that threw.
+- All 532 tests pass.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
