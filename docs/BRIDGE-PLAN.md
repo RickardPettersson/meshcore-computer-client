@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-09 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-09 and B-11 done; B-10 waits for the owner's upgrade) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -142,7 +142,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-08 ✅ (`9d2f470`) | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
 | B-09 ✅ (`ba254e8`) | Service installers: `-Only bridge`, plus `-BridgeAddress` on `-Only api` (firewall 5083 for that address only); Linux `meshcore-bridge` unit and `configure-services.sh bridge-password` / `bridge-api-password`; macOS LaunchAgent; the release package gains `bridge/` | Install tests in CI: API and bridge on one runner as layout B, with the bridge's password and thumbprint |
 | B-10 | Hands-on with the Heltec: the bridge on this PC, the API and website in a second folder, then on two computers | Real messages and the route map work through the bridge; pulling the network cable recovers by itself |
-| B-11 | Docs: a "Radio bridge" section in SETUP (layouts B–D, firewall, passwords), PLAN, PROTOCOL (the link), STATUS, install guides | — |
+| B-11 ✅ (`529d983`) | Docs: a "Radio bridge" section in SETUP (layouts B–D, firewall, passwords), PLAN, PROTOCOL (the link), STATUS, install guides | — |
 
 ### Results
 
@@ -378,6 +378,27 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 - **Not tested by hand here:** the installers need admin or sudo (no UAC in this session). CI #90 ran them on all four
   platforms. The settings helpers were checked on copies of the real settings files.
 - All 615 tests pass.
+
+**B-10:** on hold (2026-12-13). The owner's running install holds the Heltec's only connection, and they'll test after
+upgrading it. Agreed for when it runs:
+- They free the radio themselves.
+- The test database is kept for them, and only counts are reported.
+- Nothing is sent over the radio.
+- One computer: recovery is tested by stopping and restarting the bridge and the API.
+
+**B-11** (`529d983`):
+- **SETUP:** a "Radio bridge" section.
+  - Layouts A–D, the ports, and how the link is protected (its own password, the pinned certificate, the firewall,
+    the lockout, and the commands refused at the bridge).
+  - Step by step on Windows, Linux and macOS, and by hand.
+  - The bridge's settings, how to see that it works, and a problems table built from the programs' own messages.
+- **PROTOCOL:** §6, the link.
+  - The connection and the order of the API's checks.
+  - Each message's code and layout, and the size and version rules.
+  - Pings, frame times and the refused commands.
+- **Elsewhere:** the install guides (where the bridge's files are) and the README. PLAN's phase table and its
+  configuration section are up to date.
+- Every anchor link in the changed pages was checked. The guides say the bridge comes in packages after v2.1.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
