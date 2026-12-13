@@ -415,6 +415,9 @@ Heltec over WiFi:
   settings only if they're its own, by their top-level section (`MeshCore`, `Web`, `Bridge`; `SettingsLocation` in
   MeshCore.Settings), else its own folder's. 14 tests; the same pipe run from inside `api` then wrote each password to
   its own program's file.
+
+**v2.2.1 released** (2026-12-13, release run #24, tag on `300603b`): all 7 packages with checksums, with the settings
+fix and the updated guide. Left for B-10: incoming traffic and recovery, on the owner's own setup.
 - SETUP gained: the bridge with your own radio on one computer (`-Bridge -Radio`), the by-hand steps for Windows with
   the firewall rule, and how to turn the bridge off again.
 
