@@ -1,4 +1,7 @@
+using System.Net;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading.Channels;
 using MeshCore.Link;
@@ -12,7 +15,7 @@ namespace MeshCore.Bridge.Tests;
 /// <summary>A stand-in for the API's bridge endpoint on 127.0.0.1: checks the password and hands each link to the test.</summary>
 public sealed class TestApi : IAsyncDisposable
 {
-    public const string Password = "test-bridge-password";
+    public const string Password = "test-bridge-password-0123456789abcdef";
 
     private readonly WebApplication _app;
     private readonly Channel<TestLink> _links = Channel.CreateUnbounded<TestLink>();
@@ -21,17 +24,39 @@ public sealed class TestApi : IAsyncDisposable
 
     public string Url { get; private set; } = "";
 
-    private int _refusals;
+    private int _refusals, _requests;
 
     public int Refusals => Volatile.Read(ref _refusals);
 
-    public static async Task<TestApi> StartAsync()
+    /// <summary>Requests that reached the endpoint at all (over HTTPS: after the TLS handshake).</summary>
+    public int Requests => Volatile.Read(ref _requests);
+
+    /// <summary>With HTTPS: the endpoint's self-signed certificate (like the API's own) and its thumbprint.</summary>
+    public X509Certificate2? Certificate { get; private set; }
+
+    public string? Thumbprint => Certificate is null ? null : MeshCore.Hosting.CertificateThumbprint.Of(Certificate);
+
+    public static async Task<TestApi> StartAsync(bool https = false)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var certificate = https ? SelfSigned() : null;
+        if (certificate is null)
+        {
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+        }
+        else
+        {
+            builder.WebHost.UseKestrelHttpsConfiguration();
+            builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, l => l.UseHttps(certificate)));
+        }
         builder.Logging.ClearProviders();
         var app = builder.Build();
-        var api = new TestApi(app);
+        var api = new TestApi(app) { Certificate = certificate };
+        app.Use((http, next) =>
+        {
+            Interlocked.Increment(ref api._requests);
+            return next(http);
+        });
         app.UseWebSockets();
         app.Map("/bridge/v1/link", async http =>
         {
@@ -53,8 +78,21 @@ public sealed class TestApi : IAsyncDisposable
             await link.Done.Task;
         });
         await app.StartAsync();
-        api.Url = app.Urls.First().Replace("http://", "ws://", StringComparison.Ordinal) + "/bridge/v1/link";
+        api.Url = app.Urls.First().Replace("https://", "wss://", StringComparison.Ordinal).Replace("http://", "ws://", StringComparison.Ordinal) + "/bridge/v1/link";
         return api;
+    }
+
+    /// <summary>A self-signed certificate for 127.0.0.1, which no computer trusts: only pinning accepts it.</summary>
+    public static X509Certificate2 SelfSigned()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=MeshCore test API", key, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        // Through PFX, so the key can be used by the TLS server on Windows too.
+        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
     }
 
     public async Task<TestLink> NextLinkAsync(TimeSpan? timeout = null)
@@ -68,6 +106,7 @@ public sealed class TestApi : IAsyncDisposable
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         await _app.StopAsync(timeout.Token);
         await _app.DisposeAsync();
+        Certificate?.Dispose();
     }
 }
 

@@ -62,6 +62,8 @@ public sealed partial class BridgeService(
             "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{BridgeOptions.Username}:{options.Api.Password}")));
         socket.Options.KeepAliveInterval = TimeSpan.Zero; // the link's own pings
         socket.Options.CollectHttpResponseDetails = true;
+        var pin = new BridgeCertificatePin(options.Api.CertificateThumbprint);
+        socket.Options.RemoteCertificateValidationCallback = pin.Validate;
         try
         {
             using var connect = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
@@ -72,11 +74,16 @@ public sealed partial class BridgeService(
         {
             return "Stopping.";
         }
+        catch (Exception ex) when (BridgeCertificatePin.IsCertificateFailure(ex))
+        {
+            return pin.Explain(uri);
+        }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException or HttpRequestException)
         {
             return socket.HttpStatusCode switch
             {
-                HttpStatusCode.Unauthorized => "The API refused the bridge password (401). Check Bridge:Api:Password.",
+                HttpStatusCode.Unauthorized => "The API refused the bridge password (401). Give the bridge the API's: MeshCore.Bridge api-password.",
+                HttpStatusCode.ServiceUnavailable => "The API has no bridge password yet (503). Run MeshCore.Api bridge-password there, then restart it.",
                 HttpStatusCode.TooManyRequests => "The API is blocking this address after wrong passwords (429). Wait 5 minutes.",
                 HttpStatusCode.Conflict => "The API already has a bridge connected (409).",
                 HttpStatusCode.NotFound => $"The API has no bridge endpoint at {uri} (404).",

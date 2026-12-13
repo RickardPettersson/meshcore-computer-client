@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Secret settings shared by the API, the website and the radio bridge: enc:v1: values in appsettings.json, the key ring,
+    the password commands' status check and certificate thumbprints. No ASP.NET framework, so the bridge stays small.
+    The types keep the namespace MeshCore.Hosting, where they lived before (B-06).
+  -->
+  <PropertyGroup>
+    <RootNamespace>MeshCore.Hosting</RootNamespace>
+    <Description>Encrypted settings and certificate pinning, shared by the API, the website and the radio bridge.</Description>
+    <NoWarn>$(NoWarn);CA2007</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.Extensions" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <InternalsVisibleTo Include="MeshCore.Api.Tests" />
+    <InternalsVisibleTo Include="MeshCore.Web.Tests" />
+    <InternalsVisibleTo Include="MeshCore.Bridge.Tests" />
+  </ItemGroup>
+
+</Project>

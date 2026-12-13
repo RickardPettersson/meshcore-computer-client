@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\MeshCore.Client\MeshCore.Client.csproj" />
     <ProjectReference Include="..\MeshCore.Link\MeshCore.Link.csproj" />
+    <ProjectReference Include="..\MeshCore.Settings\MeshCore.Settings.csproj" />
     <ProjectReference Include="..\MeshCore.Simulator\MeshCore.Simulator.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <InternalsVisibleTo Include="MeshCore.Bridge.Tests" />

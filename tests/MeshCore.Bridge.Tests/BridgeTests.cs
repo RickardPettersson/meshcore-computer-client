@@ -287,7 +287,7 @@ public sealed class BridgeTests : IAsyncLifetime
     [Fact]
     public async Task A_wrong_password_is_reported_and_retried()
     {
-        var (bridge, status) = await StartAsync(Options(password: "wrong"));
+        var (bridge, status) = await StartAsync(Options(password: "wrong-password-0123456789abcdef-0123"));
 
         await WaitForAsync(() => bridge.LinksEnded >= 2);
         Assert.Equal(LinkState.WaitingToRetry, status.Current.Link);

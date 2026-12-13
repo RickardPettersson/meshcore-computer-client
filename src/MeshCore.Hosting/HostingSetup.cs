@@ -23,7 +23,7 @@ public static class HostingSetup
     public const string ServiceName = "MeshCoreComputerClient";
 
     /// <summary>Data Protection application name: the same in both programs, each with its own key folder.</summary>
-    public const string DataProtectionApplicationName = "MeshCoreComputerClient";
+    public const string DataProtectionApplicationName = SettingsKeyRing.ApplicationName;
 
     /// <summary>Optional settings next to appsettings.json, ignored by git: where commands write secrets when run from source.</summary>
     public const string LocalSettingsFile = "appsettings.Local.json";
@@ -96,15 +96,7 @@ public static class HostingSetup
     /// The program's key ring outside the host (commands, startup): the same keys and application name as
     /// <see cref="AddMeshCoreDataProtection"/>, so values protected here can be read there and the other way round.
     /// </summary>
-    public static Microsoft.AspNetCore.DataProtection.IDataProtectionProvider KeyRing(string dataDirectory) =>
-        Microsoft.AspNetCore.DataProtection.DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(dataDirectory, "keys")), o =>
-        {
-            o.SetApplicationName(DataProtectionApplicationName);
-            if (OperatingSystem.IsWindows())
-            {
-                o.ProtectKeysWithDpapi();
-            }
-        });
+    public static Microsoft.AspNetCore.DataProtection.IDataProtectionProvider KeyRing(string dataDirectory) => SettingsKeyRing.Create(dataDirectory);
 
     /// <summary>Data Protection keys in the data folder (encrypted with DPAPI on Windows).</summary>
     public static IServiceCollection AddMeshCoreDataProtection(this IServiceCollection services, string dataDirectory)

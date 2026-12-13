@@ -13,6 +13,9 @@
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <!-- Encrypted settings in MeshCore.Settings, without the whole ASP.NET framework (the radio bridge uses it). -->
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection.Extensions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />

@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Hosting;
 
 namespace MeshCore.Hosting;
 
 /// <summary>
-/// Whether a program has a usable website password, for <c>--status</c> on the password commands, which
+/// Whether a program has a usable password setting (the website password, the bridge password), for <c>--status</c> on the password commands, which
 /// <c>start-platform.ps1</c> uses to decide whether to set one up. Says nothing about the password itself and changes no file.
 /// </summary>
 public static class PasswordSettingStatus
@@ -20,7 +20,7 @@ public static class PasswordSettingStatus
 
     public const int MinimumLength = 32;
 
-    public static (int Code, string Message) Of(WebApplicationBuilder builder, string dataDirectory, string key)
+    public static (int Code, string Message) Of(IHostApplicationBuilder builder, string dataDirectory, string key)
     {
         ArgumentNullException.ThrowIfNull(builder);
         var value = builder.Configuration[key];
@@ -43,7 +43,7 @@ public static class PasswordSettingStatus
         }
         if (plain.Length < MinimumLength || plain.Any(char.IsWhiteSpace))
         {
-            return (Unusable, $"{key}: set, but it isn't a website password (at least {MinimumLength} characters, no spaces).");
+            return (Unusable, $"{key}: set, but it isn't one of these passwords (at least {MinimumLength} characters, no spaces).");
         }
         return (Ready, $"{key}: set.");
     }

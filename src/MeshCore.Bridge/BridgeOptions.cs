@@ -13,6 +13,13 @@ public sealed class BridgeOptions
     /// <summary>The user name sent with the bridge password. Not a secret.</summary>
     public const string Username = "bridge";
 
+    public const string PasswordKey = Section + ":Api:Password";
+    public const string ThumbprintKey = Section + ":Api:CertificateThumbprint";
+    public const string DataDirectoryKey = Section + ":DataDirectory";
+
+    /// <summary>The API's bridge password is 256 random bits; anything shorter isn't one.</summary>
+    public const int MinimumPasswordLength = 32;
+
     public RadioSettings Radio { get; set; } = new();
 
     /// <summary>The API's bridge endpoint. <c>http(s)://host:port</c> alone gets the link path added.</summary>
@@ -53,7 +60,14 @@ public sealed class BridgeOptions
 
     public sealed class ApiSettings
     {
+        /// <summary>The bridge password, decrypted at startup from its <c>enc:v1:</c> value.</summary>
         public string Password { get; set; } = "";
+
+        /// <summary>
+        /// For a <c>wss://</c> API: the SHA-256 thumbprint of the API's own certificate (from <c>MeshCore.Api
+        /// bridge-password</c>). The bridge then accepts that certificate and no other, and sends nothing to any other. Not a secret.
+        /// </summary>
+        public string CertificateThumbprint { get; set; } = "";
     }
 
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Environment.MachineName : Name.Trim();
@@ -98,7 +112,22 @@ public sealed class BridgeOptions
 
         if (string.IsNullOrEmpty(Api.Password))
         {
-            errors.Add("No API password is set (Bridge:Api:Password). Make one on the API's computer and give it to the bridge.");
+            errors.Add($"No API password is set ({PasswordKey}). Make one on the API's computer with MeshCore.Api bridge-password, "
+                       + "then give it to the bridge with MeshCore.Bridge api-password.");
+        }
+        else if (Api.Password.Length < MinimumPasswordLength || Api.Password.Any(char.IsWhiteSpace))
+        {
+            errors.Add($"{PasswordKey} isn't a bridge password (at least {MinimumPasswordLength} characters, no spaces). "
+                       + "Make one with MeshCore.Api bridge-password.");
+        }
+
+        try
+        {
+            BridgeCertificatePin.Normalize(Api.CertificateThumbprint);
+        }
+        catch (FormatException ex)
+        {
+            errors.Add(ex.Message);
         }
 
         foreach (var name in AllowCommands ?? [])

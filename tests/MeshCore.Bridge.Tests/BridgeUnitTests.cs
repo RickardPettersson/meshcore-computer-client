@@ -4,7 +4,7 @@ namespace MeshCore.Bridge.Tests;
 
 public class BridgeUnitTests
 {
-    private static BridgeOptions Valid() => new() { Api = new() { Password = "x" } };
+    private static BridgeOptions Valid() => new() { Api = new() { Password = TestApi.Password } };
 
     [Fact]
     public void The_guard_refuses_only_the_three_dangerous_commands_by_default()
@@ -70,7 +70,7 @@ public class BridgeUnitTests
 
         foreach (var radio in new[] { "auto", "simulator", "COM11", "/dev/ttyACM0", "192.168.1.212:5000", "tcp://radio.local" })
         {
-            Assert.Empty(new BridgeOptions { Radio = new() { Connection = radio }, Api = new() { Password = "x" } }.Validate());
+            Assert.Empty(new BridgeOptions { Radio = new() { Connection = radio }, Api = new() { Password = TestApi.Password } }.Validate());
         }
     }
 

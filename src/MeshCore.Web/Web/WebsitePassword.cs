@@ -68,8 +68,8 @@ public sealed class ApiCertificatePin
         {
             return false;
         }
-        var actual = Convert.ToHexString(SHA256.HashData(certificate.GetRawCertData()));
-        if (CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(actual), Encoding.ASCII.GetBytes(_expected)))
+        var actual = CertificateThumbprint.Of(certificate);
+        if (CertificateThumbprint.Matches(_expected, actual))
         {
             return true;
         }
@@ -85,16 +85,8 @@ public sealed class ApiCertificatePin
     };
 
     /// <summary>64 hex digits, upper case, without the colons or spaces it's often written with; null for empty input.</summary>
-    public static string? Normalize(string? thumbprint)
-    {
-        if (string.IsNullOrWhiteSpace(thumbprint))
-        {
-            return null;
-        }
-        var hex = new string([.. thumbprint.Where(c => c is not (':' or ' ' or '-'))]).ToUpperInvariant();
-        return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex : throw new FormatException(
-            $"{WebApiOptions.ThumbprintKey} isn't a SHA-256 thumbprint (64 hex digits): get it with MeshCore.Api website-password --thumbprint");
-    }
+    public static string? Normalize(string? thumbprint) =>
+        CertificateThumbprint.Normalize(thumbprint, WebApiOptions.ThumbprintKey, "MeshCore.Api website-password --thumbprint");
 }
 
 /// <summary>
