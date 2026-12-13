@@ -37,7 +37,7 @@ public sealed partial class ApiProgram
             return await Import1xCommand.RunAsync(args); // brings a 1.x install's data over (docs/UPGRADE-1X.md)
         }
 
-        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args)).AddLocalSettingsFile();
+        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args, SettingsLocation.Api)).AddLocalSettingsFile();
         var dataDirectory = builder.DataDirectory();
         try
         {

@@ -272,7 +272,7 @@ public static class ApiPasswordCommand
         {
             try
             {
-                var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
+                var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest], SettingsLocation.Web)).AddLocalSettingsFile();
                 var (code, message) = PasswordSettingStatus.Of(builder, builder.DataDirectory("Web:DataDirectory"), WebApiOptions.PasswordKey);
                 await output.WriteLineAsync(message);
                 return code;
@@ -318,7 +318,7 @@ public static class ApiPasswordCommand
         string target, apiBase;
         try
         {
-            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
+            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest], SettingsLocation.Web)).AddLocalSettingsFile();
             var dataDirectory = builder.DataDirectory("Web:DataDirectory");
             var root = builder.Environment.ContentRootPath;
             // From source (Development) into the git-ignored local file, so a password never lands in a commit.

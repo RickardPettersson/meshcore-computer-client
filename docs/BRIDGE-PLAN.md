@@ -411,7 +411,10 @@ Heltec over WiFi:
   so incoming traffic and recovery (restarting the bridge and the API) weren't tested here.
 - Found: run from inside `api\`, `MeshCore.Bridge api-password --stdin` and `MeshCore.Web api-password --stdin` wrote
   their passwords into the API's `appsettings.json` (a program uses the current folder's settings file). Run from the
-  package's root it worked. SETUP now says to run from the root; the programs could refuse another program's file.
+  package's root it worked. SETUP now says to run from the root. Fixed after 2.2.0: a program uses the current folder's
+  settings only if they're its own, by their top-level section (`MeshCore`, `Web`, `Bridge`; `SettingsLocation` in
+  MeshCore.Settings), else its own folder's. 14 tests; the same pipe run from inside `api` then wrote each password to
+  its own program's file.
 - SETUP gained: the bridge with your own radio on one computer (`-Bridge -Radio`), the by-hand steps for Windows with
   the firewall rule, and how to turn the bridge off again.
 

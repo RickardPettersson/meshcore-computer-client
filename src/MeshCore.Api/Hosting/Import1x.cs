@@ -100,7 +100,7 @@ public static class Import1xCommand
             }
 
             // The same content root, environment and data folder as the program itself, without starting it.
-            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
+            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest], SettingsLocation.Api)).AddLocalSettingsFile();
             var root = builder.Environment.ContentRootPath;
             apiData = apiData is null ? builder.DataDirectory("MeshCore:DataDirectory") : Path.GetFullPath(apiData);
             webData = webData is null ? DefaultWebData(root) : Path.GetFullPath(webData);

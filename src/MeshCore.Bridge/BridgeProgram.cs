@@ -24,8 +24,9 @@ public static class BridgeProgram
 
     /// <summary>
     /// The bridge's settings: appsettings.json and appsettings.Local.json in its settings folder, then the usual sources.
-    /// The settings folder is the current folder when it has an appsettings.json (a Linux service runs in
-    /// /etc/meshcore-computer-client/bridge), otherwise the program's folder (a Windows service starts in System32).
+    /// The settings folder is the current folder when it has the bridge's appsettings.json (a Linux service runs in
+    /// /etc/meshcore-computer-client/bridge), otherwise the program's folder (a Windows service starts in System32; the
+    /// release's api folder has the API's settings): see <see cref="SettingsLocation"/>.
     /// </summary>
     public static HostApplicationBuilder CreateBuilder(string[] args)
     {
@@ -39,13 +40,10 @@ public static class BridgeProgram
     }
 
     /// <summary>Where the settings are: see <see cref="CreateBuilder"/>.</summary>
-    public static string SettingsFolder()
-    {
-        var current = Directory.GetCurrentDirectory();
-        return !WindowsServiceHelpers.IsWindowsService() && File.Exists(Path.Combine(current, "appsettings.json"))
-            ? current
-            : AppContext.BaseDirectory;
-    }
+    public static string SettingsFolder() =>
+        SettingsLocation.Choose(Directory.GetCurrentDirectory(), AppContext.BaseDirectory, SettingsLocation.Bridge,
+                                WindowsServiceHelpers.IsWindowsService())
+        ?? AppContext.BaseDirectory;
 
     /// <summary>The data folder (status file, logs, the key ring for encrypted settings), relative to the program's folder.</summary>
     public static string DataDirectory(IConfiguration configuration)

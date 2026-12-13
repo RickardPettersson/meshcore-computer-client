@@ -26,7 +26,7 @@ public sealed class WebProgram
             return await ApiPasswordCommand.RunAsync(args); // stores the website password (docs/WEBSITE-PASSWORD.md)
         }
 
-        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args)).AddLocalSettingsFile();
+        var builder = WebApplication.CreateBuilder(HostingSetup.Options(args, SettingsLocation.Web)).AddLocalSettingsFile();
         var dataDirectory = builder.DataDirectory("Web:DataDirectory");
         try
         {

@@ -433,7 +433,7 @@ public static class WebsitePasswordCommand
         try
         {
             // The same content root, environment and data folder as the program itself, without starting it.
-            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
+            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest], SettingsLocation.Api)).AddLocalSettingsFile();
             var dataDirectory = builder.DataDirectory("MeshCore:DataDirectory");
             if (status)
             {

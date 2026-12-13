@@ -57,7 +57,7 @@ public static class BridgePasswordCommand
 
         try
         {
-            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
+            var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest], SettingsLocation.Api)).AddLocalSettingsFile();
             if (file is not null)
             {
                 // The chosen file counts too, for --status and the thumbprint (as it would when the API reads it).

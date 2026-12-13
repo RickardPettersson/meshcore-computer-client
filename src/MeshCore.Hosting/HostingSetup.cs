@@ -58,17 +58,16 @@ public static class HostingSetup
 
     /// <summary>
     /// Where appsettings.json and the data folder live. Normally the current folder (e.g. <c>dotnet run</c> in the
-    /// project). When started from elsewhere (a Windows service starts in System32, a shortcut may start anywhere),
-    /// use the folder the app is installed in instead.
+    /// project). When started from elsewhere (a Windows service starts in System32, a shortcut may start anywhere), or
+    /// from another program's folder, use the folder the app is installed in instead: see <see cref="SettingsLocation"/>.
+    /// <paramref name="program"/> is <see cref="SettingsLocation.Api"/> or <see cref="SettingsLocation.Web"/>.
     /// </summary>
-    public static WebApplicationOptions Options(string[] args)
+    public static WebApplicationOptions Options(string[] args, string program) => new()
     {
-        var cwd = Directory.GetCurrentDirectory();
-        var appFolder = AppContext.BaseDirectory;
-        var useAppFolder = WindowsServiceHelpers.IsWindowsService()
-                           || (!File.Exists(Path.Combine(cwd, "appsettings.json")) && File.Exists(Path.Combine(appFolder, "appsettings.json")));
-        return new WebApplicationOptions { Args = args, ContentRootPath = useAppFolder ? appFolder : null };
-    }
+        Args = args,
+        ContentRootPath = SettingsLocation.Choose(Directory.GetCurrentDirectory(), AppContext.BaseDirectory, program,
+                                                  WindowsServiceHelpers.IsWindowsService()),
+    };
 
     /// <summary>
     /// Sets one number format everywhere (pages, logs, JSON): "4.05 V", not "4,05 V" depending on the server's Windows
