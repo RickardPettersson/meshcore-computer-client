@@ -177,9 +177,9 @@ public class HubTests
         Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
     }
 
-    internal static async Task WaitForAsync(Func<bool> condition)
+    internal static async Task WaitForAsync(Func<bool> condition, TimeSpan? timeout = null)
     {
-        var until = DateTime.UtcNow.AddSeconds(5);
+        var until = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < until, "Timed out waiting for a live update.");

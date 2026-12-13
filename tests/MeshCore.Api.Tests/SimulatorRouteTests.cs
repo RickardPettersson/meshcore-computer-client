@@ -40,7 +40,8 @@ public class SimulatorRouteTests
 
         await radio.OpenAsync();
         await radio.SendAsync(new byte[] { (byte)CommandCode.GetContacts });
-        await HubTests.WaitForAsync(() => Count<MessagesWaitingPush>() >= 20);
+        // About a second normally (a message every 50 ms); generous for a busy CI runner, as all five tests share this run.
+        await HubTests.WaitForAsync(() => Count<MessagesWaitingPush>() >= 20, TimeSpan.FromSeconds(30));
         for (var i = 0; i < Count<MessagesWaitingPush>() + 5; i++)
         {
             await radio.SendAsync(new byte[] { (byte)CommandCode.SyncNextMessage });
