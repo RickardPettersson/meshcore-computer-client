@@ -341,6 +341,7 @@ only, no message text or positions:
   30-second wait, private and disabled sends); the API test follows a sent message's 3 repeats and the live event;
   a website test opens the page. All 634 tests pass. Checked in the browser against the simulator.
 - Not yet seen with the Heltec: a real repeat of a message sent from the app.
+- **Released in v2.2.2** (2026-12-13, release run #25, tag on `6b8dd11`): all 7 packages with checksums.
 
 **R-11** (`77b509b`):
 - SETUP has a **Route map** section: what the route button and **Route on map** show, how the app knows, shared
