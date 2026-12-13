@@ -12,7 +12,7 @@ They run on one computer, as two console apps or two services, or on two compute
 website elsewhere). A generated **website password** secures the link between them
 ([docs/WEBSITE-PASSWORD.md](docs/WEBSITE-PASSWORD.md)). How it's built: [docs/PLAN.md](docs/PLAN.md).
 
-**Status:** version 2.0, all 9 planned phases done. See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware
+**Status:** version 2.1 adds the route map: the repeaters a message went through, on a map (Phase 10). See [docs/STATUS.md](docs/STATUS.md) for progress, tested hardware
 and code size. Version 1.x was one program (`MeshCore.Host`); [docs/UPGRADE-1X.md](docs/UPGRADE-1X.md) brings its data over.
 
 **Installing it for real?** Download the package for your computer from

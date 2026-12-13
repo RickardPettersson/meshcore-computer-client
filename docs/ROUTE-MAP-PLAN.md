@@ -113,7 +113,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-07 ✅ (`b4e56bb`) | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
 | R-08 ✅ (`60211b1`) | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
 | R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
-| R-10 | Hands-on with the Heltec | Real channel messages show routes over your repeaters (only listening, nothing transmitted) |
+| R-10 | Hands-on with the Heltec: the owner runs 2.1 for a while, then the routes in its database are read (read-only) | Real channel messages show routes over your repeaters |
 | R-11 ✅ (`77b509b`) | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
 | R-12 *(later)* | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
 
@@ -306,6 +306,8 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 - The channel packets came at the very end. Whether they became stored messages with routes wasn't read before the
   scratch database was deleted, so flood routes over real repeaters are still unchecked.
 - To do: a run in a busy hour that reads the channel messages' routes before stopping.
+- Agreed instead (2026-12-13): release 2.1.0 with the route map, the owner upgrades and runs it as usual, and the
+  routes it stores are then read from its database, read-only.
 
 **R-11** (`77b509b`):
 - SETUP has a **Route map** section: what the route button and **Route on map** show, how the app knows, shared
