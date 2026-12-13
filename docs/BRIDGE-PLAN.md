@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-09 and B-11 done; B-10 waits for the owner's upgrade) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-09 and B-11 done; B-10's first run done, the owner sets it up on their own install next) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -399,6 +399,21 @@ upgrading it. Agreed for when it runs:
 - **Elsewhere:** the install guides (where the bridge's files are) and the README. PLAN's phase table and its
   configuration section are up to date.
 - Every anchor link in the changed pages was checked. The guides say the bridge comes in packages after v2.1.
+
+**B-10, first run** (2026-12-13, after the owner upgraded to 2.2.0 and freed the radio). The 2.2.0 package in a
+test folder (`C:\Tools\MeshCore-B10-test`, kept for the owner), on 127.0.0.1:25080–25083, with the bridge holding the
+Heltec over WiFi:
+- Linked and the radio connected within 2 s of starting the bridge. The API's handshake went through the bridge:
+  "Heltec V4.3 OLED, firmware v1.18.0 on bridge 'B-10 test'".
+- Live commands through the bridge: battery 147 ms, the radio's clock 18 ms. 76 contacts and 4 channels read. The
+  Device endpoint showed the bridge linked, version 2.2.0, round trip 0.3 ms; the website ran on top.
+- No messages or routes arrived in the first minutes. The owner then stopped the run to set the bridge up themselves,
+  so incoming traffic and recovery (restarting the bridge and the API) weren't tested here.
+- Found: run from inside `api\`, `MeshCore.Bridge api-password --stdin` and `MeshCore.Web api-password --stdin` wrote
+  their passwords into the API's `appsettings.json` (a program uses the current folder's settings file). Run from the
+  package's root it worked. SETUP now says to run from the root; the programs could refuse another program's file.
+- SETUP gained: the bridge with your own radio on one computer (`-Bridge -Radio`), the by-hand steps for Windows with
+  the firewall rule, and how to turn the bridge off again.
 
 **v2.2.0 released** (2026-12-13, release run #23, tag on `25c601f`): all 7 packages with checksums, each with `bridge/`.
 Next: B-10, once the owner has upgraded to 2.2.

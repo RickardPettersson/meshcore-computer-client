@@ -94,7 +94,7 @@ Options:
 | `-NoBrowser` | Doesn't open the browser |
 | `-PortOffset 10000` | Adds 10000 to all four ports (15080, 15443, 15081, 15082), for example to try 2.0 while 1.x still runs |
 | `-NewWebsitePassword` | Makes a new website password for both programs before starting them |
-| `-Bridge` | Also starts MeshCore.Bridge, the radio bridge: the bridge holds the radio (or the simulator) and the API takes it from the bridge, on this computer only (port 5083). The bridge password is set up like the website password. See [BRIDGE-PLAN.md](BRIDGE-PLAN.md). |
+| `-Bridge` | Also starts MeshCore.Bridge, the radio bridge: the bridge holds the radio (or the simulator) and the API takes it from the bridge, on this computer only (port 5083). The bridge password is set up like the website password. With `-Radio` the bridge holds that radio; your data and settings stay as they are. See [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api). |
 | `-NewBridgePassword` | With `-Bridge`: makes a new bridge password for the API and the bridge before starting them |
 | `-ThisComputerOnly` | Keeps the website on this computer: plain HTTP on 127.0.0.1, no HTTPS port for other devices |
 

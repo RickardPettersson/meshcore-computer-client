@@ -371,6 +371,11 @@ Below, the API's computer is `192.168.1.20`, the bridge's is `192.168.1.40`, and
 package on each computer, following its install guide ([Windows](install-windows.md), [Linux](install-linux.md),
 [macOS](install-macos.md)). Packages from version 2.2 have the bridge.
 
+**Run every command from the package's root folder** (the one with `start-platform.ps1` and the `api`, `web` and
+`bridge` folders), as written: `.\api\MeshCore.Api.exe …`, `.\bridge\MeshCore.Bridge.exe …`. A program uses the
+`appsettings.json` of the folder you're in if there is one, so run from inside `api`, the bridge would write its
+password into the API's settings.
+
 ### Try it on one computer (layout D)
 
 ```powershell
@@ -381,6 +386,22 @@ It starts all three programs. The bridge has the simulator (or the radio from `-
 bridge, on this computer only (`127.0.0.1:5083`, no HTTPS needed). It sets the bridge password up by itself, as it
 does the website password. On Linux and macOS: `./start-platform.sh --simulator --bridge`. More in
 [RUN-LOCAL.md](RUN-LOCAL.md).
+
+**With your own radio and data:** stop the programs if they run (the radio takes one connection), then in the folder of
+your install:
+
+```powershell
+.\start-platform.ps1 -Bridge -Radio 192.168.1.212:5000
+```
+
+Use your radio's address, or `-Radio COM11` for USB. It's your normal install: the same messages, users and website,
+only the radio now comes through the bridge. The website's Device page shows *Radio bridge* with the name, version and
+round trip. Nothing in your settings changes except the bridge password, which is added, so the next start without
+`-Bridge` talks to the radio directly again. Without `-Radio`, the bridge uses `Bridge:Radio:Connection` in
+`bridge\appsettings.json` (`auto`: a USB radio, found by itself).
+
+A WiFi radio can be reached from any computer, so this is also how to try the bridge before moving it: when it works
+here, set it up on two computers as below.
 
 ### Windows (services)
 
@@ -471,20 +492,58 @@ address only: use your router or another firewall.
 
 ### By hand (console apps, or a mix)
 
-The programs' own commands do the same, run as the user that runs the program.
+The programs' own commands do the same, run as the user that runs the program, from the package's root folder. Below
+for Windows; on Linux and macOS write `./api/MeshCore.Api` and `./bridge/MeshCore.Bridge`.
 
-On the API's computer:
-1. Make the password and turn the endpoint on: `./api/MeshCore.Api bridge-password --endpoint https://0.0.0.0:5083`.
-   It shows the password and the thumbprint. (Without `--endpoint`, set `Kestrel:Endpoints:Bridge:Url` and
-   `MeshCore:Connection` = `bridge` in `api/appsettings.json` yourself.)
-2. Start or restart the API.
+**On the API's computer:**
+1. Stop the API if it runs.
+2. Make the password and turn the endpoint on:
 
-On the bridge's computer:
-1. Set `Bridge:Radio:Connection` in `bridge/appsettings.json`.
-2. Give it the rest: `./bridge/MeshCore.Bridge api-password --api-url wss://192.168.1.20:5083 --thumbprint <thumbprint> --check`.
-3. Start `./bridge/MeshCore.Bridge`. It shows the link and the radio in its window.
+   ```powershell
+   .\api\MeshCore.Api.exe bridge-password --endpoint https://0.0.0.0:5083
+   ```
+
+   It sets `MeshCore:Connection` = `bridge` and `Kestrel:Endpoints:Bridge:Url` in `api\appsettings.json`, and shows
+   the bridge password and the API's thumbprint once. Keep the window open.
+3. Open port 5083 for the bridge's computer only. On Windows, in an Administrator PowerShell:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "MeshCore API for the radio bridge" -Group "MeshCore bridge" -Direction Inbound -Protocol TCP -LocalPort 5083 -RemoteAddress 192.168.1.40 -Action Allow
+   ```
+
+   (On Linux, the `ufw` line above.)
+4. Start the API and the website as before, e.g. `.\start-platform.ps1` (without `-Radio`: the radio comes through
+   the bridge now). Until the bridge links, the Device page says "Not linked".
+
+**On the bridge's computer:**
+1. Set your radio as `Bridge:Radio:Connection` in `bridge\appsettings.json`, e.g. `"192.168.1.212:5000"` or `"COM11"`.
+2. Give it the API's address, the thumbprint and the password:
+
+   ```powershell
+   .\bridge\MeshCore.Bridge.exe api-password --api-url wss://192.168.1.20:5083 --thumbprint <thumbprint> --check
+   ```
+
+   It asks for the password: paste it (nothing shows) and press Enter. `--check` asks the API whether it's right.
+3. Start it: `.\bridge\MeshCore.Bridge.exe`. Its window shows the link and the radio; Ctrl+C stops it. To start it
+   with the computer, install it as a service instead (Windows: `-Only bridge` above).
 
 The two sides can be on different systems: the Windows installer also shows the Linux command for the bridge.
+
+### Turn the bridge off again
+
+Give the API its radio back, and it talks to the radio directly, as before:
+- **Windows services:** on the API's computer `.\service\install-windows-service.ps1 -Radio 192.168.1.212:5000`, and
+  remove the firewall rule with `Remove-NetFirewallRule -Group "MeshCore bridge"`. On the bridge's computer
+  `.\service\install-windows-service.ps1 -Uninstall` removes its service (its settings stay).
+- **Linux:** set `MeshCore:Connection` in `/etc/meshcore-computer-client/api/appsettings.json` and `sudo systemctl
+  restart meshcore-api`. On the bridge's computer: `sudo systemctl disable --now meshcore-bridge`.
+- **macOS:** `./service/install-macos-service.sh --uninstall` on the bridge's Mac (it removes the LaunchAgents there; the folder stays). On the API's Mac,
+  set `MeshCore:Connection` in `api/appsettings.json` and run `./service/install-macos-service.sh` again.
+- **By hand:** stop the bridge, set `MeshCore:Connection` in `api\appsettings.json` to your radio, and restart the API
+  (or start it with `.\start-platform.ps1 -Radio …`).
+
+The bridge endpoint (`Kestrel:Endpoints:Bridge` in `api\appsettings.json`) can stay: it only lets the bridge in. To
+remove it too, delete that entry and restart the API.
 
 ### The bridge's settings
 

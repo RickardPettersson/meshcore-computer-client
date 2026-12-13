@@ -71,6 +71,7 @@ Coming from 1.x? The installer brings its data over: see [Upgrade from 1.x](UPGR
 The API on one computer and the website on another? See
 [Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere) (`-Only api` and `-Only web`).
 The radio next to another computer than the API? See [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api) (`-BridgeAddress` and `-Only bridge`).
+To try the bridge first on this computer with your own radio: `.\start-platform.ps1 -Bridge -Radio 192.168.1.212:5000`.
 
 ## 4. Update
 
