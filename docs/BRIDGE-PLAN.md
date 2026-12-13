@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-05 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-06 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -137,7 +137,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-03 ✅ (`ad981b8`) | `MeshCore.Bridge` program: radio connection (TCP, USB with auto-detect, simulator), the outbound WebSocket with reconnect and backoff, ping, `--status`, `--self-check`; refuses factory reset and private key export/import unless `Bridge:AllowCommands` lists them | Console bridge with the simulator connects to a test endpoint and passes frames both ways; a refused command gets a `refused` message and never reaches the radio |
 | B-04 ✅ (`9030dbf`) | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
 | B-05 ✅ (`d071be1`) | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
-| B-06 | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
+| B-06 ✅ (`4ac754f`) | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
 | B-07 | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
 | B-08 | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
 | B-09 | Service installers: `-Only bridge`, plus `-BridgeAddress` on `-Only api` (firewall 5083 for that address only); Linux `meshcore-bridge` unit and `configure-services.sh bridge-password` / `bridge-api-password`; macOS LaunchAgent; the release package gains `bridge/` | Install tests in CI: API and bridge on one runner as layout B, with the bridge's password and thumbprint |
@@ -273,6 +273,38 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
   link adds milliseconds, against the route map's 30 s matching window. Worth revisiting with the Kestrel step's
   buffering (§8).
 - All 586 tests pass.
+
+**B-06** (`4ac754f`):
+- **`MeshCore.Bridge api-password [--stdin] [--check] [--thumbprint <it>] [--file <settings>] | --status`**, like the
+  website's command. It stores the bridge password from `MeshCore.Api bridge-password` encrypted (`enc:v1:`) in the
+  bridge's settings, and the API's certificate thumbprint with it.
+  - On one computer: `MeshCore.Api bridge-password --quiet | MeshCore.Bridge api-password --stdin`.
+  - `--check` asks the API without linking: a plain HTTPS request with the password. The API answers "WebSocket
+    required" (400) only after accepting the password, so a running bridge's link isn't disturbed and nothing in the
+    audit log looks like a failed link.
+- **At startup** a plain `Bridge:Api:Password` in `appsettings.json` is encrypted in place, and an `enc:v1:` one is
+  decrypted, as the API and website do. The password must look like one: 32+ characters, no spaces.
+- **`Bridge:Api:CertificateThumbprint`** pins the API's own certificate, as the website does: only that certificate is
+  accepted.
+  - TLS fails before anything is sent, and the bridge says which thumbprint the API has and how to check it.
+  - Without a pin the normal checks apply, and a refused certificate is still reported with its thumbprint.
+- **New library `MeshCore.Settings`**, without the ASP.NET framework, so the self-contained bridge stays small.
+  - Moved from `MeshCore.Hosting` unchanged, in the same namespace: the settings-file writer, the protector and key
+    ring, and the password status check. The startup encryption moved too, now for any host builder.
+  - Added: the thumbprint helpers, which the website's pin now uses too.
+- **Tests (10):**
+  - the password stored encrypted, with the file's comments kept, and `--status`;
+  - bad passwords and thumbprints refused, with nothing saved;
+  - the startup encryption;
+  - a wrong thumbprint sends nothing (no request reaches the HTTPS test API) and names the API's;
+  - no thumbprint against the API's own certificate;
+  - linking over HTTPS with the right thumbprint, and `--check`.
+- **By hand:**
+  - The real API served its bridge endpoint over HTTPS. Its `bridge-password --quiet` was piped into the bridge's
+    `api-password --stdin --thumbprint`.
+  - A wrong thumbprint: the bridge said so and named the API's, and the API's audit log has no trace of the attempt.
+  - The right one: linked, and `/healthz` showed `Connected`/`Linked`.
+- All 596 tests pass.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
