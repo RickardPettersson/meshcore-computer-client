@@ -1,6 +1,6 @@
 # Plan: show a message's route on a map (Phase 10)
 
-*Written 2026-12-12 · Status: agreed (§7), first version done (R-09 and R-12 for later) · First version: R-01 to R-08, R-10, R-11*
+*Written 2026-12-12 · Status: agreed (§7), first version done, R-09 added (R-12 for later) · First version: R-01 to R-08, R-10, R-11*
 
 Tap a received message, or a contact, and see on a map which repeaters it went through: the sender, each repeater
 in order, and this radio, with distances and signal where known.
@@ -112,7 +112,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-06 ✅ (`707e29b`) | `RouteResolver` with candidates, the geographic choice and unknown hashes | Unit tests: a unique chain, a collision settled by distance, a hop over the limit, an unknown hash |
 | R-07 ✅ (`b4e56bb`) | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
 | R-08 ✅ (`60211b1`) | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
-| R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
+| R-09 ✅ (`c9b588a`) | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
 | R-10 ✅ | Hands-on with the Heltec: the owner runs 2.1 for a while, then the routes in its database are read (read-only) | Real channel messages show routes over your repeaters |
 | R-11 ✅ (`77b509b`) | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
 | R-12 *(later)* | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
@@ -325,6 +325,22 @@ only, no message text or positions:
 - `HeardNodes` is empty, as expected: the radio adds every node it hears as a contact (manual add is off), so nothing is
   "heard but not a contact". It fills only with manual add on, and with R-12.
 - Not covered: the 4 channel messages without a route, and the route maps as drawn on the website (not opened here).
+
+**R-09** (`c9b588a`): heard repeats of our own channel messages.
+- The radio hears a repeater flooding our message on (0x88) and drops it as already seen. `RouteMatcher.MessageSending`
+  registers a channel message before it's sent. Its repeats match by channel and "name: text", with a sender time
+  within a minute, since the client stamps the packet itself. An exact match to a received message wins over a sent
+  one; further repeats of the same bytes join for a minute, as received copies do.
+- The route answer has `sent: true`, and the route goes from this radio out through the repeaters and back.
+- On the website, our own messages get the route button ("Heard repeats on map"), shown live with the first repeat.
+  The page is "Heard repeats of your message", "Heard repeated 3 times, by …", with a tab per repeat named after the
+  repeater heard.
+- In the simulator, our channel messages come back repeated by Tower, by Hilltop (which shares its 1-byte ID with
+  Harbour, so the page shows Harbour "probably, or Hilltop RPT"), and by Ridge after Tower.
+- Tests: 4 matcher tests (order and copy numbers, name/text/time/channel rules, exact received matches winning, the
+  30-second wait, private and disabled sends); the API test follows a sent message's 3 repeats and the live event;
+  a website test opens the page. All 634 tests pass. Checked in the browser against the simulator.
+- Not yet seen with the Heltec: a real repeat of a message sent from the app.
 
 **R-11** (`77b509b`):
 - SETUP has a **Route map** section: what the route button and **Route on map** show, how the app knows, shared
