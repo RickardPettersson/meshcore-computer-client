@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01, B-02 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-03 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -134,7 +134,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 |---|---|---|
 | B-01 ✅ (`f2e5085`) | Move `SimulatedRadio` from `MeshCore.Api` to `MeshCore.Client` (or a small `MeshCore.Simulator` library), so the bridge can run it | The API's tests pass unchanged; the simulator has no ASP.NET dependency |
 | B-02 ✅ (`faeec09`) | Link protocol in a shared library (`MeshCore.Contracts` or a new `MeshCore.Link`): message types, framing, version check | Unit tests: round trip for every message, an unknown type and a newer version are refused |
-| B-03 | `MeshCore.Bridge` program: radio connection (TCP, USB with auto-detect, simulator), the outbound WebSocket with reconnect and backoff, ping, `--status`, `--self-check`; refuses factory reset and private key export/import unless `Bridge:AllowCommands` lists them | Console bridge with the simulator connects to a test endpoint and passes frames both ways; a refused command gets a `refused` message and never reaches the radio |
+| B-03 ✅ (`ad981b8`) | `MeshCore.Bridge` program: radio connection (TCP, USB with auto-detect, simulator), the outbound WebSocket with reconnect and backoff, ping, `--status`, `--self-check`; refuses factory reset and private key export/import unless `Bridge:AllowCommands` lists them | Console bridge with the simulator connects to a test endpoint and passes frames both ways; a refused command gets a `refused` message and never reaches the radio |
 | B-04 | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
 | B-05 | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
 | B-06 | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
@@ -169,6 +169,40 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
   - 20,000 random inputs that never throw and re-encode to the same bytes. This one found a frame time out of range
     that threw.
 - All 532 tests pass.
+
+**B-03** (`ad981b8`):
+- **A new console program, `MeshCore.Bridge`.** It holds the radio connection: WiFi/TCP, USB (named or found by
+  itself) or the simulator. It dials out to the API's bridge endpoint over a WebSocket, sending the bridge password
+  as HTTP Basic.
+- **The link (`LinkSession`):**
+  - It says hello, then opens and closes the radio when the API asks.
+  - It passes frames both ways. Each frame from the radio carries the time the bridge got it.
+  - It reports the radio opened, refused, dropped or taken over. A clean close from a WiFi radio counts as taken over,
+    as the API already treats it.
+  - It pings every 15 s; 3 intervals without an answer end the link.
+  - When the link ends, the radio closes, so the API always starts a clean session.
+  - A message it can't read, a text message or anything over 1,033 bytes ends the link with the matching WebSocket
+    close status.
+  - It ends a link by draining its sends and then closing properly. Cancelling a pending WebSocket receive would cut
+    the connection without a close, which a test caught.
+- **Refused commands:** factory reset (51) and private key export (23) and import (24) get a `refused` message and
+  never reach the radio, unless `Bridge:AllowCommands` names them. The log names the command, never the frame.
+- **Reconnecting:** after 1, 2, 5, 10 and 30 s, then 30 s again, and back to 1 s after a link that lasted a minute. It
+  says why in plain words: a wrong password, a blocked address, a bridge already connected, or the API unreachable.
+- **Settings are checked at start:** a valid radio address; plain `ws://`/`http://` only to this computer (anything
+  else would send the password unencrypted); a password set; only known names in `AllowCommands`.
+- **`--status`** prints what the running bridge saves to `data/status.json`: the link, the radio, the last error, and
+  whether the process still runs. **`--self-check`** checks a published build: serial ports, the link messages and the
+  simulator answering.
+- **Tests:** 28 in `MeshCore.Bridge.Tests`, against a stand-in API endpoint over real WebSockets on 127.0.0.1:
+  - frames both ways with the simulator;
+  - the three refused commands, and an allowed one getting through;
+  - the radio dropped, taken over or unreachable;
+  - a link drop and the redial, pings and a silent API;
+  - unreadable and oversized messages, and a wrong password;
+  - plus the guard, the settings, the status file and the self-check.
+- All 560 tests pass; the bridge tests passed 8 runs in a row in Release.
+- Not yet: the password command and certificate pinning (B-06), and the API's side of the link (B-04, B-05).
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
