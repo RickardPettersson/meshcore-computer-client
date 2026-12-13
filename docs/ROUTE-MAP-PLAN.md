@@ -114,7 +114,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-08 ✅ (`60211b1`) | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
 | R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
 | R-10 | Hands-on with the Heltec | Real channel messages show routes over your repeaters (only listening, nothing transmitted) |
-| R-11 | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
+| R-11 ✅ (`77b509b`) | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
 | R-12 *(later)* | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
 
 ### Results
@@ -306,6 +306,13 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 - The channel packets came at the very end. Whether they became stored messages with routes wasn't read before the
   scratch database was deleted, so flood routes over real repeaters are still unchecked.
 - To do: a run in a busy hour that reads the channel messages' routes before stopping.
+
+**R-11** (`77b509b`):
+- SETUP has a **Route map** section: what the route button and **Route on map** show, how the app knows, shared
+  repeater IDs and the best guess, where positions come from, what it can't show, storage and settings, and the debug
+  log line for checking that the radio hears anything.
+- README lists the route map under radio features, with its REST endpoints and `hasRoute`.
+- PROTOCOL already covered 0x88, raw packets and channel decryption (R-01, R-02).
 
 ## 6. Settings
 
