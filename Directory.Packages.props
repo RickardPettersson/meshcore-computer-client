@@ -25,6 +25,7 @@
     <PackageVersion Include="System.IO.Ports" Version="10.0.16" />
     <!-- Indirect, via JwtBearer / IdentityModel: 10.0.16 fixes CVE-2026-128145 (GHSA-jhxf-6qff-p2jg). -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <!-- Image upload: decode, resize and re-encode without metadata. MIT; Skia is Chrome's image engine. -->
     <PackageVersion Include="SkiaSharp" Version="3.119.4" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" />

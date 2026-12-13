@@ -44,6 +44,7 @@ public static class ApiServer
             .Validate(o => o.MaxHopKm is > 0 and <= 1000, "RouteMap:MaxHopKm must be between 0 and 1000.")
             .ValidateOnStart();
         builder.Services.AddSingleton<RouteMatcher>();
+        builder.Services.AddSingleton<AdvertListener>();
         builder.Services.AddSingleton<MeshCore.Api.RouteMap.RouteResolver>();
         builder.Services.AddSingleton<MeshCore.Api.RouteMap.RouteService>();
         builder.Services.AddHostedService<RouteRetentionService>();

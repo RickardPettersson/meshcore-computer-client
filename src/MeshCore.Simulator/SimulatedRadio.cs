@@ -6,6 +6,8 @@ using MeshCore.Client.Transport;
 using MeshCore.Protocol;
 using MeshCore.Protocol.Models;
 using Microsoft.Extensions.Logging;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Crypto.Signers;
 
 namespace MeshCore.Simulator;
 
@@ -29,12 +31,18 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
 {
     /// <param name="HashByte">Replaces the key's first byte, to give two repeaters the same 1-byte path hash.</param>
     /// <param name="Position">Latitude and longitude in micro-degrees; (0, 0) means none. Default: a few km apart, by seed.</param>
-    private sealed record Node(string Name, byte Seed, AdvertType Type, byte? HashByte = null, (int Lat, int Lon)? Position = null)
+    /// <param name="Signing">A real Ed25519 key, for a node whose adverts are signed (Valley); others have made-up keys.</param>
+    private sealed record Node(string Name, byte Seed, AdvertType Type, byte? HashByte = null, (int Lat, int Lon)? Position = null,
+        Ed25519PrivateKeyParameters? Signing = null)
     {
         public byte[] PublicKey
         {
             get
             {
+                if (Signing is not null)
+                {
+                    return Signing.GeneratePublicKey().GetEncoded();
+                }
                 var key = Key(Seed);
                 if (HashByte is { } first)
                 {
@@ -58,6 +66,12 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
     /// <summary>A repeater that isn't a contact, so its hash resolves to nothing.</summary>
     private static readonly Node Stranger = new("(not a contact)", 0x3F, AdvertType.Repeater);
 
+    /// <summary>
+    /// A repeater that isn't a contact either, but advertises with a real signature, so the app learns its name and place
+    /// from the overheard adverts (R-12). Its key starts with <c>b0</c>.
+    /// </summary>
+    private static readonly Node Valley = new("Valley RPT", 0xB0, AdvertType.Repeater, Position: (59_372_000, 17_985_000), Signing: SigningKeyStartingWith(0xB0));
+
     private static readonly Node[] Nodes = [Alice, Bob, Hilltop, Ridge, Harbour, Tower, Island];
 
     /// <summary>
@@ -67,7 +81,7 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
     private static readonly Dictionary<byte, Node[][]> Routes = new()
     {
         [Alice.Seed] = [[Ridge, Hilltop], [Harbour], [Stranger, Tower]],
-        [Bob.Seed] = [[Hilltop], [Tower, Island]],
+        [Bob.Seed] = [[Hilltop], [Tower, Island], [Valley, Tower]],
     };
 
     /// <summary>
@@ -414,6 +428,14 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
                 {
                     HearForeignChannel();
                 }
+                if (_tick % 3 == 1)
+                {
+                    HearValleyAdvert(forged: false);
+                }
+                if (_tick % 7 == 5)
+                {
+                    HearValleyAdvert(forged: true);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -489,6 +511,45 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
         }
         catch (OperationCanceledException)
         {
+        }
+    }
+
+    /// <summary>
+    /// Valley's advert, flooded through Tower: its name and position, signed with its key. Forged: the same key, a newer
+    /// time and a position far away, but a signature that doesn't match, which the app must ignore.
+    /// </summary>
+    private void HearValleyAdvert(bool forged)
+    {
+        var key = new MeshCore.Protocol.Models.PublicKey(Valley.PublicKey);
+        var at = DateTimeOffset.FromUnixTimeSeconds(Now + (forged ? 1 : 0));
+        var place = forged ? (51.5, -0.12) : (Valley.Location.Lat / 1e6, Valley.Location.Lon / 1e6);
+        var payload = AdvertPayload.Build(key, at, Valley.Type, place, Valley.Name, data =>
+        {
+            if (forged)
+            {
+                var junk = new byte[AdvertPayload.SignatureSize];
+                Random.Shared.NextBytes(junk);
+                return junk;
+            }
+            var signer = new Ed25519Signer();
+            signer.Init(true, Valley.Signing);
+            signer.BlockUpdate(data, 0, data.Length);
+            return signer.GenerateSignature();
+        });
+        var path = Tower.PublicKey[..1];
+        HearPacket(Header(PayloadType.Advert, RouteType.Flood), path, 1, payload, (byte)(sbyte)Random.Shared.Next(-20, 30));
+    }
+
+    /// <summary>A fixed Ed25519 key whose public key starts with <paramref name="first"/>, so the node's path hash is known.</summary>
+    private static Ed25519PrivateKeyParameters SigningKeyStartingWith(byte first)
+    {
+        for (var i = 0; ; i++)
+        {
+            var key = new Ed25519PrivateKeyParameters(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"meshcore-simulator-{first:x2}-{i}")));
+            if (key.GeneratePublicKey().GetEncoded()[0] == first)
+            {
+                return key;
+            }
         }
     }
 

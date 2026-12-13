@@ -158,8 +158,11 @@ received it. Private messages have no heard repeats: their copies can't be read.
   leave no doubt. A hop longer than `RouteMap:MaxHopKm` (100 km) is flagged: the real repeater may be one this radio
   has never heard.
 - **Where repeaters are** comes from their adverts: your contacts, and nodes heard advertising that you haven't added.
-  A repeater with no known location, or an ID no known repeater has, shows as a **dotted** gap. Once its advert is heard,
-  old routes fill in too.
+  The app also reads the adverts your radio overhears, so a repeater that never became a contact still gets its name
+  and place once it advertises. Only adverts whose signature checks out with the node's own key count (the same check
+  the radio makes); a forged one is ignored and logged as a warning, and an older advert can't move a node back. Such
+  nodes also appear among the nodes heard advertising (for **Add contact**). A repeater with no known location, or an
+  ID no known repeater has, shows as a **dotted** gap. Once its advert is heard, old routes fill in too.
 - **What it can't show:**
   - messages received before this version, or while the app wasn't connected to the radio (the radio only reports
     packets to a connected app);

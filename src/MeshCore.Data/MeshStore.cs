@@ -1,3 +1,4 @@
+using MeshCore.Protocol;
 using MeshCore.Protocol.Frames;
 using MeshCore.Protocol.Models;
 using Microsoft.EntityFrameworkCore;
@@ -199,6 +200,49 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
             var keep = db.HeardNodes.OrderByDescending(h => h.LastHeard).Take(MaxHeardNodes).Select(h => h.PublicKey);
             await db.HeardNodes.Where(h => !keep.Contains(h.PublicKey)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Saves a node from an advert the radio overheard (its signature already checked), for the route map: a repeater
+    /// that isn't a contact gets a name and a place. Contacts are left alone (the radio keeps them), and so is a node
+    /// whose stored advert is as new or newer, so an old advert sent again can't move it back.
+    /// </summary>
+    /// <param name="advertAt">When the node advertised, by its own clock.</param>
+    /// <returns>True when the node was added or updated.</returns>
+    public async Task<bool> SaveOverheardNodeAsync(
+        PublicKey key, AdvertType type, string? name, double? latitude, double? longitude, DateTimeOffset advertAt, DateTimeOffset heardAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        if (await db.Contacts.AnyAsync(c => c.PublicKey == key.Hex, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+        var row = await db.HeardNodes.FindAsync([key.Hex], cancellationToken).ConfigureAwait(false);
+        if (row is not null && row.LastAdvert >= advertAt)
+        {
+            return false;
+        }
+        if (row is null)
+        {
+            row = new HeardNodeEntity { PublicKey = key.Hex, Name = "", OutPathLength = PathLength.NoneValue, FirstHeard = heardAt };
+            db.HeardNodes.Add(row);
+        }
+        row.Name = name is { Length: > 0 } ? name : row.Name is { Length: > 0 } known ? known : key.Hex[..8];
+        row.Type = type;
+        row.Latitude = latitude ?? 0;
+        row.Longitude = longitude ?? 0;
+        row.LastAdvert = advertAt;
+        row.LastModified = heardAt;
+        row.LastHeard = heardAt;
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        if (await db.HeardNodes.CountAsync(cancellationToken).ConfigureAwait(false) > MaxHeardNodes)
+        {
+            var keep = db.HeardNodes.OrderByDescending(h => h.LastHeard).Take(MaxHeardNodes).Select(h => h.PublicKey);
+            await db.HeardNodes.Where(h => !keep.Contains(h.PublicKey)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+        return true;
     }
 
     /// <summary>Heard nodes that aren't contacts on the radio, most recently heard first.</summary>

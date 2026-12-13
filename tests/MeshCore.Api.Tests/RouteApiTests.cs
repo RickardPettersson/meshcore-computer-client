@@ -174,6 +174,41 @@ public class RouteApiTests
         };
     }
 
+    [Fact]
+    public async Task A_repeater_known_only_from_its_signed_adverts_shows_on_routes_with_its_place()
+    {
+        using var app = new ApiFactory { UseSimulator = true, SimulatorInterval = TimeSpan.FromMilliseconds(200) };
+        var admin = await app.AdminClientAsync();
+        await app.WaitForRadioAsync();
+
+        // Bob's messages also come Bob → Valley → Tower → us. Valley isn't a contact, but it advertises (R-12).
+        JsonElement valley = default;
+        await WaitAsync(async () =>
+        {
+            foreach (var m in (await Body(await admin.GetAsync("/api/v1/messages?channel=0&take=50"))).EnumerateArray())
+            {
+                if (m.GetProperty("hasRoute").GetBoolean() && m.GetProperty("senderName").GetString() == "Bob")
+                {
+                    var r = await Body(await admin.GetAsync($"/api/v1/messages/{m.GetProperty("id").GetInt64()}/route"));
+                    if (r.GetProperty("copies").EnumerateArray().FirstOrDefault(c => FirstHop(c) == "Valley RPT") is { ValueKind: JsonValueKind.Object } c)
+                    {
+                        valley = c.GetProperty("hops")[0];
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
+
+        var node = valley.GetProperty("node");
+        Assert.Equal("Certain", valley.GetProperty("certainty").GetString());
+        Assert.False(node.GetProperty("isContact").GetBoolean());
+        Assert.StartsWith("b0", node.GetProperty("publicKey").GetString(), StringComparison.Ordinal);
+        // The genuine position; the simulator's forged adverts (newer, elsewhere) never moved it.
+        Assert.Equal(59.372, node.GetProperty("latitude").GetDouble(), 6);
+        Assert.Equal(17.985, node.GetProperty("longitude").GetDouble(), 6);
+    }
+
     private static string? FirstHop(JsonElement copy) =>
         copy.GetProperty("hops").EnumerateArray().FirstOrDefault() is { ValueKind: JsonValueKind.Object } hop && hop.GetProperty("node").ValueKind == JsonValueKind.Object
             ? hop.GetProperty("node").GetProperty("name").GetString() : null;

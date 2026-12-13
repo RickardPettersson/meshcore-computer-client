@@ -24,7 +24,7 @@ public sealed class MessageEventArgs(MessageEntity message, bool isNew, bool has
 /// managed by <see cref="RadioConnectionService"/>, which attaches and detaches clients.
 /// </summary>
 /// <param name="routes">Links heard packets to messages for the route map; null leaves routes out (some tests).</param>
-public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger, RouteMatcher? routes = null) : IDisposable
+public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger, RouteMatcher? routes = null, AdvertListener? adverts = null) : IDisposable
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Lock _statusLock = new();
@@ -307,6 +307,10 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
                     if (await routes.HeardAsync(heard, SelfHash) is { } firstRouteOf && await store.GetMessageAsync(firstRouteOf) is { } routed)
                     {
                         Raise(routed, isNew: false, hasRoute: true); // its first copy came after the message
+                    }
+                    if (adverts is not null)
+                    {
+                        await adverts.HeardAsync(heard, Status.Self?.PublicKey); // repeaters that aren't contacts, for the route map
                     }
                     break;
                 case MessagesWaitingPush:

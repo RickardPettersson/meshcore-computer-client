@@ -104,15 +104,17 @@ public class SimulatorRouteTests
     }
 
     [Fact]
-    public async Task Hops_are_its_repeaters_or_one_unknown_one_and_some_use_two_byte_hashes()
+    public async Task Hops_are_its_repeaters_or_two_that_arent_contacts_and_some_use_two_byte_hashes()
     {
         var run = await Shared.Value;
         var repeaterKeys = run.Contacts.Where(c => c.Type == AdvertType.Repeater).Select(c => c.PublicKey.Hex).ToList();
         var hops = run.Copies.Where(c => c.Packet is not null).SelectMany(c => c.Packet!.HopHashes).ToList();
 
         Assert.NotEmpty(hops);
-        Assert.All(hops.Where(h => !h.StartsWith("3f", StringComparison.Ordinal)), h => Assert.Contains(repeaterKeys, k => k.StartsWith(h, StringComparison.Ordinal)));
+        Assert.All(hops.Where(h => !h.StartsWith("3f", StringComparison.Ordinal) && !h.StartsWith("b0", StringComparison.Ordinal)),
+            h => Assert.Contains(repeaterKeys, k => k.StartsWith(h, StringComparison.Ordinal)));
         Assert.Contains("3f", hops); // a repeater that isn't a contact: "unknown repeater (hash 3F)"
+        Assert.Contains("b0", hops); // Valley, not a contact either, but it advertises (R-12)
         Assert.Contains("50", hops); // Hilltop or Harbour: the route map has to choose
         Assert.Contains(run.Copies, c => c.Packet?.PathLength.HashSize == 2);
         Assert.DoesNotContain(hops, h => run.Contacts.Any(c => c.Type == AdvertType.Chat && c.PublicKey.Hex.StartsWith(h, StringComparison.Ordinal)));
@@ -142,6 +144,29 @@ public class SimulatorRouteTests
                 Assert.Contains(copies, c => c.Packet!.IsFlood && c.Packet.PathLength == message.PathLength);
             }
         }
+    }
+
+    [Fact]
+    public async Task Valley_advertises_with_a_real_signature_and_a_forger_doesnt()
+    {
+        var run = await Shared.Value;
+        var adverts = run.Copies.Where(c => c.Packet is { PayloadType: PayloadType.Advert })
+            .Select(c => AdvertPayload.TryParse(c.Packet!.Payload, out var a) ? a! : throw new InvalidOperationException("unreadable advert")).ToList();
+
+        Assert.All(adverts, a => Assert.StartsWith("b0", a.PublicKey.Hex, StringComparison.Ordinal));
+        Assert.DoesNotContain(run.Contacts, c => c.PublicKey == adverts[0].PublicKey); // not a contact
+        var genuine = adverts.Where(AdvertListener.SignatureHolds).ToList();
+        var forged = adverts.Where(a => !AdvertListener.SignatureHolds(a)).ToList();
+        Assert.NotEmpty(genuine);
+        Assert.NotEmpty(forged);
+        Assert.All(genuine, a =>
+        {
+            Assert.Equal("Valley RPT", a.Name);
+            Assert.Equal(AdvertType.Repeater, a.Type);
+            Assert.Equal(59.372, a.Latitude!.Value, 6);
+            Assert.Equal(17.985, a.Longitude!.Value, 6);
+        });
+        Assert.All(forged, a => Assert.Equal(51.5, a.Latitude!.Value, 6)); // the forger claims another place
     }
 
     [Fact]

@@ -237,6 +237,25 @@ message the radio delivered:
 Direct messages (`TXT_MSG`) can't be read this way: they're encrypted with a key shared by the two nodes, which only
 the radio has.
 
+### Adverts (`ADVERT`) — `AdvertPayload.cs`
+
+Adverts aren't encrypted, so the app reads every one the radio overhears and learns where repeaters are that it never
+added as contacts (`AdvertListener`, for the route map). Payload (`Mesh::createAdvert`, read in `Mesh::onRecvPacket`):
+
+| Bytes | Field |
+|---|---|
+| `[0..31]` | public key (Ed25519) |
+| `[32..35]` | timestamp, the node's clock (uint32 LE) |
+| `[36..99]` | signature (64) |
+| `[100..]` | app data, at most `MAX_ADVERT_DATA_SIZE` (32); the firmware cuts longer data to 32 before checking |
+
+- **App data** (`AdvertDataParser`): flags (1): low 4 bits the type (`1` chat, `2` repeater, `3` room, `4` sensor),
+  `0x10` a position, `0x20`/`0x40` feature 1/2, `0x80` a name · `[lat · lon]` int32 LE micro-degrees · `[feature 1]`
+  uint16 · `[feature 2]` uint16 · `[name]` the rest, no length or NUL.
+- **Signature:** Ed25519 over `public key · timestamp · app data` (as cut). The firmware drops an advert that doesn't
+  verify ("forged signature"); so does the app (BouncyCastle's `Ed25519Signer`). It also keeps only the newest
+  advert per node, by its timestamp, so a replayed old one can't move it.
+
 ## 4. Gotchas found in the source
 
 - `SYNC_NEXT_MESSAGE` **removes** the message from the radio's queue, so the app must save it itself.

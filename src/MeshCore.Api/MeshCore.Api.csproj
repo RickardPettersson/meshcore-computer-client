@@ -22,6 +22,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="BouncyCastle.Cryptography" /> <!-- Ed25519: checks the signatures of overheard adverts -->
     <PackageReference Include="SkiaSharp" />
     <!-- Linux/Raspberry Pi builds; Windows' native library comes with SkiaSharp itself. -->
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />

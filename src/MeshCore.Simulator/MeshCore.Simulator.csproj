@@ -9,4 +9,9 @@
     <ProjectReference Include="..\MeshCore.Client\MeshCore.Client.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Ed25519, for the signed adverts of its repeaters. -->
+    <PackageReference Include="BouncyCastle.Cryptography" />
+  </ItemGroup>
+
 </Project>
