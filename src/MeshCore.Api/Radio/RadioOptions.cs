@@ -7,9 +7,15 @@ public sealed class RadioOptions
 
     /// <summary>
     /// Radio address: <c>192.168.1.212:5000</c> (WiFi), <c>COM11</c> (USB), <c>auto</c> to probe USB ports,
-    /// or <c>simulator</c> for a pretend radio (demos and development; nothing is transmitted).
+    /// <c>simulator</c> for a pretend radio (demos and development; nothing is transmitted), or <c>bridge</c> for the
+    /// radio behind the radio bridge (MeshCore.Bridge, docs/BRIDGE-PLAN.md).
     /// </summary>
     public string Connection { get; set; } = "auto";
+
+    /// <summary>With <c>Connection = "bridge"</c>: how long opening the radio waits for a bridge to link.</summary>
+    public TimeSpan WaitForBridge { get; set; } = TimeSpan.FromSeconds(10);
+
+    public bool IsBridge => string.Equals(Connection?.Trim(), Bridge.BridgeRadioEndpoint.Name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Name sent to the radio in <c>CMD_APP_START</c>.</summary>
     public string AppName { get; set; } = "MeshCoreComputerClient";

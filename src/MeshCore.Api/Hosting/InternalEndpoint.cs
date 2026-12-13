@@ -18,6 +18,9 @@ public static class EndpointBinding
     /// <summary>The radio bridge's endpoint (Phase 11). Listened on only when set.</summary>
     public const string BridgeUrlKey = "Kestrel:Endpoints:Bridge:Url";
 
+    /// <summary>With <c>MeshCore:Connection = bridge</c> and no bridge endpoint set: the bridge on this computer.</summary>
+    public const string DefaultBridgeUrl = "http://127.0.0.1:5083";
+
     /// <summary><c>Api:LocalEndpoint:Enabled</c> (default true): false leaves the scripts' port out altogether.</summary>
     public const string LocalEnabledKey = "Api:LocalEndpoint:Enabled";
 

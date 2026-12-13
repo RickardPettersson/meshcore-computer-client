@@ -25,7 +25,16 @@ public sealed class SiteFactory : IDisposable
     /// <summary>How often the simulator receives a message (default: once an hour, so never during a test).</summary>
     internal TimeSpan SimulatorInterval { get; init; } = TimeSpan.FromHours(1);
 
-    public ApiFactory Api => _api ??= new ApiFactory { Radio = Radio, ImageHost = ImageHost, Settings = Settings, UseSimulator = UseSimulator, SimulatorInterval = SimulatorInterval };
+    /// <summary>The radio behind a radio bridge (see <see cref="ApiFactory.ViaBridge"/>).</summary>
+    internal bool ViaBridge { get; init; } = TestBridge.FromEnvironment;
+
+    internal string[] BridgeAllowCommands { get; init; } = TestBridge.AllDangerousCommands;
+
+    public ApiFactory Api => _api ??= new ApiFactory
+    {
+        Radio = Radio, ImageHost = ImageHost, Settings = Settings, UseSimulator = UseSimulator, SimulatorInterval = SimulatorInterval,
+        ViaBridge = ViaBridge, BridgeAllowCommands = BridgeAllowCommands,
+    };
 
     public WebOnlyFactory Web => _web ??= new WebOnlyFactory(Api) { Settings = Settings };
 

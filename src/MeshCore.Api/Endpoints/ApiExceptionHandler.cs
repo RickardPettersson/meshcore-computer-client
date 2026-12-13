@@ -28,6 +28,7 @@ internal sealed partial class ApiExceptionHandler(IProblemDetailsService problem
             FormatException => (StatusCodes.Status400BadRequest, "Invalid request"),
             Images.ImageHostException => (StatusCodes.Status502BadGateway, "Image host failed"),
             MeshCoreDisconnectedException => (StatusCodes.Status503ServiceUnavailable, "Radio not connected"),
+            MeshCoreRefusedException => (StatusCodes.Status403Forbidden, ProblemTitles.TurnedOffAtBridge),
             MeshCoreTimeoutException => (StatusCodes.Status504GatewayTimeout, "Radio did not answer"),
             MeshCoreCommandException { IsDisabled: true } => (StatusCodes.Status501NotImplemented, "Disabled on this radio"),
             MeshCoreCommandException c => c.Error switch

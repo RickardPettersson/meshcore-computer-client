@@ -47,6 +47,12 @@ public sealed partial class ApiProgram
             {
                 throw new SettingsException(problem);
             }
+            // The radio through the bridge: its endpoint is on, on this computer unless the settings say otherwise.
+            if (string.Equals(builder.Configuration["MeshCore:Connection"]?.Trim(), BridgeRadioEndpoint.Name, StringComparison.OrdinalIgnoreCase)
+                && !EndpointBinding.BridgeEnabled(builder.Configuration))
+            {
+                builder.Configuration[EndpointBinding.BridgeUrlKey] = EndpointBinding.DefaultBridgeUrl;
+            }
             // Scripts' port on this computer only; the website's port on the network only over HTTPS (S-15).
             if (EndpointBinding.Problem(builder.Configuration) is { } binding)
             {

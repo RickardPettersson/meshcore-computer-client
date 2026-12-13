@@ -24,8 +24,10 @@ public sealed class BridgeEndpointTests : IDisposable
     /// <summary>A password long enough for the API (tests only), different from the website's.</summary>
     public const string BridgePassword = "test-bridge-password-0123456789abcdefgh";
 
+    // These tests connect bridges themselves, so never the suite's test bridge (ViaBridge).
     private readonly ApiFactory app = new()
     {
+        ViaBridge = false,
         Settings = [("Api:Bridge:Password", BridgePassword), ("Api:Bridge:HelloTimeout", "00:00:00.500")],
     };
 
@@ -220,7 +222,7 @@ public sealed class BridgeEndpointTests : IDisposable
     [Fact]
     public async Task Without_a_bridge_password_the_endpoint_says_it_isnt_set_up()
     {
-        using var plain = new ApiFactory();
+        using var plain = new ApiFactory { ViaBridge = false };
         var client = new HttpClient(plain.Server.CreateHandler(http => ApiFactory.ArriveOn(http, ApiEndpointKind.Bridge)))
             { BaseAddress = new Uri("http://localhost") };
         client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", Basic(""));

@@ -16,7 +16,8 @@ public sealed partial class RadioConnectionService(
     IOptions<RadioOptions> options,
     ILoggerFactory loggerFactory,
     TimeProvider time,
-    ILogger<RadioConnectionService> logger) : BackgroundService
+    ILogger<RadioConnectionService> logger,
+    Bridge.BridgeLinkHost? bridges = null) : BackgroundService
 {
     private readonly RadioOptions _options = options.Value;
 
@@ -28,9 +29,11 @@ public sealed partial class RadioConnectionService(
         MeshCoreEndpoint? endpoint = null;
         if (!string.Equals(_options.Connection, "auto", StringComparison.OrdinalIgnoreCase))
         {
-            endpoint = string.Equals(_options.Connection, SimulatorEndpoint.Name, StringComparison.OrdinalIgnoreCase)
-                ? new SimulatorEndpoint(_options.SimulatorMessageInterval)
-                : MeshCoreEndpoint.Parse(_options.Connection);
+            endpoint = _options.IsBridge ? new Bridge.BridgeRadioEndpoint(
+                    bridges ?? throw new InvalidOperationException("MeshCore:Connection is bridge, but the bridge link isn't set up."), _options.WaitForBridge)
+                : string.Equals(_options.Connection, SimulatorEndpoint.Name, StringComparison.OrdinalIgnoreCase)
+                    ? new SimulatorEndpoint(_options.SimulatorMessageInterval)
+                    : MeshCoreEndpoint.Parse(_options.Connection);
         }
         var description = endpoint?.ToString() ?? "USB (auto-detect)";
         var failures = 0;
@@ -89,6 +92,10 @@ public sealed partial class RadioConnectionService(
             {
                 client = new MeshCoreClient(TransportFactory(endpoint), clientOptions, loggerFactory.CreateLogger<MeshCoreClient>());
                 await client.ConnectAsync(stoppingToken);
+                if (endpoint is Bridge.BridgeRadioEndpoint)
+                {
+                    description = client.TransportDescription; // which bridge, and its radio
+                }
             }
 
             var lost = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -122,7 +129,7 @@ public sealed partial class RadioConnectionService(
         {
             return new Outcome(true, false, null);
         }
-        catch (Exception ex) when (ex is MeshCoreException or IOException or SocketException or UnauthorizedAccessException or FormatException)
+        catch (Exception ex) when (ex is MeshCoreException or IOException or SocketException or UnauthorizedAccessException or FormatException or TimeoutException)
         {
             return Classify(ex, connectedAt);
         }

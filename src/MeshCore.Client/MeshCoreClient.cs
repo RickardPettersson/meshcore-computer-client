@@ -49,6 +49,17 @@ public sealed partial class MeshCoreClient : IAsyncDisposable
         _transport = transport;
         _options = options ?? new MeshCoreClientOptions();
         _logger = logger ?? (ILogger)NullLogger.Instance;
+        if (transport is ICommandRefusingTransport refusing)
+        {
+            // Refused before it reached the radio (the radio bridge): fail that command at once, with a clear error.
+            refusing.CommandRefused += (_, e) =>
+            {
+                if (Volatile.Read(ref _pending) is { } pending && pending.Command == e.Command)
+                {
+                    pending.Fail(new MeshCoreRefusedException(e.Command, e.Name));
+                }
+            };
+        }
     }
 
     /// <summary>Unsolicited notifications (adverts, ACKs, messages waiting, …).</summary>
@@ -222,6 +233,11 @@ public sealed partial class MeshCoreClient : IAsyncDisposable
             LogSending(pending.Command, command.Length);
             await _transport.SendAsync(command, cancellationToken).ConfigureAwait(false);
 
+            // A link in front of the radio (the radio bridge) adds its round trip, so a slow link isn't taken for a silent radio.
+            if (_transport is ITransportLatency latency)
+            {
+                timeout += latency.ExtraDelay;
+            }
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(timeout);
             try

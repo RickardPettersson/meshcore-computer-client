@@ -103,6 +103,36 @@ public sealed partial class BridgeLinkHost(Microsoft.Extensions.Options.IOptions
     /// <summary>A bridge connected (the argument) or left (null).</summary>
     public event EventHandler<BridgeConnection?>? Changed;
 
+    /// <summary>Waits up to <paramref name="timeout"/> for a bridge to link; null if none did.</summary>
+    public async Task<BridgeConnection?> WaitForBridgeAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var linked = new TaskCompletionSource<BridgeConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(object? sender, BridgeConnection? c)
+        {
+            if (c is not null)
+            {
+                linked.TrySetResult(c);
+            }
+        }
+        Changed += OnChanged;
+        try
+        {
+            if (Current is { } now)
+            {
+                return now;
+            }
+            return await linked.Task.WaitAsync(timeout, time, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            Changed -= OnChanged;
+        }
+    }
+
     /// <summary>Takes the one bridge slot; false (with who holds it) when another bridge has it.</summary>
     public bool TryReserve(IPAddress from, out IPAddress? heldBy)
     {

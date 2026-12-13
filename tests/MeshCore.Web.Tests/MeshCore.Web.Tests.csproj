@@ -7,12 +7,14 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MeshCore.Api\MeshCore.Api.csproj" />
     <ProjectReference Include="..\..\src\MeshCore.Web\MeshCore.Web.csproj" />
+    <ProjectReference Include="..\..\src\MeshCore.Bridge\MeshCore.Bridge.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Mono.Cecil" />
     <Compile Include="..\MeshCore.Client.Tests\FakeRadio.cs" Link="FakeRadio.cs" />
     <Compile Include="..\MeshCore.Api.Tests\ApiFactory.cs" Link="ApiFactory.cs" />
+    <Compile Include="..\MeshCore.Api.Tests\TestBridge.cs" Link="TestBridge.cs" />
     <Compile Include="..\MeshCore.Api.Tests\TestPhotos.cs" Link="TestPhotos.cs" />
     <Using Include="MeshCore.Contracts" />
     <Using Include="MeshCore.Api.Tests" />

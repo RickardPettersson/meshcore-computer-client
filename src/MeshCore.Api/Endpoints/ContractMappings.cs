@@ -30,6 +30,14 @@ public static class ContractMappings
             s.Device is { } d ? new HardwareResponse(d.Model, d.FirmwareVersion, d.FirmwareBuildDate, d.FirmwareVersionCode, d.MaxContacts, d.MaxChannels) : null);
     }
 
+    extension(BridgeResponse)
+    {
+        public static BridgeResponse From(Bridge.BridgeConnection? c) => c is null
+            ? new BridgeResponse(false, null, null, null, null, null, null)
+            : new BridgeResponse(true, c.Hello.BridgeName, c.Hello.BridgeVersion, c.Hello.Radio, c.RemoteAddress.ToString(), c.ConnectedAt,
+                c.Link.RoundTrip?.TotalMilliseconds);
+    }
+
     extension(ContactResponse)
     {
         public static ContactResponse From(ContactEntity c)

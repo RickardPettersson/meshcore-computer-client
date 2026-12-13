@@ -52,6 +52,11 @@ public sealed partial class DeviceController
             FlashError("This firmware was built without private key export.");
             return RedirectToAction(nameof(Settings));
         }
+        catch (ApiException ex) when (IsTurnedOffAtBridge(ex))
+        {
+            FlashError(ex.Message); // says how to allow it at the bridge
+            return RedirectToAction(nameof(Settings));
+        }
     }
 
     [HttpPost, Authorize(AuthPolicies.Admin)]
@@ -65,12 +70,16 @@ public sealed partial class DeviceController
             await save();
             Flash(success);
         }
-        catch (ApiException ex) when (ex.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.NotImplemented)
+        catch (ApiException ex) when (ex.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.NotImplemented || IsTurnedOffAtBridge(ex))
         {
             FlashError(ex.Status == HttpStatusCode.NotImplemented ? "This firmware doesn't support that." : ex.Message);
         }
         return RedirectToAction(nameof(Settings));
     }
+
+    /// <summary>The radio bridge refused the command (factory reset, private key export/import): not the user's rights.</summary>
+    private static bool IsTurnedOffAtBridge(ApiException ex) =>
+        ex.Status == HttpStatusCode.Forbidden && ex.Title == ProblemTitles.TurnedOffAtBridge;
 
     private async Task<NodeSettingsViewModel> SettingsModelAsync(string? privateKey, CancellationToken ct)
     {

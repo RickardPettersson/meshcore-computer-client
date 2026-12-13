@@ -48,9 +48,24 @@ public sealed record PreferencesResponse(bool ManualAddContacts, int AdvertLocat
 public sealed record HardwareResponse(
     string? Model, string? FirmwareVersion, string? FirmwareBuildDate, int FirmwareVersionCode, int? MaxContacts, int? MaxChannels);
 
+/// <param name="Bridge">With <c>MeshCore:Connection = bridge</c>: the radio bridge; null otherwise.</param>
 public sealed record DeviceResponse(
     RadioState State, string Endpoint, DateTimeOffset? ConnectedSince, string? LastError, DateTimeOffset? NextAttempt,
-    NodeResponse? Node, HardwareResponse? Hardware);
+    NodeResponse? Node, HardwareResponse? Hardware, BridgeResponse? Bridge = null);
+
+/// <summary>The radio bridge the API reaches the radio through (Phase 11).</summary>
+/// <param name="Linked">False while no bridge is connected; the other fields are then empty.</param>
+/// <param name="Radio">How the bridge reaches the radio, e.g. <c>192.168.1.212:5000</c> or <c>COM11</c>.</param>
+/// <param name="RoundTripMs">The link's last measured round trip.</param>
+public sealed record BridgeResponse(bool Linked, string? Name, string? Version, string? Radio, string? Address,
+    DateTimeOffset? LinkedSince, double? RoundTripMs);
+
+/// <summary>Problem titles the website recognises.</summary>
+public static class ProblemTitles
+{
+    /// <summary>403: the radio bridge refused the command (factory reset, private key export/import); the detail says how to allow it.</summary>
+    public const string TurnedOffAtBridge = "Turned off at the radio bridge";
+}
 
 /// <param name="Percent">Estimated charge from the voltage (3.0 V = 0%, 4.2 V = 100%, as in the MeshCore apps), 0–100; null without a reading.</param>
 public sealed record BatteryResponse(int Millivolts, double Volts, uint? StorageUsedKb, uint? StorageTotalKb, int? Percent = null);

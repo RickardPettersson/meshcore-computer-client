@@ -24,6 +24,20 @@
                     <dt class="col-5">State</dt><dd class="col-7">@d.State</dd>
                     <dt class="col-5">Address</dt><dd class="col-7 app-mono">@d.Endpoint</dd>
                     <dt class="col-5">Connected since</dt><dd class="col-7"><partial name="_Time" model="d.ConnectedSince" /></dd>
+                    @if (d.Bridge is { } bridge)
+                    {
+                        <dt class="col-5">Radio bridge</dt>
+                        @if (bridge.Linked)
+                        {
+                            <dd class="col-7" data-bridge="linked">@bridge.Name <span class="text-body-secondary small">(version @bridge.Version, from <span class="app-mono">@bridge.Address</span>)</span></dd>
+                            <dt class="col-5">Bridge's radio</dt><dd class="col-7 app-mono">@bridge.Radio</dd>
+                            <dt class="col-5">Linked since</dt><dd class="col-7"><partial name="_Time" model="bridge.LinkedSince" />@if (bridge.RoundTripMs is { } rtt) {<span class="text-body-secondary small"> · round trip @rtt.ToString("0") ms</span>}</dd>
+                        }
+                        else
+                        {
+                            <dd class="col-7 text-warning" data-bridge="not-linked">Not linked. Start MeshCore.Bridge next to the radio.</dd>
+                        }
+                    }
                     @if (d.LastError is { } err)
                     {
                         <dt class="col-5">Last error</dt><dd class="col-7 text-danger">@err</dd>

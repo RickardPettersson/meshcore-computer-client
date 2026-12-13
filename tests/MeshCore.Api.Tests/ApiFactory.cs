@@ -94,6 +94,18 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
     /// <summary>Use the built-in radio simulator instead of <see cref="Radio"/> (no chatter during tests).</summary>
     internal bool UseSimulator { get; init; }
 
+    /// <summary>
+    /// The radio behind a radio bridge (B-05): <c>MeshCore:Connection = bridge</c>, and the test radio at the far end of a
+    /// real bridge link. Default: the <c>MESHCORE_TESTS_VIA_BRIDGE</c> environment variable, so the whole suite can run this way.
+    /// </summary>
+    internal bool ViaBridge { get; init; } = TestBridge.FromEnvironment;
+
+    /// <summary>With <see cref="ViaBridge"/>: what the bridge lets through (default: everything, so the suite runs unchanged).</summary>
+    internal string[] BridgeAllowCommands { get; init; } = TestBridge.AllDangerousCommands;
+
+    private readonly Lock _bridgeGate = new();
+    private Task<TestBridge>? _bridge;
+
     /// <summary>How often the simulator receives a message (default: once an hour, so never during a test).</summary>
     internal TimeSpan SimulatorInterval { get; init; } = TimeSpan.FromHours(1);
 
@@ -101,7 +113,7 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("MeshCore:DataDirectory", _dataDir);
-        builder.UseSetting("MeshCore:Connection", "192.0.2.1:5000");
+        builder.UseSetting("MeshCore:Connection", ViaBridge ? "bridge" : "192.0.2.1:5000");
         builder.UseSetting("MeshCore:ConsoleChat", "false");
         builder.UseSetting("MeshCore:ReconnectDelays:0", "00:00:00.200");
         builder.UseSetting("Web:Https:Enabled", "false"); // no certificates needed in memory
@@ -119,9 +131,22 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
             services.AddSingleton(sp =>
             {
                 var service = ActivatorUtilities.CreateInstance<RadioConnectionService>(sp);
-                service.TransportFactory = _ => UseSimulator
+                ITransport TestRadio() => UseSimulator
                     ? new SimulatedRadio(SimulatorInterval, TimeProvider.System)
                     : Radio ?? (ITransport)new UnreachableTransport();
+                service.TransportFactory = endpoint =>
+                {
+                    if (endpoint is not MeshCore.Api.Bridge.BridgeRadioEndpoint)
+                    {
+                        return TestRadio();
+                    }
+                    lock (_bridgeGate)
+                    {
+                        // One bridge link for the factory's life; RemoteTransport waits for it to say hello.
+                        _bridge ??= TestBridge.StartAsync(sp.GetRequiredService<MeshCore.Api.Bridge.BridgeLinkHost>(), TestRadio, BridgeAllowCommands);
+                    }
+                    return endpoint.CreateTransport();
+                };
                 return service;
             });
             services.PostConfigure<RadioOptions>(o => o.ReconnectDelays = [TimeSpan.FromMilliseconds(200)]);
@@ -163,6 +188,10 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
 
     protected override void Dispose(bool disposing)
     {
+        if (disposing && _bridge is { IsCompletedSuccessfully: true } bridge)
+        {
+            bridge.Result.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
         base.Dispose(disposing);
         try
         {

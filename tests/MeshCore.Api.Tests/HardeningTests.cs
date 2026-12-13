@@ -87,7 +87,9 @@ public sealed class HardeningTests : IDisposable
         Assert.DoesNotContain("not-a-token", audit, StringComparison.Ordinal);
         Assert.DoesNotContain("wrong password here", audit, StringComparison.Ordinal);
         Assert.DoesNotContain(ApiFactory.WebsitePassword, audit, StringComparison.Ordinal);
-        Assert.DoesNotContain("radio", audit, StringComparison.OrdinalIgnoreCase); // only security events
+        // Only security events. A radio bridge linking is one (it controls the radio); nothing else about the radio is.
+        var withoutBridgeLinks = string.Join('\n', audit.Split('\n').Where(l => !l.Contains("Radio bridge link", StringComparison.Ordinal)));
+        Assert.DoesNotContain("radio", withoutBridgeLinks, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The audit log, once it has all of <paramref name="expected"/> (or after 5 seconds, for the asserts to say what's missing).</summary>

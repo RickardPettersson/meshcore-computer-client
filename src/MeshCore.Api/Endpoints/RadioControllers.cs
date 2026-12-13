@@ -11,11 +11,14 @@ namespace MeshCore.Api.Endpoints;
 [ApiController]
 [Route("api/v1/device")]
 [Tags("Device")]
-public sealed class DeviceController(MeshRadio radio, TimeProvider time) : ControllerBase
+public sealed class DeviceController(MeshRadio radio, TimeProvider time, Bridge.BridgeLinkHost bridges,
+    Microsoft.Extensions.Options.IOptions<RadioOptions> radioOptions) : ControllerBase
 {
-    /// <summary>Connection state, node identity, radio settings and hardware. Works while disconnected too.</summary>
+    /// <summary>Connection state, node identity, radio settings and hardware, and the radio bridge when used. Works while disconnected too.</summary>
     [HttpGet]
-    public DeviceResponse Get() => DeviceResponse.From(radio.Status);
+    public DeviceResponse Get() => radioOptions.Value.IsBridge
+        ? DeviceResponse.From(radio.Status) with { Bridge = BridgeResponse.From(bridges.Current) }
+        : DeviceResponse.From(radio.Status);
 
     [HttpGet("battery")]
     public async Task<BatteryResponse> Battery(CancellationToken ct)

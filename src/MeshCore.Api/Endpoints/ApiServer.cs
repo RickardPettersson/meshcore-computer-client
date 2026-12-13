@@ -96,7 +96,11 @@ public static class ApiServer
         }
 
         // Minimal, unauthenticated liveness probe; details are behind GET /api/v1/device.
-        var health = app.MapGet("/healthz", (MeshRadio radio) => Results.Ok(new { radio.Status.State }))
+        // With the radio behind a bridge, also whether the bridge is linked (no names: this is unauthenticated).
+        var health = app.MapGet("/healthz", (MeshRadio radio, Microsoft.Extensions.Options.IOptions<RadioOptions> options, BridgeLinkHost bridges) =>
+                options.Value.IsBridge
+                    ? Results.Ok(new { radio.Status.State, Bridge = bridges.Current is null ? "NotLinked" : "Linked" })
+                    : Results.Ok(new { radio.Status.State }))
             .AllowAnonymous()
             .ExcludeFromDescription();
         return new ApiEndpoints(controllers, hub, health);

@@ -3,6 +3,7 @@
   <!-- The API program's tests: REST API, sign-in, radio, store, images and the live-update hub (S-08). -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\MeshCore.Api\MeshCore.Api.csproj" />
+    <ProjectReference Include="..\..\src\MeshCore.Bridge\MeshCore.Bridge.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />

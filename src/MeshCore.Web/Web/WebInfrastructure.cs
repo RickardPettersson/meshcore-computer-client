@@ -131,7 +131,7 @@ public sealed class ApiErrorFilter(ITempDataDictionaryFactory tempData) : IAsync
                 tempData.GetTempData(http)["Error"] = "Your session has ended. Please sign in again.";
                 context.Result = new RedirectToActionResult("Login", "Account", new { returnUrl = http.Request.Path + http.Request.QueryString });
                 break;
-            case HttpStatusCode.Forbidden:
+            case HttpStatusCode.Forbidden when api.Title != ProblemTitles.TurnedOffAtBridge:
                 context.Result = new RedirectToActionResult("AccessDenied", "Account", null);
                 break;
             default:

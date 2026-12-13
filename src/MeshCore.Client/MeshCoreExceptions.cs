@@ -80,3 +80,34 @@ public class MeshCoreDisconnectedException : MeshCoreException
     {
     }
 }
+
+/// <summary>
+/// Something between this program and the radio refused the command before it reached the radio: the radio bridge,
+/// which turns off factory reset and private key export/import unless its own settings allow them.
+/// </summary>
+public class MeshCoreRefusedException : MeshCoreException
+{
+    public MeshCoreRefusedException()
+    {
+    }
+
+    public MeshCoreRefusedException(string message) : base(message)
+    {
+    }
+
+    public MeshCoreRefusedException(string message, Exception innerException) : base(message, innerException)
+    {
+    }
+
+    public MeshCoreRefusedException(CommandCode command, string name)
+        : base($"{name} is turned off at the radio bridge. To allow it, add \"{name}\" to Bridge:AllowCommands in the bridge's settings and restart the bridge.")
+    {
+        Command = command;
+        Name = name;
+    }
+
+    public CommandCode Command { get; }
+
+    /// <summary>The command's name as used in <c>Bridge:AllowCommands</c>.</summary>
+    public string Name { get; } = "";
+}
