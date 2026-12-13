@@ -48,7 +48,7 @@ Restart that program (or its service, `meshcore-api` / `meshcore-web`) after cha
 | `Kestrel:Endpoints:Internal:Url` | REST API for the website, default `http://127.0.0.1:5082`. On the network only over HTTPS: see [Two computers](#two-computers-the-api-with-the-radio-the-website-elsewhere). |
 | `Api:Website:Password` | The website password, encrypted (`enc:v1:…`). Set by the installers or `MeshCore.Api website-password` ([WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md)). |
 | `BatteryLog` | Battery history of "my devices": `Enabled`, `Interval` (`01:00:00`), `Retention` (`90.00:00:00`). See [Battery history](#battery-history). |
-| `RouteMap` | Routes of received messages (the repeaters each one went through), for the route map: `Enabled` (`true`), `Retention` (`90.00:00:00`; the messages themselves stay), `MaxHopKm` (`100`: the longest hop accepted when repeaters share a path hash). |
+| `RouteMap` | Routes of received messages (the repeaters each one went through), for the [route map](#route-map): `Enabled` (`true`), `Retention` (`90.00:00:00`; the messages themselves stay), `MaxHopKm` (`100`: the longest hop accepted when repeaters share a path hash). |
 | `Images` | Photo sharing in chats: `Enabled`, `DefaultExpiry` (`1h`, `12h`, `24h`, `72h` or `keep`), `MaxDimension` (1600 px). See [Images](#images). |
 
 **Website** (`web/appsettings.json`):
@@ -134,6 +134,38 @@ photo itself can't travel over the radio; the link does, and the recipient opens
   message or private channel.
 - **Rules:** the hosts' own rules apply (for example, no commercial use of Catbox). Each user can upload 20 photos per 10 minutes.
 - **Turn it off:** set `Images:Enabled` to `false`.
+
+## Route map
+
+Received messages that came through repeaters get a small **route** button (a signpost) in their chat bubble. It opens a
+map: the sender, each repeater numbered in order, and this radio, with a list of the same steps and the distance of each
+hop beside it. A contact's page has **Route on map** for the route your radio uses to reach it.
+
+- **How it knows:** the radio tells the app about every packet it hears, and a flooded packet carries the ID of each
+  repeater it passed. Each copy heard is a separate tab ("Heard 3 times"), with the last hop's signal. Channel messages
+  are matched to their copies exactly (the app decrypts the copy with the channel's key); private messages by sender and
+  time.
+- **Repeater IDs are short.** By default an ID is the first byte of the repeater's public key, so several repeaters can
+  share one. The map then shows its best guess, the chain with the shortest total distance, as a **dashed** line, and
+  marks it "probably", with the others listed beside it. Senders that use 2- or 3-byte IDs (the "path hash mode" setting)
+  leave no doubt. A hop longer than `RouteMap:MaxHopKm` (100 km) is flagged: the real repeater may be one this radio
+  has never heard.
+- **Where repeaters are** comes from their adverts: your contacts, and nodes heard advertising that you haven't added.
+  A repeater with no known location, or an ID no known repeater has, shows as a **dotted** gap. Once its advert is heard,
+  old routes fill in too.
+- **What it can't show:**
+  - messages received before this version, or while the app wasn't connected to the radio (the radio only reports
+    packets to a connected app);
+  - messages that came by a **direct route**: their path is used up on the way, so only the known route to the contact
+    can be shown;
+  - your own sent messages;
+  - very long channel messages (from about 140 bytes of text, fewer with many hops), which don't fit in the radio's
+    report.
+- **Storage:** only the path and the signal of each copy are kept, never the packet itself, for 90 days
+  (`RouteMap:Retention`); the messages themselves stay. `RouteMap:Enabled` set to `false` turns it off.
+- **Does the radio hear anything?** For a log line per heard packet (its type, hop count and signal, never its content),
+  start the API with `--Logging:LogLevel:Default=Debug --Serilog:MinimumLevel:Override:MeshCore.Api.Radio.MeshRadio=Debug`.
+  Quiet stretches of an hour with nothing heard are normal on a small mesh.
 
 ## Two computers: the API with the radio, the website elsewhere
 
