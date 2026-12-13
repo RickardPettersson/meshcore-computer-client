@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/MeshCore.Api/MeshCore.Api.csproj" />
+    <Project Path="src/MeshCore.Bridge/MeshCore.Bridge.csproj" />
     <Project Path="src/MeshCore.Client/MeshCore.Client.csproj" />
     <Project Path="src/MeshCore.Contracts/MeshCore.Contracts.csproj" />
     <Project Path="src/MeshCore.Data/MeshCore.Data.csproj" />
@@ -14,6 +15,7 @@
     <Project Path="tests/MeshCore.Client.Tests/MeshCore.Client.Tests.csproj" />
     <Project Path="tests/MeshCore.Link.Tests/MeshCore.Link.Tests.csproj" />
     <Project Path="tests/MeshCore.Api.Tests/MeshCore.Api.Tests.csproj" />
+    <Project Path="tests/MeshCore.Bridge.Tests/MeshCore.Bridge.Tests.csproj" />
     <Project Path="tests/MeshCore.Protocol.Tests/MeshCore.Protocol.Tests.csproj" />
     <Project Path="tests/MeshCore.Security.Tests/MeshCore.Security.Tests.csproj" />
     <Project Path="tests/MeshCore.Web.Tests/MeshCore.Web.Tests.csproj" />

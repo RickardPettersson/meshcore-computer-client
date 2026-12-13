@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>MeshCore.Bridge</RootNamespace>
+    <AssemblyName>MeshCore.Bridge</AssemblyName>
+    <Description>The radio bridge: holds the connection to a MeshCore companion and passes frames to and from the API over a WebSocket.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MeshCore.Client\MeshCore.Client.csproj" />
+    <ProjectReference Include="..\MeshCore.Link\MeshCore.Link.csproj" />
+    <ProjectReference Include="..\MeshCore.Simulator\MeshCore.Simulator.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <InternalsVisibleTo Include="MeshCore.Bridge.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

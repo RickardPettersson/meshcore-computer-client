@@ -76,6 +76,8 @@ meshcore-computer-client/
 │  ├─ MeshCore.Link/          # the radio bridge ↔ API link: message types, binary layout, version check (Phase 11)
 │  ├─ MeshCore.Hosting/       # shared by both programs: services, log files, settings encryption, HTTPS certificates
 │  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state, battery history
+│  ├─ MeshCore.Bridge/        # the radio bridge (Phase 11): holds the radio connection, dials out to the API over a
+│  │                          # WebSocket; refuses factory reset and private key export/import unless allowed
 │  ├─ MeshCore.Api/           # the API program: radio, database, users, images, live-update hub
 │  │  ├─ Endpoints/           # REST API controllers  → /api/v1/*, and ApiServer (the whole API setup)
 │  │  └─ Auth/ Hosting/ Radio/ Images/ Realtime/   # Hosting: website-password and import-1x commands, endpoints
@@ -91,6 +93,7 @@ meshcore-computer-client/
    ├─ MeshCore.Protocol.Tests/   # golden byte-frame tests
    ├─ MeshCore.Client.Tests/     # fake-transport tests (no hardware needed)
    ├─ MeshCore.Link.Tests/       # link messages: round trips, pinned bytes, refusals, random input
+   ├─ MeshCore.Bridge.Tests/     # the bridge against a stand-in API endpoint over real WebSockets on 127.0.0.1
    ├─ MeshCore.Api.Tests/        # the API against the simulator: endpoints, auth, website password, 1.x import
    ├─ MeshCore.Web.Tests/        # the website against a test API: pages, relay, HTTPS certificates
    └─ MeshCore.Security.Tests/   # the built programs started for real: startup rules, blocking, logs, platform checks
