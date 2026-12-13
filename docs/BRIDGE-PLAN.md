@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-03 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-04 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -135,7 +135,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-01 ✅ (`f2e5085`) | Move `SimulatedRadio` from `MeshCore.Api` to `MeshCore.Client` (or a small `MeshCore.Simulator` library), so the bridge can run it | The API's tests pass unchanged; the simulator has no ASP.NET dependency |
 | B-02 ✅ (`faeec09`) | Link protocol in a shared library (`MeshCore.Contracts` or a new `MeshCore.Link`): message types, framing, version check | Unit tests: round trip for every message, an unknown type and a newer version are refused |
 | B-03 ✅ (`ad981b8`) | `MeshCore.Bridge` program: radio connection (TCP, USB with auto-detect, simulator), the outbound WebSocket with reconnect and backoff, ping, `--status`, `--self-check`; refuses factory reset and private key export/import unless `Bridge:AllowCommands` lists them | Console bridge with the simulator connects to a test endpoint and passes frames both ways; a refused command gets a `refused` message and never reaches the radio |
-| B-04 | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
+| B-04 ✅ (`9030dbf`) | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
 | B-05 | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
 | B-06 | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
 | B-07 | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
@@ -203,6 +203,37 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
   - plus the guard, the settings, the status file and the self-check.
 - All 560 tests pass; the bridge tests passed 8 runs in a row in Release.
 - Not yet: the password command and certificate pinning (B-06), and the API's side of the link (B-04, B-05).
+
+**B-04** (`9030dbf`):
+- **The bridge endpoint** (`Kestrel:Endpoints:Bridge:Url`, e.g. `http://127.0.0.1:5083`) is listened on only when set,
+  so layout A is unchanged. B-05 turns it on by itself with `MeshCore:Connection = bridge`.
+  - It serves nothing but the WebSocket `/bridge/v1/link`, and `/bridge` exists on no other endpoint.
+  - The binding rule is the website endpoint's: plain HTTP only on this computer, otherwise HTTPS with the API's own
+    certificate (the same one, with the bridge endpoint's host on it too), or the API refuses to start.
+- **The bridge password** (`Api:Bridge:Password`):
+  - encrypted in the settings like the website password, at least 32 characters, and never the same as the
+    website's;
+  - sent as HTTP Basic (user `bridge`) on the upgrade and compared in constant time;
+  - 5 wrong ones from an address in a minute block it for 5 minutes, counted apart from the website's;
+  - refusals and blocks go to the audit log, and there's no `WWW-Authenticate`, so a browser never shows a sign-in box.
+- **One bridge at a time:** a second gets 409, with an audit line naming both addresses. A link must say hello within
+  10 s, and a bridge with a newer link version is told to update the API. Each link, its end and the reason go to the
+  audit log.
+- **`MeshCore.Api bridge-password [--quiet] [--file] [--status] [--thumbprint]`** makes the password, stores it
+  encrypted and prints it once, with the thumbprint when the bridge endpoint uses HTTPS.
+- **Shared link code:** the WebSocket handling (size limit, pings with the round trip, a clean close) moved into
+  `MeshCore.Link` as `LinkChannel`, used by both the bridge and the API. Stopping either program now ends the link with
+  a proper close instead of cutting the socket.
+- **Tests:** 18 API tests:
+  - linking and pings;
+  - wrong, missing and website passwords, and the lockout;
+  - a second bridge, no hello, and a newer version;
+  - only the link on 5083, and the link nowhere else;
+  - no password set, the binding rules, the password rules, the certificate names and the command.
+
+  Plus a bridge test for a clean stop. All 579 tests pass.
+- **By hand:** the real API (bridge endpoint on 127.0.0.1:25083) and the real bridge with the simulator linked. The
+  audit log showed the link, its end and a wrong password refused, and the bridge said why in plain words.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
