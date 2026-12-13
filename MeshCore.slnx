@@ -5,12 +5,14 @@
     <Project Path="src/MeshCore.Contracts/MeshCore.Contracts.csproj" />
     <Project Path="src/MeshCore.Data/MeshCore.Data.csproj" />
     <Project Path="src/MeshCore.Hosting/MeshCore.Hosting.csproj" />
+    <Project Path="src/MeshCore.Link/MeshCore.Link.csproj" />
     <Project Path="src/MeshCore.Protocol/MeshCore.Protocol.csproj" />
     <Project Path="src/MeshCore.Simulator/MeshCore.Simulator.csproj" />
     <Project Path="src/MeshCore.Web/MeshCore.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MeshCore.Client.Tests/MeshCore.Client.Tests.csproj" />
+    <Project Path="tests/MeshCore.Link.Tests/MeshCore.Link.Tests.csproj" />
     <Project Path="tests/MeshCore.Api.Tests/MeshCore.Api.Tests.csproj" />
     <Project Path="tests/MeshCore.Protocol.Tests/MeshCore.Protocol.Tests.csproj" />
     <Project Path="tests/MeshCore.Security.Tests/MeshCore.Security.Tests.csproj" />

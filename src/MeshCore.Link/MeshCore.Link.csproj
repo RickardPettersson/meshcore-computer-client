@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>MeshCore.Link</RootNamespace>
+    <Description>The link between the radio bridge and the API: message types, their binary layout and the version check.</Description>
+  </PropertyGroup>
+
+</Project>
