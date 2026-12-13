@@ -308,6 +308,8 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 - To do: a run in a busy hour that reads the channel messages' routes before stopping.
 - Agreed instead (2026-12-13): release 2.1.0 with the route map, the owner upgrades and runs it as usual, and the
   routes it stores are then read from its database, read-only.
+- **v2.1.0 released** (2026-12-13, release run #22, tag on `f21e0c4`): all 7 packages with checksums. Next: the owner
+  upgrades and runs it, then R-10 reads the routes.
 
 **R-11** (`77b509b`):
 - SETUP has a **Route map** section: what the route button and **Route on map** show, how the app knows, shared
