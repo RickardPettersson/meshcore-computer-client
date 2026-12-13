@@ -374,8 +374,8 @@ package on each computer, following its install guide ([Windows](install-windows
 **Run every command from the package's root folder** (the one with `start-platform.ps1` and the `api`, `web` and
 `bridge` folders), as written: `.\api\MeshCore.Api.exe …`, `.\bridge\MeshCore.Bridge.exe …`. A program uses the
 `appsettings.json` of the folder you're in if it's that program's, otherwise the one in its own folder. Version 2.2.0
-doesn't check whose file it is yet: run from inside `api`, its bridge would write its password into the API's
-settings.
+doesn't check whose file it is (2.2.1 does): run from inside `api`, its bridge would write its password into the
+API's settings.
 
 ### Try it on one computer (layout D)
 
