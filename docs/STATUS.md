@@ -19,7 +19,7 @@ Phase 8  Polish + packaging          ██████████  done
 Phase 9  Split: API + website        ██████████  done (v2.0.0 released)
 Phase 10 Route map                   ██████████  done (v2.1.0); R-09 in v2.2.2, R-12 done
 Phase 11 Radio bridge                █████████░  v2.2.1 released; B-10 first run done, the owner's own setup left
-Phase 12 Database: SQLite or MySQL  █░░░░░░░░░  D-01 done (the Database settings)
+Phase 12 Database: SQLite or MySQL   █░░░░░░░░░  D-01 done (the Database settings)
 ```
 
 | # | Phase | Status | Result |
