@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-04 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-05 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -136,7 +136,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-02 ✅ (`faeec09`) | Link protocol in a shared library (`MeshCore.Contracts` or a new `MeshCore.Link`): message types, framing, version check | Unit tests: round trip for every message, an unknown type and a newer version are refused |
 | B-03 ✅ (`ad981b8`) | `MeshCore.Bridge` program: radio connection (TCP, USB with auto-detect, simulator), the outbound WebSocket with reconnect and backoff, ping, `--status`, `--self-check`; refuses factory reset and private key export/import unless `Bridge:AllowCommands` lists them | Console bridge with the simulator connects to a test endpoint and passes frames both ways; a refused command gets a `refused` message and never reaches the radio |
 | B-04 ✅ (`9030dbf`) | API: the `Bridge` endpoint (5083) with the same binding rules as 5082, the bridge password (`bridge-password`, encrypted settings, lockout, audit), one bridge at a time | API tests: wrong password, a second bridge, plain HTTP beyond loopback refused |
-| B-05 | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
+| B-05 ✅ (`d071be1`) | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
 | B-06 | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
 | B-07 | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
 | B-08 | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
@@ -234,6 +234,45 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
   Plus a bridge test for a clean stop. All 579 tests pass.
 - **By hand:** the real API (bridge endpoint on 127.0.0.1:25083) and the real bridge with the simulator linked. The
   audit log showed the link, its end and a wrong password refused, and the bridge said why in plain words.
+
+**B-05** (`d071be1`):
+- **`RemoteTransport`** carries the radio over the bridge link. Everything above the transport is unchanged.
+  - Opening asks the bridge to open the radio. It waits up to 10 s for a bridge to link (`MeshCore:WaitForBridge`),
+    then 30 s for the radio.
+  - Frames pass both ways. The session ends when the bridge reports the radio closed or the link drops, as a TCP
+    connection would.
+  - A radio taken over at the bridge ends the same way as a WiFi radio's (`EndOfStreamException`), so the API backs off
+    exactly as before.
+- **`MeshCore:Connection = bridge`** turns the bridge endpoint on: `127.0.0.1:5083` unless
+  `Kestrel:Endpoints:Bridge:Url` says otherwise.
+- **The client library:**
+  - A transport with a link in front of the radio (`ITransportLatency`) adds the link's measured round trip to every
+    command's timeout.
+  - A command refused in front of the radio (`ICommandRefusingTransport`) fails at once with
+    `MeshCoreRefusedException` instead of waiting for a timeout.
+- **Refused commands:** the API answers 403 "Turned off at the radio bridge", with a detail saying how to allow the
+  command (`Bridge:AllowCommands`). The website shows that message on the node settings page instead of "access
+  denied".
+- **Status:**
+  - `GET /api/v1/device` gains a `Bridge` section in bridge mode: linked or not, name, version, address, its radio,
+    since when, and the round trip. The Device page shows it.
+  - `/healthz` adds `Linked` or `NotLinked`, without names, since it needs no sign-in.
+- **The whole suite behind a bridge:** the test factories can put the test radio behind a real bridge link: the
+  bridge's `LinkSession` and the API's `BridgeLinkHost` over a loopback WebSocket.
+  - With `MESHCORE_TESTS_VIA_BRIDGE=1`, the whole API suite (220) and website suite (100) pass that way, and a new CI
+    job (`via-bridge`) runs them so.
+  - 7 new tests:
+    - the bridge in the device API and `/healthz`, and no bridge section without one;
+    - a refused command as a quick 403, with the session carrying on;
+    - a takeover backing off;
+    - the website's message;
+    - the client's timeout allowance and refusal.
+- **By hand:** the real API in bridge mode, with the real bridge running the simulator. `/healthz` went from
+  `Connecting`/`NotLinked` to `Connected`/`Linked`, and back to retrying when the bridge was killed.
+- **Not done:** the API still timestamps frames when they arrive rather than using the bridge's receive time. The
+  link adds milliseconds, against the route map's 30 s matching window. Worth revisiting with the Kestrel step's
+  buffering (§8).
+- All 586 tests pass.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
