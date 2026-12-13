@@ -289,6 +289,16 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
   gap invisible against the key, and that a contact with no known route looked directly connected: both fixed.
 - 2 web tests. All 493 tests pass.
 
+**R-10, first attempt** (2026-12-13, 06:46–07:30 UTC, listening only):
+- The new version connected to the Heltec with the battery log off, so nothing was transmitted.
+- The radio heard no packets at all in 45 minutes, not even an advert. The project's `listen` tool, connected straight to
+  the radio, saw no pushes either. The firmware reports every received frame (`Dispatcher::checkRecv` →
+  `MyMesh::logRxRaw`, no setting), so the mesh was simply quiet. The owner's own database agrees: early mornings have
+  about one message an hour, and it's busy from about 11 UTC and around 20 UTC.
+- Added on the way: a debug log line for each heard packet (type, hop count, SNR and RSSI; never content). Switch it on
+  with `Logging:LogLevel:Default=Debug` and `Serilog:MinimumLevel:Override:MeshCore.Api.Radio.MeshRadio=Debug`.
+- To do: run again in a busy hour.
+
 ## 6. Settings
 
 | Setting | Default | What it does |

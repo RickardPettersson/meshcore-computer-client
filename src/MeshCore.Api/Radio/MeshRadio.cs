@@ -294,6 +294,14 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
             switch (frame)
             {
                 case RxLogDataPush heard when routes is not null:
+                    if (heard.Packet is { } raw)
+                    {
+                        LogHeard(raw.PayloadType, raw.HopHashes.Count, heard.Snr, heard.Rssi); // type and signal only, never content
+                    }
+                    else
+                    {
+                        LogHeardUnreadable(heard.PacketError);
+                    }
                     // First, before any await: copies are pushed before the message they belong to is queued.
                     if (await routes.HeardAsync(heard, SelfHash) is { } firstRouteOf && await store.GetMessageAsync(firstRouteOf) is { } routed)
                     {
@@ -403,6 +411,12 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Heard new node '{Name}' ({Type}); not in contacts")]
     private partial void LogNewNode(string name, AdvertType type);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Heard a {Type} packet, {Hops} hop(s), SNR {Snr} dB, RSSI {Rssi} dBm")]
+    private partial void LogHeard(MeshCore.Protocol.Models.PayloadType type, int hops, double snr, int rssi);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Heard a packet that couldn't be read: {Error}")]
+    private partial void LogHeardUnreadable(string? error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Handling push 0x{Code:X2} failed")]
     private partial void LogPushFailed(Exception ex, byte code);
