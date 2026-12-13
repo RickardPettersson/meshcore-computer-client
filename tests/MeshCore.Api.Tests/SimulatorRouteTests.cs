@@ -175,8 +175,11 @@ public class SimulatorRouteMatchingTests
         var before = (await store.GetMessagesAsync()).Select(m => m.Id).ToHashSet();
 
         await WaitAsync(async () => (await store.GetMessagesAsync()).Count >= before.Count + 10);
-        await Task.Delay(1500); // the later copies of the last messages
-        var messages = (await store.GetMessagesAsync()).Where(m => !before.Contains(m.Id)).ToList();
+        // The simulator keeps going, and a message is stored a moment before its routes are: check only the messages
+        // there are now, after waiting for their routes and the later copies of the last ones.
+        var checkedIds = (await store.GetMessagesAsync()).Select(m => m.Id).Where(id => !before.Contains(id)).ToHashSet();
+        await Task.Delay(1500);
+        var messages = (await store.GetMessagesAsync()).Where(m => checkedIds.Contains(m.Id)).ToList();
 
         // A line repeats only after 7 messages (2.1 s), so no two messages are the same packet (a real radio would drop
         // the repeat as already seen); checked anyway, so a slow machine can't make the test fail for that reason.
