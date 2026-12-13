@@ -1,0 +1,38 @@
+# MeshCore.Bridge as a systemd service: holds the radio and passes it to MeshCore.Api on another computer. It only dials
+# out; nothing listens. Off until you set it up (docs/BRIDGE-PLAN.md):
+#   sudo /opt/meshcore-computer-client/configure-services.sh bridge-api-password --api-url wss://<the API>:5083 --thumbprint <x>
+# Settings: /etc/meshcore-computer-client/bridge/appsettings.json    Data and logs: /var/lib/meshcore-computer-client/bridge
+# Change something without editing this file: sudo systemctl edit meshcore-bridge
+[Unit]
+Description=MeshCore radio bridge (the radio, for an API on another computer)
+Documentation=https://github.com/RickardPettersson/meshcore-computer-client/blob/main/docs/BRIDGE-PLAN.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=meshcore-bridge
+Group=meshcore-bridge
+# The settings folder is the program's settings root: appsettings.json, plus appsettings.Local.json with the bridge
+# password (encrypted with the keys in the data folder), the API's address and its certificate thumbprint.
+WorkingDirectory=/etc/meshcore-computer-client/bridge
+ExecStart=/opt/meshcore-computer-client/bridge/MeshCore.Bridge
+StateDirectory=meshcore-computer-client/bridge
+StateDirectoryMode=0750
+Environment=DOTNET_ENVIRONMENT=Production
+Environment=Bridge__DataDirectory=/var/lib/meshcore-computer-client/bridge
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/meshcore-computer-client/bridge/.net
+Restart=on-failure
+RestartSec=10
+
+# It only writes to its data folder. (No PrivateDevices: USB radios are serial devices.)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

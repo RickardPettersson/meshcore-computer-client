@@ -5,7 +5,15 @@
 #   ./service/install-macos-service.sh                          install, or update after unpacking a newer version here
 #   ./service/install-macos-service.sh --radio 192.168.1.212:5000   also set the radio (or --radio simulator)
 #   ./service/install-macos-service.sh --new-website-password   with a new website password for both
-#   ./service/install-macos-service.sh --uninstall              stop both and remove the LaunchAgents (keeps the folder)
+#   ./service/install-macos-service.sh --uninstall              stop them and remove the LaunchAgents (keeps the folder)
+#
+# A radio bridge (docs/BRIDGE-PLAN.md), the radio on another computer than the API:
+#   ./service/install-macos-service.sh --remote-bridge          the API's Mac: the radio comes through a bridge; turns
+#                                                               the bridge endpoint on (HTTPS, port 5083) and shows a
+#                                                               bridge password once, with the API's thumbprint
+#   ./service/install-macos-service.sh --only bridge --api-url wss://<the API>:5083 --api-thumbprint <x> --radio <radio>
+#                                                               the radio's Mac: the meshcore-bridge LaunchAgent alone;
+#                                                               asks for that password (or reads it from a pipe)
 #
 # Both run as you, so the website password is set up the same way as start-platform.sh does it: the API makes it and
 # the website stores it, encrypted on both sides, through a pipe. It also removes the "downloaded from the internet"
@@ -20,7 +28,7 @@ AGENTS="$HOME/Library/LaunchAgents"
 DOMAIN="gui/$(id -u)"
 
 uninstall() {
-    for label in meshcore-web meshcore-api; do
+    for label in "$@"; do
         launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
         # bootout can return while the program is still stopping ("operation now in progress"): wait for it to go.
         tries=0
@@ -31,26 +39,105 @@ uninstall() {
     done
 }
 
-radio=""; new_password=false
+radio=""; new_password=false; only=""; remote_bridge=false; new_bridge_password=false; api_url=""; api_thumbprint=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --uninstall) uninstall; echo "Removed. The programs and their data are still in $APP_DIR."; exit 0 ;;
+        --uninstall) uninstall meshcore-web meshcore-bridge meshcore-api; echo "Removed. The programs and their data are still in $APP_DIR."; exit 0 ;;
         --radio) [ $# -ge 2 ] || { echo "--radio needs an address" >&2; exit 2; }; radio="$2"; shift ;;
         --new-website-password) new_password=true ;;
+        --only) [ "${2:-}" = bridge ] || { echo "--only takes bridge (the radio bridge alone)" >&2; exit 2; }; only=bridge; shift ;;
+        --remote-bridge) remote_bridge=true ;;
+        --new-bridge-password) remote_bridge=true; new_bridge_password=true ;;
+        --api-url) [ $# -ge 2 ] || { echo "--api-url needs the API's address" >&2; exit 2; }; api_url="$2"; shift ;;
+        --api-thumbprint) [ $# -ge 2 ] || { echo "--api-thumbprint needs the thumbprint" >&2; exit 2; }; api_thumbprint="$2"; shift ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
+if [ "$only" = bridge ] && { [ "$remote_bridge" = true ] || [ "$new_password" = true ]; }; then
+    echo "--only bridge installs the radio bridge alone: it takes --api-url, --api-thumbprint and --radio." >&2; exit 2
+fi
+if [ "$only" != bridge ] && { [ -n "$api_url" ] || [ -n "$api_thumbprint" ]; }; then
+    echo "--api-url and --api-thumbprint are for the radio bridge: use them with --only bridge." >&2; exit 2
+fi
+if [ "$remote_bridge" = true ] && [ -n "$radio" ]; then
+    echo "With --remote-bridge the radio is set on the bridge's computer (--only bridge --radio ...), not here." >&2; exit 2
+fi
 
-for file in api/MeshCore.Api web/MeshCore.Web; do
+if [ "$only" = bridge ]; then needed="bridge/MeshCore.Bridge"; else needed="api/MeshCore.Api web/MeshCore.Web"; fi
+for file in $needed; do
     [ -f "$APP_DIR/$file" ] || { echo "$file not found in $APP_DIR. Run this script from the unpacked release folder." >&2; exit 1; }
 done
 xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
-chmod +x "$APP_DIR/api/MeshCore.Api" "$APP_DIR/web/MeshCore.Web"
-[ -f "$APP_DIR/meshcore-cli" ] && chmod +x "$APP_DIR/meshcore-cli"
+for file in api/MeshCore.Api web/MeshCore.Web bridge/MeshCore.Bridge meshcore-cli; do
+    if [ -f "$APP_DIR/$file" ]; then chmod +x "$APP_DIR/$file"; fi
+done
+
+# A LaunchAgent for one program: label, folder, program.
+write_agent() {
+    mkdir -p "$AGENTS" "$APP_DIR/$2/data"
+    cat > "$AGENTS/$1.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>$1</string>
+    <key>ProgramArguments</key><array><string>$APP_DIR/$2/$3</string></array>
+    <key>WorkingDirectory</key><string>$APP_DIR/$2</string>
+    <key>EnvironmentVariables</key><dict>
+        <key>DOTNET_ENVIRONMENT</key><string>Production</string>
+        <key>MeshCore__ConsoleChat</key><string>false</string>
+    </dict>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+    <key>ThrottleInterval</key><integer>10</integer>
+    <key>StandardOutPath</key><string>/dev/null</string>
+    <key>StandardErrorPath</key><string>$APP_DIR/$2/data/launchd-errors.log</string>
+</dict>
+</plist>
+EOF
+}
+
+# ---- The radio bridge alone -----------------------------------------------------------------------------------------
+# It only dials out to the API: the password (encrypted with this Mac's keys for it), the API's address and its
+# certificate thumbprint go in bridge/appsettings.json; then its LaunchAgent.
+if [ "$only" = bridge ]; then
+    uninstall meshcore-bridge
+    bridge() { (cd "$APP_DIR/bridge" && ./MeshCore.Bridge "$@"); }
+    if [ -n "$radio" ]; then
+        # Bridge:Radio:Connection (the first "Connection" value in the bridge's settings).
+        sed -i '' -E "1,/\"Connection\"[[:space:]]*:/ s|(\"Connection\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"|\1\"$radio\"|" "$APP_DIR/bridge/appsettings.json"
+        echo "Radio: $radio"
+    fi
+    bridge_ok=0
+    bridge api-password --status >/dev/null 2>&1 || bridge_ok=$?
+    if [ "$bridge_ok" != 0 ] || [ -n "$api_url" ] || [ -n "$api_thumbprint" ]; then
+        [ -n "$api_url" ] || { echo "--only bridge needs the API's address: --api-url wss://<the API computer>:5083 (and --api-thumbprint, both shown by the API computer's installer)." >&2; exit 2; }
+        case "$api_url" in
+            wss://* | https://*) [ -n "$api_thumbprint" ] || { echo "--api-url needs --api-thumbprint too: the API computer's installer showed it." >&2; exit 2; } ;;
+        esac
+        set -- --api-url "$api_url"
+        if [ -n "$api_thumbprint" ]; then set -- "$@" --thumbprint "$api_thumbprint"; fi
+        # From a pipe, or asked for (hidden) in the terminal.
+        [ -t 0 ] || set -- "$@" --stdin
+        bridge api-password "$@" >/dev/null
+        bridge api-password --status >/dev/null 2>&1 || { echo "Setting up the bridge password didn't work. See docs/BRIDGE-PLAN.md." >&2; exit 1; }
+        echo "The bridge password is set up, encrypted. It isn't shown anywhere."
+    fi
+    write_agent meshcore-bridge bridge MeshCore.Bridge
+    launchctl bootstrap "$DOMAIN" "$AGENTS/meshcore-bridge.plist"
+    # Whether it reached the API: its status, once it has tried.
+    tries=0
+    until bridge --status >/dev/null 2>&1 || [ $tries -ge 30 ]; do sleep 1; tries=$((tries + 1)); done
+    if ! bridge --status | sed 's/^/  /'; then :; fi
+    bridge --status >/dev/null 2>&1 || echo "The bridge isn't linked to the API yet: the status above says why (Last error)." >&2
+    echo "Installed: meshcore-bridge runs now and every time you log in. Logs: $APP_DIR/bridge/data/logs"
+    echo "After changing bridge/appsettings.json: launchctl kickstart -k $DOMAIN/meshcore-bridge"
+    exit 0
+fi
 
 # Stop the old ones first (an update, or a new password: both need a restart).
-uninstall
+uninstall meshcore-web meshcore-api
 
 # 1.x: one LaunchAgent, meshcore-computer-client, running MeshCore.Host in its folder. Its data comes over once.
 LEGACY_PLIST="$AGENTS/meshcore-computer-client.plist"
@@ -96,32 +183,21 @@ if [ "$new_password" = true ] || [ "$api_ok" != 0 ] || [ "$web_ok" != 0 ]; then
     echo "The website password is set up: both programs have it, encrypted. It isn't shown anywhere."
 fi
 
-mkdir -p "$AGENTS"
-for part in api web; do
-    label=meshcore-$part
-    program=$( [ "$part" = api ] && echo MeshCore.Api || echo MeshCore.Web )
-    mkdir -p "$APP_DIR/$part/data"
-    cat > "$AGENTS/$label.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key><string>$label</string>
-    <key>ProgramArguments</key><array><string>$APP_DIR/$part/$program</string></array>
-    <key>WorkingDirectory</key><string>$APP_DIR/$part</string>
-    <key>EnvironmentVariables</key><dict>
-        <key>DOTNET_ENVIRONMENT</key><string>Production</string>
-        <key>MeshCore__ConsoleChat</key><string>false</string>
-    </dict>
-    <key>RunAtLoad</key><true/>
-    <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-    <key>ThrottleInterval</key><integer>10</integer>
-    <key>StandardOutPath</key><string>/dev/null</string>
-    <key>StandardErrorPath</key><string>$APP_DIR/$part/data/launchd-errors.log</string>
-</dict>
-</plist>
-EOF
-done
+# The radio through a bridge on another computer: the bridge endpoint on (HTTPS), and a bridge password, shown once with
+# the API's certificate thumbprint, for the bridge's computer. Kept on update unless --new-bridge-password.
+bridge_shown=""
+if [ "$remote_bridge" = true ]; then
+    bridge_ok=0
+    api bridge-password --status >/dev/null 2>&1 || bridge_ok=$?
+    if [ "$new_bridge_password" = true ] || [ "$bridge_ok" != 0 ]; then
+        bridge_shown=$(api bridge-password --endpoint https://0.0.0.0:5083)
+    else
+        echo "The bridge password is unchanged (it isn't shown again). For a new one: --new-bridge-password."
+    fi
+fi
+
+write_agent meshcore-api api MeshCore.Api
+write_agent meshcore-web web MeshCore.Web
 # The API first; the website waits for it by itself (its pages say so until the API answers).
 launchctl bootstrap "$DOMAIN" "$AGENTS/meshcore-api.plist"
 launchctl bootstrap "$DOMAIN" "$AGENTS/meshcore-web.plist"
@@ -129,3 +205,9 @@ launchctl bootstrap "$DOMAIN" "$AGENTS/meshcore-web.plist"
 echo "Installed: meshcore-api and meshcore-web run now and every time you log in. Open http://localhost:5080"
 echo "Logs: $APP_DIR/api/data/logs and $APP_DIR/web/data/logs"
 echo "After changing a settings file: launchctl kickstart -k $DOMAIN/meshcore-api (or meshcore-web)"
+if [ -n "$bridge_shown" ]; then
+    echo
+    echo "$bridge_shown"
+    echo
+    echo "On the bridge's Mac: ./service/install-macos-service.sh --only bridge --api-url wss://<this Mac's address>:5083 --api-thumbprint <the thumbprint above> --radio <the radio>"
+fi

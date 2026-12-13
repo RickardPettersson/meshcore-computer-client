@@ -12,6 +12,8 @@
     <PackageVersion Include="Scalar.AspNetCore" Version="2.18.7" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
+    <!-- The radio bridge's log files, next to its usual console output (no ASP.NET there). -->
+    <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <!-- Encrypted settings in MeshCore.Settings, without the whole ASP.NET framework (the radio bridge uses it). -->
     <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="10.0.16" />

@@ -66,6 +66,26 @@ public sealed class BridgePasswordTests : IDisposable
     }
 
     [Fact]
+    public async Task The_API_address_can_be_set_with_the_password()
+    {
+        var (code, said, _) = await RunAsync(TestApi.Password, "--stdin", "--api-url", "wss://192.0.2.20:5083");
+
+        Assert.Equal(0, code);
+        Assert.Equal("wss://192.0.2.20:5083", Stored(BridgeOptions.ApiUrlKey));
+        Assert.Contains(BridgeOptions.ApiUrlKey, said, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_plain_API_address_to_another_computer_is_refused_and_nothing_is_stored()
+    {
+        var (code, _, error) = await RunAsync(TestApi.Password, "--stdin", "--api-url", "ws://192.0.2.20:5083");
+
+        Assert.Equal(1, code);
+        Assert.Contains("unencrypted", error, StringComparison.Ordinal);
+        Assert.False(File.Exists(Settings) && Stored(BridgeOptions.PasswordKey).Length > 0);
+    }
+
+    [Fact]
     public async Task A_byte_order_mark_in_front_of_the_password_is_not_part_of_it()
     {
         // What Windows PowerShell pipes when its $OutputEncoding is UTF-8 with BOM (start-platform.ps1 sets it without).

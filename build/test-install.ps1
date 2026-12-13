@@ -12,6 +12,10 @@
     the (simulated) radio; the website answers on 5080 (a redirect to HTTPS) and 5443, its pages come through the API
     (so the website password works) and its static files load; the website password is stored encrypted on both
     sides. An update keeps the password, the settings and the data (the Admin made before it is still there).
+
+    The radio bridge (B-09), layout B with both computers on this one: the API's side turns its bridge endpoint on
+    (HTTPS, 5083) and shows the bridge password and its certificate thumbprint once; the bridge's side takes them, with
+    the simulator as its radio. Then the API has the radio through the bridge, over HTTPS with the certificate pinned.
 #>
 param(
     [Parameter(Mandatory)] [string] $Runtime,
@@ -69,6 +73,28 @@ function New-Admin {
 
 function Assert-Encrypted([string] $what, [string] $text) {
     if ($text -notmatch '"Password":\s*"enc:v1:') { throw "Install test failed: no encrypted website password in $what" }
+}
+
+# What the API computer's side showed once for the bridge's: the bridge password and the API's certificate thumbprint.
+function Get-BridgeSecrets([string] $shown) {
+    $password = [regex]::Match($shown, '(?m)^\s{4}(?:Bridge password: )?([A-Za-z0-9_-]{43})\s*$').Groups[1].Value
+    $thumbprint = [regex]::Match($shown, '(?:-ApiThumbprint|--thumbprint) ([0-9A-F]{64})').Groups[1].Value
+    if (-not $password -or -not $thumbprint) { throw "Install test failed: the API's side didn't show the bridge password and the thumbprint" }
+    return @{ Password = $password; Thumbprint = $thumbprint }
+}
+
+# Layout B: the API has the radio through the bridge (over HTTPS, with the API's certificate pinned by the bridge).
+function Test-BridgeLinked([scriptblock] $showLogs) {
+    try {
+        Wait-Until "the API reports the (simulated) radio through the bridge" 120 {
+            $health = Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5
+            "$($health.state)" -eq "Connected" -and "$($health.bridge)" -eq "Linked"
+        }
+    } catch {
+        & $showLogs
+        throw
+    }
+    Write-Host "    The bridge is linked over HTTPS with the API's certificate pinned, and the API has the radio through it"
 }
 
 # ---- Windows ----------------------------------------------------------------------------------------------------------
@@ -159,6 +185,48 @@ function Test-WindowsTwoParts {
     Remove-Item $folder -Recurse -Force
 }
 
+# The radio bridge (B-09), layout B on this one computer: -BridgeAddress on the API's side, -Only bridge on the bridge's.
+function Test-WindowsBridge {
+    $installer = Join-Path $Stage "service/install-windows-service.ps1"
+    $folder = Join-Path $env:ProgramFiles "MeshCore Computer Client"
+    $logs = {
+        Get-Service meshcore-api, meshcore-web, meshcore-bridge -ErrorAction SilentlyContinue | Format-Table -AutoSize | Out-Host
+        foreach ($log in Get-ChildItem "$folder\*\data\logs\*.log" -ErrorAction SilentlyContinue) {
+            Write-Host "--- $($log.FullName)"; Get-Content $log.FullName -Tail 30 | Out-Host
+        }
+    }
+    Write-Host "==> Install test: install-windows-service.ps1 -BridgeAddress 127.0.0.1 (the API's side of a radio bridge)"
+    $secrets = Get-BridgeSecrets (& $installer -BridgeAddress 127.0.0.1 6>&1 | Out-String)
+    $apiText = Get-Content "$folder\api\appsettings.json" -Raw
+    if ($apiText -notmatch '"Connection":\s*"bridge"' -or $apiText -notmatch '"Bridge":\s*\{\s*"Url":\s*"https://0\.0\.0\.0:5083"') {
+        throw "Install test failed: the API doesn't take the radio through an HTTPS bridge endpoint"
+    }
+    if ($apiText -notmatch '"Bridge":\s*\{\s*"Password":\s*"enc:v1:') { throw "Install test failed: the API's bridge password isn't encrypted" }
+    $rule = Get-NetFirewallRule -Group "MeshCore bridge" -ErrorAction SilentlyContinue | Get-NetFirewallAddressFilter
+    if ("$($rule.RemoteAddress)" -ne "127.0.0.1") { throw "Install test failed: port 5083 isn't open for the bridge's address alone ($($rule.RemoteAddress))" }
+    Write-Host "    The API's side: the bridge endpoint is HTTPS on 5083 (open for the bridge's address only); the password and thumbprint shown once"
+
+    Invoke-Step "install-windows-service.ps1 -Only bridge -ApiUrl wss://127.0.0.1:5083 -ApiThumbprint ... -Radio simulator" {
+        & $installer -Only bridge -ApiUrl "wss://127.0.0.1:5083" -ApiThumbprint $secrets.Thumbprint -Radio simulator `
+            -BridgePassword (ConvertTo-SecureString $secrets.Password -AsPlainText -Force)
+    }
+    $s = Get-CimInstance Win32_Service -Filter "Name='meshcore-bridge'"
+    if (-not $s -or $s.State -ne "Running" -or $s.StartMode -ne "Auto" -or $s.StartName -ne "NT SERVICE\meshcore-bridge") {
+        throw "Install test failed: meshcore-bridge isn't running as its own account, starting with Windows ($($s | Select-Object State, StartMode, StartName | Out-String))"
+    }
+    $bridgeText = Get-Content "$folder\bridge\appsettings.json" -Raw
+    if ($bridgeText -notmatch '"Password":\s*"enc:v1:') { throw "Install test failed: the bridge's password isn't encrypted" }
+    if ($bridgeText -notmatch [regex]::Escape($secrets.Thumbprint)) { throw "Install test failed: the bridge doesn't pin the API's certificate" }
+    Test-BridgeLinked $logs
+    Test-Running "Welcome to MeshCore" $logs
+
+    Invoke-Step "install-windows-service.ps1 -Uninstall" { & $installer -Uninstall }
+    if (Get-Service meshcore-api, meshcore-web, meshcore-bridge -ErrorAction SilentlyContinue) { throw "Install test failed: a service is left after -Uninstall" }
+    if (Get-NetFirewallRule -Group "MeshCore bridge" -ErrorAction SilentlyContinue) { throw "Install test failed: the 5083 firewall rule is left" }
+    Write-Host "    Uninstall removed all three services and the bridge's firewall rule"
+    Remove-Item $folder -Recurse -Force
+}
+
 # ---- Linux ------------------------------------------------------------------------------------------------------------
 function Get-RootText([string] $path) { (sudo cat $path) -join "`n" }
 
@@ -220,27 +288,57 @@ function Test-Deb {
     Test-Running "Sign in" $linuxLogs
     Write-Host "    website-password and api-password (two computers) set a new password, one side each"
 
+    # The radio bridge (B-09), layout B on this one computer. The API's radio now comes from its settings (the bridge),
+    # not the test's simulator; the bridge has the simulator.
+    "[Service]`nEnvironment=BatteryLog__Enabled=false`n" | sudo tee /etc/systemd/system/meshcore-api.service.d/test.conf | Out-Null
+    sudo mkdir -p /etc/systemd/system/meshcore-bridge.service.d
+    "[Service]`nEnvironment=Bridge__Radio__Connection=simulator`n" | sudo tee /etc/systemd/system/meshcore-bridge.service.d/test.conf | Out-Null
+    sudo systemctl daemon-reload
+    if ((systemctl is-enabled meshcore-bridge.service) -eq "enabled") { throw "Install test failed: meshcore-bridge is on before it was set up" }
+    $secrets = Get-BridgeSecrets ((sudo /opt/$package/configure-services.sh bridge-password) -join "`n")
+    Invoke-Step "configure-services.sh bridge-api-password --stdin --api-url wss://127.0.0.1:5083 --thumbprint ... --check" {
+        $secrets.Password | sudo /opt/$package/configure-services.sh bridge-api-password --stdin --api-url wss://127.0.0.1:5083 --thumbprint $secrets.Thumbprint --check
+    }
+    $bridgeLogs = {
+        sudo systemctl status meshcore-api.service meshcore-bridge.service --no-pager | Out-Host
+        sudo journalctl -u meshcore-api.service -u meshcore-bridge.service --no-pager -n 80 | Out-Host
+    }
+    if ((systemctl is-active meshcore-bridge.service) -ne "active" -or (systemctl is-enabled meshcore-bridge.service) -ne "enabled") {
+        & $bridgeLogs; throw "Install test failed: meshcore-bridge isn't running and on at boot after bridge-api-password"
+    }
+    if ((systemctl show -p User --value meshcore-bridge.service) -ne "meshcore-bridge") { throw "Install test failed: meshcore-bridge doesn't run as its own user" }
+    $local = "/etc/$package/bridge/appsettings.Local.json"
+    Assert-Encrypted $local (Get-RootText $local)
+    if ((sudo stat -c "%U %a" $local) -ne "meshcore-bridge 600") { throw "Install test failed: $local isn't meshcore-bridge 600" }
+    Test-BridgeLinked $bridgeLogs
+    Test-Running "Sign in" $bridgeLogs
+    sudo rm -rf /etc/systemd/system/meshcore-bridge.service.d
+
     sudo rm -rf /etc/systemd/system/meshcore-api.service.d
     Invoke-Step "apt remove (keeps settings and data)" { sudo apt-get remove -y $package }
-    foreach ($name in "meshcore-api", "meshcore-web") {
+    foreach ($name in "meshcore-api", "meshcore-web", "meshcore-bridge") {
         if ((systemctl is-active "$name.service") -eq "active") { throw "Install test failed: $name still runs after apt remove" }
     }
     sudo test -f /var/lib/$package/api/meshcore.db
     if ($LASTEXITCODE -ne 0) { throw "Install test failed: apt remove deleted the data" }
     Invoke-Step "apt purge (deletes data, settings and the accounts)" { sudo apt-get purge -y $package }
     foreach ($left in "/var/lib/$package", "/etc/$package") { if (Test-Path $left) { throw "Install test failed: $left is left after apt purge" } }
-    foreach ($user in "meshcore-api", "meshcore-web") {
+    foreach ($user in "meshcore-api", "meshcore-web", "meshcore-bridge") {
         getent passwd $user | Out-Null
         if ($LASTEXITCODE -eq 0) { throw "Install test failed: the $user account is left after apt purge" }
     }
     $global:LASTEXITCODE = 0
-    Write-Host "    Remove stopped both and kept the data; purge removed data, settings and accounts"
+    Write-Host "    Remove stopped the services and kept the data; purge removed data, settings and accounts"
 }
 
 function Test-LinuxTarball {
     $installer = Join-Path $Stage "service/install-linux-service.sh"
-    chmod +x $installer (Join-Path $Stage "service/configure-services.sh") (Join-Path $Stage "api/MeshCore.Api") (Join-Path $Stage "web/MeshCore.Web") (Join-Path $Stage "meshcore-cli")
+    chmod +x $installer (Join-Path $Stage "service/configure-services.sh") (Join-Path $Stage "api/MeshCore.Api") (Join-Path $Stage "web/MeshCore.Web") `
+        (Join-Path $Stage "bridge/MeshCore.Bridge") (Join-Path $Stage "meshcore-cli")
     Invoke-Step "install-linux-service.sh (the .tar.gz)" { sudo $installer }
+    if (-not (Test-Path /etc/systemd/system/meshcore-bridge.service) -or -not (Test-Path /opt/meshcore-computer-client/bridge/MeshCore.Bridge)) {
+        throw "Install test failed: the .tar.gz installer didn't install the radio bridge (off until set up)"
+    }
     Set-LinuxSimulator
     Assert-LinuxServices
     Test-Running "Welcome to MeshCore" $linuxLogs
@@ -250,6 +348,7 @@ function Test-LinuxTarball {
     Test-Running "Sign in" $linuxLogs
     sudo rm -rf /etc/systemd/system/meshcore-api.service.d
     Invoke-Step "install-linux-service.sh --uninstall" { sudo $installer --uninstall }
+    if (Test-Path /etc/systemd/system/meshcore-bridge.service) { throw "Install test failed: the bridge's unit is left after --uninstall" }
     foreach ($name in "meshcore-api", "meshcore-web") {
         if ((systemctl is-active "$name.service") -eq "active") { throw "Install test failed: $name still runs after --uninstall" }
     }
@@ -307,6 +406,44 @@ function Test-Mac {
     } finally {
         bash $installer --uninstall 2>$null | Out-Null
         Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# The radio bridge (B-09), layout B on this Mac: --remote-bridge on the API's side, --only bridge on the bridge's (the
+# password through a pipe, as from a script).
+function Test-MacBridge {
+    $folder = Join-Path ([IO.Path]::GetTempPath()) "meshcore-bridge-test-$([guid]::NewGuid().ToString('n'))"
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    Copy-Item "$Stage/*" $folder -Recurse
+    $installer = Join-Path $folder "service/install-macos-service.sh"
+    $uid = id -u
+    $logs = {
+        foreach ($label in "meshcore-api", "meshcore-web", "meshcore-bridge") { launchctl print "gui/$uid/$label" 2>&1 | Select-Object -First 25 | Out-Host }
+        foreach ($log in Get-ChildItem "$folder/*/data/logs/*.log", "$folder/*/data/launchd-errors.log" -ErrorAction SilentlyContinue) {
+            Write-Host "--- $($log.FullName)"; Get-Content $log.FullName -Tail 30 | Out-Host
+        }
+    }
+    try {
+        Write-Host "==> Install test: install-macos-service.sh --remote-bridge (the API's side of a radio bridge)"
+        $secrets = Get-BridgeSecrets ((bash $installer --remote-bridge) -join "`n")
+        if ($LASTEXITCODE -ne 0) { throw "Install test failed: install-macos-service.sh --remote-bridge (exit $LASTEXITCODE)" }
+        Invoke-Step "install-macos-service.sh --only bridge --api-url wss://127.0.0.1:5083 --api-thumbprint ... --radio simulator" {
+            $secrets.Password | bash $installer --only bridge --api-url wss://127.0.0.1:5083 --api-thumbprint $secrets.Thumbprint --radio simulator
+        }
+        launchctl print "gui/$uid/meshcore-bridge" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Install test failed: the meshcore-bridge LaunchAgent isn't loaded" }
+        if ((Get-Content "$folder/bridge/appsettings.json" -Raw) -notmatch '"Password":\s*"enc:v1:') { throw "Install test failed: the bridge's password isn't encrypted" }
+        Test-BridgeLinked $logs
+        Test-Running "Welcome to MeshCore" $logs
+        Invoke-Step "install-macos-service.sh --uninstall" { bash $installer --uninstall }
+        launchctl print "gui/$uid/meshcore-bridge" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { throw "Install test failed: meshcore-bridge is still loaded after --uninstall" }
+        $global:LASTEXITCODE = 0
+        Write-Host "    Uninstall removed all three LaunchAgents"
+    } finally {
+        bash $installer --uninstall 2>$null | Out-Null
+        Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
+        $global:LASTEXITCODE = 0
     }
 }
 
@@ -449,8 +586,8 @@ function Test-MacUpgrade {
     }
 }
 
-if ($Runtime.StartsWith("win-")) { Test-WindowsUpgrade; Test-Windows; Test-WindowsTwoParts }
-elseif ($Runtime.StartsWith("osx-")) { Test-MacUpgrade; Test-Mac }
+if ($Runtime.StartsWith("win-")) { Test-WindowsUpgrade; Test-Windows; Test-WindowsTwoParts; Test-WindowsBridge }
+elseif ($Runtime.StartsWith("osx-")) { Test-MacUpgrade; Test-Mac; Test-MacBridge }
 else {
     if (-not $Deb) { throw "-TestInstall on Linux needs the .deb (built where dpkg-deb exists)" }
     Test-DebUpgrade

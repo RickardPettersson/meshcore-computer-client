@@ -12,8 +12,8 @@ namespace MeshCore.Bridge;
 /// <c>MeshCore.Bridge api-password</c>: stores the bridge password (made by <c>MeshCore.Api bridge-password</c>) encrypted
 /// in the bridge's settings, like <c>MeshCore.Web api-password</c> does for the website. Asks for it with hidden input, or
 /// reads it with <c>--stdin</c> (the last non-empty line). <c>--thumbprint</c> also pins the API's certificate,
-/// <c>--check</c> then asks the API whether the password is right, <c>--status</c> says whether one is set, and
-/// <c>--file</c> picks the settings file.
+/// <c>--check</c> then asks the API whether the password is right, <c>--status</c> says whether one is set,
+/// <c>--api-url</c> also sets where the API is (<c>Bridge:ApiUrl</c>), and <c>--file</c> picks the settings file.
 /// </summary>
 public static class ApiPasswordCommand
 {
@@ -29,7 +29,7 @@ public static class ApiPasswordCommand
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         bool stdin = false, check = false, status = false;
-        string? file = null, thumbprint = null;
+        string? file = null, thumbprint = null, apiUrl = null;
         var rest = new List<string>();
         for (var i = 1; i < args.Length; i++)
         {
@@ -50,8 +50,11 @@ public static class ApiPasswordCommand
                 case "--thumbprint" when i + 1 < args.Length:
                     thumbprint = args[++i];
                     break;
+                case "--api-url" when i + 1 < args.Length:
+                    apiUrl = args[++i].Trim();
+                    break;
                 case "--help" or "-h" or "/?":
-                    await output.WriteLineAsync("Usage: MeshCore.Bridge api-password [--stdin] [--check] [--thumbprint <API certificate>] [--file <settings file>] | --status");
+                    await output.WriteLineAsync("Usage: MeshCore.Bridge api-password [--stdin] [--check] [--thumbprint <API certificate>] [--api-url <wss://the API:5083>] [--file <settings file>] | --status");
                     return 0;
                 default:
                     rest.Add(args[i]); // settings such as --Bridge:DataDirectory=...
@@ -80,6 +83,12 @@ public static class ApiPasswordCommand
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             await error.WriteLineAsync($"MeshCore.Bridge api-password: {ex.Message}");
+            return 1;
+        }
+
+        if (apiUrl is not null && BridgeOptions.ApiUrlProblem(apiUrl) is { } apiUrlProblem)
+        {
+            await error.WriteLineAsync($"MeshCore.Bridge api-password: {apiUrlProblem}");
             return 1;
         }
 
@@ -125,14 +134,20 @@ public static class ApiPasswordCommand
             {
                 JsonSettingsFile.SetString(target, BridgeOptions.ThumbprintKey, pin);
             }
+            if (apiUrl is not null)
+            {
+                JsonSettingsFile.SetString(target, BridgeOptions.ApiUrlKey, apiUrl);
+                builder.Configuration[BridgeOptions.ApiUrlKey] = apiUrl; // for --check
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SettingsException or CryptographicException)
         {
             await error.WriteLineAsync($"MeshCore.Bridge api-password: {ex.Message}");
             return 1;
         }
+        var alsoSaved = new[] { pin is null ? null : BridgeOptions.ThumbprintKey, apiUrl is null ? null : BridgeOptions.ApiUrlKey }.OfType<string>().ToList();
         await output.WriteLineAsync($"Saved encrypted in {Path.GetRelativePath(Directory.GetCurrentDirectory(), target)} ({BridgeOptions.PasswordKey}"
-                                    + (pin is null ? "" : $", and {BridgeOptions.ThumbprintKey}") + "). Restart MeshCore.Bridge to use it.");
+                                    + (alsoSaved.Count == 0 ? "" : $", and {string.Join(" and ", alsoSaved)}") + "). Restart MeshCore.Bridge to use it.");
         if (!check)
         {
             return 0;

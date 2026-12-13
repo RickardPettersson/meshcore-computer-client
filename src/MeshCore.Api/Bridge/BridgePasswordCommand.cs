@@ -9,7 +9,9 @@ namespace MeshCore.Api.Bridge;
 /// <c>MeshCore.Api bridge-password</c>: makes a new bridge password (256 random bits, separate from the website's),
 /// stores it encrypted in the settings and prints it once, with the certificate thumbprint when the bridge endpoint uses
 /// HTTPS. <c>--quiet</c> prints only the password (for a pipe), <c>--file &lt;path&gt;</c> picks the settings file,
-/// <c>--status</c> says whether one is set, <c>--thumbprint</c> prints only the thumbprint.
+/// <c>--status</c> says whether one is set, <c>--thumbprint</c> prints only the thumbprint. <c>--endpoint &lt;url&gt;</c>
+/// also turns the bridge endpoint on at that address and takes the radio through the bridge
+/// (<c>MeshCore:Connection = bridge</c>), in the same settings file: what the Linux and macOS installers use.
 /// </summary>
 public static class BridgePasswordCommand
 {
@@ -23,7 +25,7 @@ public static class BridgePasswordCommand
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         bool quiet = false, status = false, thumbprint = false;
-        string? file = null;
+        string? file = null, endpoint = null;
         var rest = new List<string>();
         for (var i = 1; i < args.Length; i++)
         {
@@ -41,8 +43,11 @@ public static class BridgePasswordCommand
                 case "--file" when i + 1 < args.Length:
                     file = args[++i];
                     break;
+                case "--endpoint" when i + 1 < args.Length:
+                    endpoint = args[++i];
+                    break;
                 case "--help" or "-h" or "/?":
-                    await output.WriteLineAsync("Usage: MeshCore.Api bridge-password [--quiet] [--file <settings file>] | --status | --thumbprint");
+                    await output.WriteLineAsync("Usage: MeshCore.Api bridge-password [--quiet] [--endpoint <url, e.g. https://0.0.0.0:5083>] [--file <settings file>] | --status | --thumbprint");
                     return 0;
                 default:
                     rest.Add(args[i]); // settings such as --MeshCore:DataDirectory=...
@@ -53,6 +58,28 @@ public static class BridgePasswordCommand
         try
         {
             var builder = WebApplication.CreateBuilder(HostingSetup.Options([.. rest])).AddLocalSettingsFile();
+            if (file is not null)
+            {
+                // The chosen file counts too, for --status and the thumbprint (as it would when the API reads it).
+                builder.Configuration.AddJsonFile(Path.GetFullPath(file), optional: true, reloadOnChange: false);
+            }
+            if (endpoint is not null)
+            {
+                endpoint = endpoint.Trim();
+                if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+                {
+                    await error.WriteLineAsync($"MeshCore.Api bridge-password: --endpoint {endpoint} isn't an address like https://0.0.0.0:5083.");
+                    return 2;
+                }
+                builder.Configuration[EndpointBinding.BridgeUrlKey] = endpoint;
+                builder.Configuration["MeshCore:Connection"] = BridgeRadioEndpoint.Name;
+                // The same rule as on start: plain HTTP only on this computer.
+                if (EndpointBinding.Problem(builder.Configuration) is { } problem)
+                {
+                    await error.WriteLineAsync($"MeshCore.Api bridge-password: {problem}");
+                    return 2;
+                }
+            }
             var dataDirectory = builder.DataDirectory("MeshCore:DataDirectory");
             if (status)
             {
@@ -88,6 +115,11 @@ public static class BridgePasswordCommand
             var password = WebsitePassword.Generate();
             JsonSettingsFile.SetString(target, BridgeLinkOptions.PasswordKey, SettingsProtector.ForDataDirectory(dataDirectory).Protect(password));
             AuditFile.Write(dataDirectory, "A new bridge password was made and saved encrypted in {File}", target);
+            if (endpoint is not null)
+            {
+                JsonSettingsFile.SetString(target, EndpointBinding.BridgeUrlKey, endpoint);
+                JsonSettingsFile.SetString(target, "MeshCore:Connection", BridgeRadioEndpoint.Name);
+            }
 
             if (quiet)
             {

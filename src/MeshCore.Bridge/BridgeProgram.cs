@@ -1,8 +1,11 @@
 using MeshCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Serilog;
+using Serilog.Events;
 
 namespace MeshCore.Bridge;
 
@@ -16,19 +19,35 @@ public static class BridgeProgram
     public const string StatusArgument = "--status";
     public const string LocalSettingsFile = "appsettings.Local.json";
 
-    /// <summary>The bridge's settings: appsettings.json and appsettings.Local.json next to the program, then the usual sources.</summary>
+    /// <summary>The Windows service's name (install-windows-service.ps1 -Only bridge) and the systemd unit's.</summary>
+    public const string ServiceName = "meshcore-bridge";
+
+    /// <summary>
+    /// The bridge's settings: appsettings.json and appsettings.Local.json in its settings folder, then the usual sources.
+    /// The settings folder is the current folder when it has an appsettings.json (a Linux service runs in
+    /// /etc/meshcore-computer-client/bridge), otherwise the program's folder (a Windows service starts in System32).
+    /// </summary>
     public static HostApplicationBuilder CreateBuilder(string[] args)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
             Args = args,
-            ContentRootPath = AppContext.BaseDirectory,
+            ContentRootPath = SettingsFolder(),
         });
         builder.Configuration.AddJsonFile(LocalSettingsFile, optional: true, reloadOnChange: false);
         return builder;
     }
 
-    /// <summary>The data folder (status file, the key ring for encrypted settings), relative to the program's folder.</summary>
+    /// <summary>Where the settings are: see <see cref="CreateBuilder"/>.</summary>
+    public static string SettingsFolder()
+    {
+        var current = Directory.GetCurrentDirectory();
+        return !WindowsServiceHelpers.IsWindowsService() && File.Exists(Path.Combine(current, "appsettings.json"))
+            ? current
+            : AppContext.BaseDirectory;
+    }
+
+    /// <summary>The data folder (status file, logs, the key ring for encrypted settings), relative to the program's folder.</summary>
     public static string DataDirectory(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -87,11 +106,25 @@ public static class BridgeProgram
         builder.Services.AddSingleton(sp => new BridgeStatus(statusFile, options.LinkUri().ToString(),
             sp.GetRequiredService<RadioConnector>().Description, TimeProvider.System));
         builder.Services.AddHostedService<BridgeService>();
+        // Runs as a Windows service or a systemd unit when started by one; does nothing otherwise.
+        builder.Services.AddWindowsService(o => o.ServiceName = ServiceName);
+        builder.Services.AddSystemd();
         builder.Logging.AddSimpleConsole(o =>
         {
             o.SingleLine = true;
             o.TimestampFormat = "HH:mm:ss ";
         });
+        // Daily log files, kept two weeks, as the API and the website have them: a service has no console to read.
+        builder.Logging.AddSerilog(new LoggerConfiguration()
+            .MinimumLevel.Information()
+            .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
+            .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)
+            .WriteTo.File(Path.Combine(dataDirectory, "logs", "meshcore-bridge-.log"),
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: 14,
+                formatProvider: System.Globalization.CultureInfo.InvariantCulture,
+                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
+            .CreateLogger(), dispose: true);
 
         using var host = builder.Build();
         EncryptedSettings.LogEncryptedSettings(host.Services);

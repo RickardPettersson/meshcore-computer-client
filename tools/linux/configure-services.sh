@@ -11,14 +11,22 @@
 #   configure-services.sh api-password [...]       two computers, on the website's: asks for that password (or --stdin;
 #                                                  also --thumbprint <x>, --check); restarts meshcore-web
 #
+#   configure-services.sh bridge-password [...]    a radio bridge, on the API's computer: turns the bridge endpoint on
+#                                                  (https://0.0.0.0:5083, or --endpoint <url>), takes the radio through
+#                                                  the bridge, makes a new bridge password and shows it once with the
+#                                                  API's certificate thumbprint; restarts meshcore-api
+#   configure-services.sh bridge-api-password [...]  on the bridge's computer: asks for that password (or --stdin), with
+#                                                  --api-url wss://<the API>:5083 --thumbprint <x> (also --check); then
+#                                                  turns meshcore-bridge on and (re)starts it
+#
 #   ... install --import-1x <1.x data folder> [<1.x appsettings.json>]
 #                                                  first, bring a 1.x install's data over (S-21): the database and users to
 #                                                  the API, the certificate authority phones trust to the website, the radio
 #                                                  setting. Done only while the API has no database yet.
 #
-# Layout: programs in /opt/meshcore-computer-client/{api,web}, settings in /etc/meshcore-computer-client/{api,web},
-# data in /var/lib/meshcore-computer-client/{api,web}. Each service runs as its own system user, meshcore-api and
-# meshcore-web.
+# Layout: programs in /opt/meshcore-computer-client/{api,web,bridge}, settings in /etc/meshcore-computer-client/
+# {api,web,bridge}, data in /var/lib/meshcore-computer-client/{api,web,bridge}. Each service runs as its own system
+# user: meshcore-api, meshcore-web and meshcore-bridge. The bridge stays off until bridge-api-password sets it up.
 #
 # The website password: the API makes it and the website stores it, each encrypted with its own keys in
 # appsettings.Local.json next to its settings. The two commands run as each service's user (the keys are readable by
@@ -31,7 +39,7 @@ OPT=/opt/$NAME
 ETC=/etc/$NAME
 VAR=/var/lib/$NAME
 mode=${1:-}
-case "$mode" in install|upgrade|new-website-password|website-password|api-password) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]] | website-password | api-password [--stdin] [--thumbprint <x>] [--check]" >&2; exit 2 ;; esac
+case "$mode" in install|upgrade|new-website-password|website-password|api-password|bridge-password|bridge-api-password) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]] | website-password | api-password [--stdin] [--thumbprint <x>] [--check] | bridge-password [--endpoint <url>] | bridge-api-password [--stdin] --api-url <wss://the API:5083> --thumbprint <x> [--check]" >&2; exit 2 ;; esac
 import_from=""; import_settings=""
 if [ "${2:-}" = "--import-1x" ]; then
     import_from=${3:?--import-1x needs the 1.x data folder}
@@ -39,16 +47,21 @@ if [ "${2:-}" = "--import-1x" ]; then
 fi
 [ "$(id -u)" -eq 0 ] || { echo "Run this as root (sudo)." >&2; exit 1; }
 
+# The programs that are here: the bridge came with 2.2 (a package without it sets up the other two).
+parts="api web"
+[ -x "$OPT/bridge/MeshCore.Bridge" ] && parts="api web bridge"
+
 # ---- Accounts ----------------------------------------------------------------------------------------------------
-for part in api web; do
+for part in $parts; do
     user=meshcore-$part
     if ! getent passwd "$user" >/dev/null 2>&1; then
         useradd --system --user-group --home-dir "$VAR/$part" --no-create-home --shell /usr/sbin/nologin "$user"
     fi
 done
-# USB radios: members of dialout may open serial ports. Only the API talks to the radio.
+# USB radios: members of dialout may open serial ports. Only the API and the bridge talk to the radio.
 if getent group dialout >/dev/null 2>&1; then
     usermod -aG dialout meshcore-api
+    case "$parts" in *bridge*) usermod -aG dialout meshcore-bridge ;; esac
 fi
 
 # ---- Folders -----------------------------------------------------------------------------------------------------
@@ -58,7 +71,7 @@ if [ ! -d "$VAR" ]; then
 else
     chmod a+x "$VAR" # the services only pass through it (1.x kept its data here: its files keep their own modes)
 fi
-for part in api web; do
+for part in $parts; do
     user=meshcore-$part
     mkdir -p "$VAR/$part" "$ETC/$part"
     chown "$user:$user" "$VAR/$part"
@@ -127,6 +140,35 @@ as_web() {
     (cd "$ETC/web" && runuser -u meshcore-web -- env HOME="$VAR/web" DOTNET_ENVIRONMENT=Production \
         DOTNET_BUNDLE_EXTRACT_BASE_DIR="$VAR/web/.net" "$OPT/web/MeshCore.Web" "$@" "--Web:DataDirectory=$VAR/web")
 }
+as_bridge() {
+    (cd "$ETC/bridge" && runuser -u meshcore-bridge -- env HOME="$VAR/bridge" DOTNET_ENVIRONMENT=Production \
+        DOTNET_BUNDLE_EXTRACT_BASE_DIR="$VAR/bridge/.net" "$OPT/bridge/MeshCore.Bridge" "$@" "--Bridge:DataDirectory=$VAR/bridge")
+}
+
+# The radio bridge, one side at a time, each as its service's user (docs/BRIDGE-PLAN.md).
+if [ "$mode" = bridge-password ] || [ "$mode" = bridge-api-password ]; then
+    shift
+    if [ "$mode" = bridge-password ]; then
+        part=api
+        # The endpoint on the network (HTTPS) unless one is given; the last --endpoint counts.
+        as_api bridge-password --file "$ETC/api/appsettings.Local.json" --endpoint https://0.0.0.0:5083 "$@"
+    else
+        part=bridge
+        [ -x "$OPT/bridge/MeshCore.Bridge" ] || { echo "This install has no radio bridge ($OPT/bridge). Install a newer package." >&2; exit 1; }
+        as_bridge api-password --file "$ETC/bridge/appsettings.Local.json" "$@"
+    fi
+    chown "meshcore-$part:meshcore-$part" "$ETC/$part/appsettings.Local.json"
+    chmod 600 "$ETC/$part/appsettings.Local.json"
+    if [ -d /run/systemd/system ]; then
+        if [ "$part" = bridge ]; then
+            systemctl enable meshcore-bridge.service
+            systemctl restart meshcore-bridge.service
+        else
+            systemctl try-restart meshcore-api.service
+        fi
+    fi
+    exit 0
+fi
 
 # Two computers: one side at a time, each as its service's user (docs/SETUP.md, "Two computers").
 if [ "$mode" = website-password ] || [ "$mode" = api-password ]; then
@@ -177,8 +219,9 @@ case "$mode" in
         ;;
     upgrade)
         # The new programs (and a new password, if one was made): restart what was running; leave off what you
-        # turned off.
+        # turned off (and the bridge, unless you set it up).
         systemctl try-restart meshcore-api.service meshcore-web.service
+        case "$parts" in *bridge*) systemctl try-restart meshcore-bridge.service ;; esac
         ;;
     new-website-password)
         systemctl try-restart meshcore-api.service meshcore-web.service

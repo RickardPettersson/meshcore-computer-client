@@ -1,21 +1,22 @@
 <#
 .SYNOPSIS
-    Builds a release package for one platform: the two programs, each self-contained and single-file (no .NET install
-    needed), in their own folders: api/MeshCore.Api (the radio, the database and the REST API) and web/MeshCore.Web (the
-    website). Plus the start scripts (start-platform.ps1 in every package, start-platform.sh for Linux and macOS),
+    Builds a release package for one platform: the programs, each self-contained and single-file (no .NET install
+    needed), in their own folders: api/MeshCore.Api (the radio, the database and the REST API), web/MeshCore.Web (the
+    website) and bridge/MeshCore.Bridge (the radio bridge, for a radio away from the API). Plus the start scripts
+    (start-platform.ps1 in every package, start-platform.sh for Linux and macOS),
     meshcore-cli and the docs, with a SHA-256 checksum.
     Windows gets a .zip; Linux and macOS get a .tar.gz (it keeps the executable bit).
     Used by .github/workflows/release.yml; run it locally to get the same result.
 
     When this computer can run the build (same OS and CPU, or an Intel Mac build on Apple silicon with Rosetta),
     it also runs a smoke test on a copy of the package (the package itself stays without a password):
-    "--self-check" for both programs (SQLite, SkiaSharp and certificates); the website password set on both sides
+    "--self-check" for all three programs (SQLite, SkiaSharp and certificates; the bridge's simulator and key ring); the website password set on both sides
     with the programs' own commands; both started with the simulator; then /healthz, the setup page and, after a
     script makes the Admin, the sign-in page, loaded through the website. On Linux and macOS start-platform.sh does
     the password and the starting, as a user would run it.
 
     Services (S-20): every package has a service/ folder with the installer for its platform (two services,
-    meshcore-api and meshcore-web). Linux builds made where dpkg-deb exists (the Linux release runners) also get a
+    meshcore-api and meshcore-web, and meshcore-bridge for a radio bridge). Linux builds made where dpkg-deb exists (the Linux release runners) also get a
     .deb for Ubuntu, Debian and Raspberry Pi OS. -TestInstall then installs the services on THIS computer, checks
     them, updates them and uninstalls them (build/test-install.ps1): meant for the CI and release runners.
 
@@ -77,10 +78,12 @@ function Publish-SingleFile([string] $project, [string] $output) {
 
 $apiOut = "artifacts/publish/api-$Runtime"
 $webOut = "artifacts/publish/web-$Runtime"
+$bridgeOut = "artifacts/publish/bridge-$Runtime"
 $cliOut = "artifacts/publish/cli-$Runtime"
-foreach ($dir in $apiOut, $webOut, $cliOut) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($dir in $apiOut, $webOut, $bridgeOut, $cliOut) { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
 Invoke-Step "Publish MeshCore.Api ($Runtime, single file, self-contained)" { Publish-SingleFile src/MeshCore.Api $apiOut }
 Invoke-Step "Publish MeshCore.Web ($Runtime, single file, self-contained)" { Publish-SingleFile src/MeshCore.Web $webOut }
+Invoke-Step "Publish MeshCore.Bridge ($Runtime, single file, self-contained)" { Publish-SingleFile src/MeshCore.Bridge $bridgeOut }
 Invoke-Step "Publish meshcore-cli ($Runtime, single file, self-contained)" { Publish-SingleFile tools/MeshCore.Cli $cliOut }
 
 Write-Host "==> Stage $name"
@@ -88,11 +91,12 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $apiExe = "$apiOut/MeshCore.Api$exe"
 $webExe = "$webOut/MeshCore.Web$exe"
+$bridgeExe = "$bridgeOut/MeshCore.Bridge$exe"
 $cliExe = "$cliOut/meshcore-cli$exe"
-foreach ($file in $apiExe, $webExe, $cliExe) {
+foreach ($file in $apiExe, $webExe, $bridgeExe, $cliExe) {
     if (-not (Test-Path $file)) { throw "Publish produced no $file" }
 }
-foreach ($part in @(@{ From = $apiOut; To = "api" }, @{ From = $webOut; To = "web" })) {
+foreach ($part in @(@{ From = $apiOut; To = "api" }, @{ From = $webOut; To = "web" }, @{ From = $bridgeOut; To = "bridge" })) {
     New-Item -ItemType Directory -Force -Path "$stage/$($part.To)" | Out-Null
     Copy-Item "$($part.From)/*" "$stage/$($part.To)" -Recurse -Exclude "data", "appsettings.Development.json", "web.config"
 }
@@ -117,7 +121,7 @@ if ($leaks) { throw "Refusing to package private files: $($leaks.FullName -join 
 # Apple silicon refuses to run unsigned code. The SDK signs macOS builds ad hoc when it runs on a Mac; check that, and
 # sign them ad hoc if it didn't. (A build made on Windows or Linux can't be checked here: build Mac packages on a Mac.)
 if ($isMacBuild -and (Get-HostRuntime).StartsWith("osx-")) {
-    foreach ($file in "$stage/api/MeshCore.Api", "$stage/web/MeshCore.Web", "$stage/meshcore-cli") {
+    foreach ($file in "$stage/api/MeshCore.Api", "$stage/web/MeshCore.Web", "$stage/bridge/MeshCore.Bridge", "$stage/meshcore-cli") {
         codesign --verify $file 2>$null
         if ($LASTEXITCODE -ne 0) {
             Invoke-Step "Sign $(Split-Path $file -Leaf) (ad hoc)" { codesign --force --sign - $file }
@@ -140,9 +144,10 @@ if ($SkipSmokeTest) {
 } else {
     $apiBinary = Join-Path $stage "api/MeshCore.Api$exe"
     $webBinary = Join-Path $stage "web/MeshCore.Web$exe"
-    if (-not $isWindowsBuild) { chmod +x $apiBinary $webBinary (Join-Path $stage "meshcore-cli") }
+    $bridgeBinary = Join-Path $stage "bridge/MeshCore.Bridge$exe"
+    if (-not $isWindowsBuild) { chmod +x $apiBinary $webBinary $bridgeBinary (Join-Path $stage "meshcore-cli") }
 
-    foreach ($binary in $apiBinary, $webBinary) {
+    foreach ($binary in $apiBinary, $webBinary, $bridgeBinary) {
         Invoke-Step "Smoke test: $(Split-Path $binary -Leaf) --self-check" {
             if ($launcher) { & $launcher[0] $launcher[1] $binary --self-check | Out-Host } else { & $binary --self-check | Out-Host }
         }
@@ -266,6 +271,8 @@ if ($SkipSmokeTest) {
         # The password is in both copies' settings, encrypted; never in the package.
         foreach ($settings in "api/appsettings.json", "web/appsettings.json") {
             if ((Get-Content (Join-Path $smoke $settings) -Raw) -notmatch '"Password":\s*"enc:v1:') { throw "Smoke test failed: no encrypted password in the copy's $settings" }
+        }
+        foreach ($settings in "api/appsettings.json", "web/appsettings.json", "bridge/appsettings.json") {
             if ((Get-Content (Join-Path $stage $settings) -Raw) -match 'enc:v1:') { throw "Smoke test failed: the package's $settings has a password" }
         }
         Write-Host "    The website password is set on both sides; API and website are up; the radio (simulator) is connected;"
@@ -308,17 +315,17 @@ if ($debArch -and (Get-Command dpkg-deb -ErrorAction SilentlyContinue)) {
     $opt = "$tree/opt/$package"
     $etc = "$tree/etc/$package"
     $doc = "$tree/usr/share/doc/$package"
-    foreach ($dir in "$opt/api", "$opt/web", "$etc/api", "$etc/web", $doc, "$tree/usr/bin", "$tree/usr/lib/systemd/system", "$tree/DEBIAN") {
+    foreach ($dir in "$opt/api", "$opt/web", "$opt/bridge", "$etc/api", "$etc/web", "$etc/bridge", $doc, "$tree/usr/bin", "$tree/usr/lib/systemd/system", "$tree/DEBIAN") {
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
     }
-    foreach ($part in "api", "web") {
+    foreach ($part in "api", "web", "bridge") {
         Copy-Item "$stage/$part/*" "$opt/$part" -Recurse -Exclude "appsettings.json"
         Copy-Item "$stage/$part/appsettings.json" "$etc/$part/appsettings.json"
     }
     Copy-Item "$stage/meshcore-cli" $opt
     Copy-Item "tools/linux/configure-services.sh" $opt
     ln -s "/opt/$package/meshcore-cli" "$tree/usr/bin/meshcore-cli"
-    Copy-Item "tools/linux/meshcore-api.service", "tools/linux/meshcore-web.service" "$tree/usr/lib/systemd/system/"
+    Copy-Item "tools/linux/meshcore-api.service", "tools/linux/meshcore-web.service", "tools/linux/meshcore-bridge.service" "$tree/usr/lib/systemd/system/"
     Copy-Item "README.md", "docs/*.md" $doc
     Write-Unix "$doc/copyright" (@"
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
@@ -331,7 +338,7 @@ License: MIT
 "@ + (Get-Content LICENSE -Raw))
 
     foreach ($script in "postinst", "prerm", "postrm") { Copy-Item "tools/deb/$script" "$tree/DEBIAN/$script" }
-    Write-Unix "$tree/DEBIAN/conffiles" "/etc/$package/api/appsettings.json`n/etc/$package/web/appsettings.json`n"
+    Write-Unix "$tree/DEBIAN/conffiles" "/etc/$package/api/appsettings.json`n/etc/$package/web/appsettings.json`n/etc/$package/bridge/appsettings.json`n"
     $sizeKb = [math]::Ceiling(((Get-ChildItem $tree -Recurse -File | Where-Object { $_.FullName -notlike "*DEBIAN*" } | Measure-Object Length -Sum).Sum) / 1KB)
     # Self-contained .NET needs only the C/C++ runtime, ICU (text handling) and OpenSSL (HTTPS) from the system; the
     # setup script needs useradd (passwd) and runuser (util-linux).
@@ -350,15 +357,16 @@ Description: Computer client for MeshCore companion radios
  Connects to a MeshCore companion radio over WiFi or USB, stores messages,
  contacts and channels, and serves a website for phones and desktops on your
  network plus a REST API. Runs as two services: meshcore-api (the radio, the
- data and the REST API) and meshcore-web (the website).
+ data and the REST API) and meshcore-web (the website). A third, meshcore-bridge
+ (off until you set it up), holds a radio for an API on another computer.
  .
- Settings: /etc/meshcore-computer-client/{api,web}/appsettings.json
- Data: /var/lib/meshcore-computer-client/{api,web}
+ Settings: /etc/meshcore-computer-client/{api,web,bridge}/appsettings.json
+ Data: /var/lib/meshcore-computer-client/{api,web,bridge}
 
 "@
 
     chmod -R u=rwX,go=rX $tree
-    chmod 755 "$opt/api/MeshCore.Api" "$opt/web/MeshCore.Web" "$opt/meshcore-cli" "$opt/configure-services.sh" `
+    chmod 755 "$opt/api/MeshCore.Api" "$opt/web/MeshCore.Web" "$opt/bridge/MeshCore.Bridge" "$opt/meshcore-cli" "$opt/configure-services.sh" `
         "$tree/DEBIAN/postinst" "$tree/DEBIAN/prerm" "$tree/DEBIAN/postrm"
     $deb = Join-Path $OutputDir "${package}_${debVersion}_$debArch.deb"
     Remove-Item $deb -ErrorAction SilentlyContinue
@@ -377,7 +385,7 @@ if ($isWindowsBuild) {
     # Everything under one folder, with both programs and meshcore-cli executable.
     $archive = Join-Path $OutputDir "$name.tar.gz"
     Remove-Item $archive -ErrorAction SilentlyContinue
-    $executables = @("api/MeshCore.Api", "web/MeshCore.Web", "meshcore-cli", "start-platform.sh") +
+    $executables = @("api/MeshCore.Api", "web/MeshCore.Web", "bridge/MeshCore.Bridge", "meshcore-cli", "start-platform.sh") +
         @(Get-ChildItem "$stage/service" -Filter *.sh | ForEach-Object { "service/$($_.Name)" })
     Invoke-Step "Pack $name.tar.gz" { dotnet run (Join-Path $PSScriptRoot "pack-tar.cs") -- $stage $archive $name @executables }
 }

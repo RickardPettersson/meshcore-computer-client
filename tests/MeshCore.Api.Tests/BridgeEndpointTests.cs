@@ -310,6 +310,66 @@ public sealed class BridgeEndpointTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task The_command_can_turn_the_endpoint_on_and_prints_the_thumbprint_to_pin()
+    {
+        var folder = Directory.CreateTempSubdirectory("meshcore-bridge-command-").FullName;
+        try
+        {
+            var settings = Path.Combine(folder, "appsettings.Local.json");
+            var data = Path.Combine(folder, "data");
+            using var output = new StringWriter();
+            using var error = new StringWriter();
+
+            var exit = await BridgePasswordCommand.RunAsync(["bridge-password", "--endpoint", "https://0.0.0.0:5083", "--file", settings,
+                $"--MeshCore:DataDirectory={data}", "--MeshCore:Connection=192.0.2.1:5000"], output, error);
+
+            Assert.Equal(0, exit);
+            Assert.Empty(error.ToString());
+            var stored = new ConfigurationBuilder().AddJsonFile(settings).Build();
+            Assert.Equal("https://0.0.0.0:5083", stored[EndpointBinding.BridgeUrlKey]);
+            Assert.Equal("bridge", stored["MeshCore:Connection"]);
+            Assert.True(SettingsProtector.IsEncrypted(stored[BridgeLinkOptions.PasswordKey]));
+            var shown = output.ToString();
+            var pin = System.Text.RegularExpressions.Regex.Match(shown, "--thumbprint ([0-9A-F]{64})").Groups[1].Value;
+            Assert.NotEmpty(pin);
+
+            // The file now counts for the next commands, as it will for the API.
+            using var thumbprint = new StringWriter();
+            Assert.Equal(0, await BridgePasswordCommand.RunAsync(["bridge-password", "--thumbprint", "--file", settings, $"--MeshCore:DataDirectory={data}"], thumbprint, error));
+            Assert.Equal(pin, thumbprint.ToString().Trim());
+            Assert.Equal(0, await BridgePasswordCommand.RunAsync(["bridge-password", "--status", "--file", settings, $"--MeshCore:DataDirectory={data}"], TextWriter.Null, error));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("http://0.0.0.0:5083")]
+    [InlineData("not an address")]
+    public async Task The_command_refuses_an_endpoint_the_API_would_refuse(string endpoint)
+    {
+        var folder = Directory.CreateTempSubdirectory("meshcore-bridge-command-").FullName;
+        try
+        {
+            var settings = Path.Combine(folder, "appsettings.Local.json");
+            using var error = new StringWriter();
+
+            var exit = await BridgePasswordCommand.RunAsync(["bridge-password", "--endpoint", endpoint, "--file", settings,
+                $"--MeshCore:DataDirectory={Path.Combine(folder, "data")}"], TextWriter.Null, error);
+
+            Assert.Equal(2, exit);
+            Assert.NotEmpty(error.ToString());
+            Assert.False(File.Exists(settings));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     private static async Task<string?> TitleAsync(HttpResponseMessage response) =>
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString();
 }

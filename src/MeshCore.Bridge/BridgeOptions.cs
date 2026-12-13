@@ -16,6 +16,7 @@ public sealed class BridgeOptions
     public const string PasswordKey = Section + ":Api:Password";
     public const string ThumbprintKey = Section + ":Api:CertificateThumbprint";
     public const string DataDirectoryKey = Section + ":DataDirectory";
+    public const string ApiUrlKey = Section + ":ApiUrl";
 
     /// <summary>The API's bridge password is 256 random bits; anything shorter isn't one.</summary>
     public const int MinimumPasswordLength = 32;
@@ -92,6 +93,20 @@ public sealed class BridgeOptions
         return builder.Uri;
     }
 
+    /// <summary>What's wrong with <paramref name="apiUrl"/> as <c>Bridge:ApiUrl</c>, or null when the bridge can use it.</summary>
+    public static string? ApiUrlProblem(string? apiUrl)
+    {
+        if (!Uri.TryCreate(apiUrl?.Trim(), UriKind.Absolute, out var api) || api.Scheme is not ("ws" or "wss" or "http" or "https"))
+        {
+            return $"Bridge:ApiUrl '{apiUrl}' is not an address. Use e.g. wss://192.168.1.20:5083 or ws://127.0.0.1:5083.";
+        }
+        if (api.Scheme is "ws" or "http" && !IsLoopback(api))
+        {
+            return $"Bridge:ApiUrl '{apiUrl}' is plain {api.Scheme}:// to another computer, which would send the bridge password unencrypted. Use wss:// (or https://).";
+        }
+        return null;
+    }
+
     /// <summary>What's wrong with these settings, for a person; empty when the bridge can start.</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -101,13 +116,9 @@ public sealed class BridgeOptions
             errors.Add($"Bridge:Radio:Connection '{Radio.Connection}' is not a radio address. Use auto, COM11, /dev/ttyACM0, 192.168.1.212:5000 or simulator.");
         }
 
-        if (!Uri.TryCreate(ApiUrl?.Trim(), UriKind.Absolute, out var api) || api.Scheme is not ("ws" or "wss" or "http" or "https"))
+        if (ApiUrlProblem(ApiUrl) is { } apiUrlProblem)
         {
-            errors.Add($"Bridge:ApiUrl '{ApiUrl}' is not an address. Use e.g. wss://192.168.1.20:5083 or ws://127.0.0.1:5083.");
-        }
-        else if (api.Scheme is "ws" or "http" && !IsLoopback(api))
-        {
-            errors.Add($"Bridge:ApiUrl '{ApiUrl}' is plain {api.Scheme}:// to another computer, which would send the bridge password unencrypted. Use wss:// (or https://).");
+            errors.Add(apiUrlProblem);
         }
 
         if (string.IsNullOrEmpty(Api.Password))

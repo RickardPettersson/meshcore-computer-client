@@ -31,6 +31,12 @@
     shows the website password once, with the API's certificate thumbprint. -Only web asks for that password and takes
     the API's address and thumbprint.
 
+    A radio bridge (docs\BRIDGE-PLAN.md): the radio stays by a third program, MeshCore.Bridge, on the computer next to
+    it, and the API takes it from there. -BridgeAddress on the API's computer turns on its bridge endpoint (HTTPS on port
+    5083, opened for that address only), takes the radio through the bridge, and shows a bridge password once, with the
+    API's certificate thumbprint. -Only bridge on the radio's computer installs the meshcore-bridge service, asks for that
+    password and takes the API's address and thumbprint.
+
 .EXAMPLE
     .\service\install-windows-service.ps1                            # install, or update from a newer release folder
 .EXAMPLE
@@ -44,12 +50,17 @@
 .EXAMPLE
     .\service\install-windows-service.ps1 -Only web -ApiUrl https://192.168.1.20:5082 -ApiThumbprint 3F9A...   # the other
 .EXAMPLE
-    .\service\install-windows-service.ps1 -Uninstall                 # remove both services; settings and data stay
+    .\service\install-windows-service.ps1 -BridgeAddress 192.168.1.40   # the radio through a bridge on that computer
+.EXAMPLE
+    .\service\install-windows-service.ps1 -Only bridge -ApiUrl wss://192.168.1.20:5083 -ApiThumbprint 3F9A... -Radio COM11   # the bridge
+.EXAMPLE
+    .\service\install-windows-service.ps1 -Uninstall                 # remove the services; settings and data stay
 #>
 [CmdletBinding()]
 param(
     [string] $InstallFolder = (Join-Path $env:ProgramFiles "MeshCore Computer Client"),
-    # The radio: MeshCore:Connection in the API's settings, e.g. 192.168.1.212:5000, COM11 or simulator.
+    # The radio: MeshCore:Connection in the API's settings, e.g. 192.168.1.212:5000, COM11 or simulator. With
+    # -Only bridge: the bridge's radio (Bridge:Radio:Connection; also auto, for a USB radio found by itself).
     [string] $Radio,
     [switch] $NewWebsitePassword,
     # Don't open the website's ports in Windows Firewall.
@@ -57,15 +68,24 @@ param(
     # A 1.x folder to bring the data over from (the one with MeshCore.Host.exe, or its data folder). A 1.x service is
     # found by itself.
     [string] $Import1x,
-    # Two computers: install only one of the two programs here, "api" (with the radio) or "web" (the website).
-    [ValidateSet("api", "web")] [string] $Only,
+    # Two computers: install only one of the programs here, "api" (with the radio), "web" (the website) or "bridge" (the
+    # radio bridge, next to the radio, for an API on another computer).
+    [ValidateSet("api", "web", "bridge")] [string] $Only,
     # -Only api: the website computer's address. Port 5082 is opened in Windows Firewall for that address alone.
     [string] $WebsiteAddress,
-    # -Only web: the API's address and its certificate thumbprint, as the API computer's installer showed them.
+    # -Only web and -Only bridge: the API's address and its certificate thumbprint, as the API computer's installer
+    # showed them (https://<it>:5082 for the website, wss://<it>:5083 for the bridge).
     [string] $ApiUrl,
     [string] $ApiThumbprint,
     # -Only web: the website password the API computer's installer showed. Asked for (hidden) when not given.
     [securestring] $WebsitePassword,
+    # The API's computer: the radio bridge's address. Turns the bridge endpoint on (HTTPS, port 5083, opened in Windows
+    # Firewall for that address alone) and takes the radio through the bridge.
+    [string] $BridgeAddress,
+    # With -BridgeAddress (or a bridge endpoint already on): a new bridge password, shown once.
+    [switch] $NewBridgePassword,
+    # -Only bridge: the bridge password the API computer's installer showed. Asked for (hidden) when not given.
+    [securestring] $BridgePassword,
     [switch] $Uninstall
 )
 
@@ -76,13 +96,16 @@ $services = @(
     @{ Name = "meshcore-api"; Part = "api"; Exe = "MeshCore.Api.exe"; Display = "MeshCore API"; Key = "Website";
        Description = "MeshCore: the companion radio connection, its data and the REST API (this computer only)." },
     @{ Name = "meshcore-web"; Part = "web"; Exe = "MeshCore.Web.exe"; Display = "MeshCore website"; Key = "Api";
-       Description = "MeshCore: the website for browsers and phones, through meshcore-api." }
+       Description = "MeshCore: the website for browsers and phones, through meshcore-api." },
+    @{ Name = "meshcore-bridge"; Part = "bridge"; Exe = "MeshCore.Bridge.exe"; Display = "MeshCore radio bridge"; Key = "Api";
+       Description = "MeshCore: holds the radio and passes it to meshcore-api on another computer (it only dials out)." }
 )
 $firewallGroup = "MeshCore website"
 $apiFirewallGroup = "MeshCore API"
+$bridgeFirewallGroup = "MeshCore bridge"
 
 function Stop-MeshCoreServices([object[]] $which = $services) {
-    foreach ($s in @($services[1], $services[0]) | Where-Object { $_.Name -in @($which | ForEach-Object { $_.Name }) }) { # the website first
+    foreach ($s in @($services[1], $services[2], $services[0]) | Where-Object { $_.Name -in @($which | ForEach-Object { $_.Name }) }) { # the website first, the API last
         $service = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
         if ($service -and $service.Status -ne "Stopped") {
             Stop-Service -Name $s.Name -Force
@@ -107,20 +130,29 @@ if ($Uninstall) {
             Write-Host "Removed the $($s.Name) service."
         }
     }
-    Get-NetFirewallRule -Group $firewallGroup, $apiFirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    Get-NetFirewallRule -Group $firewallGroup, $apiFirewallGroup, $bridgeFirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Write-Host "Firewall rules removed. The programs, settings and data are still in $InstallFolder (delete it yourself if you want)."
     return
 }
 
 # ---- What to install --------------------------------------------------------------------------------------------
-# Both programs, or with -Only just one of them (two computers). The files of both are copied either way.
-$installed = @(if ($Only) { $services | Where-Object { $_.Part -eq $Only } } else { $services }) # always a list
+# The API and the website, or with -Only just one program (two computers, or the radio bridge).
+$installed = @(if ($Only) { $services | Where-Object { $_.Part -eq $Only } } else { $services | Where-Object { $_.Part -ne "bridge" } }) # always a list
 $installs = { param($part) [bool]($installed | Where-Object { $_.Part -eq $part }) }
-if (-not $Only -and ($WebsiteAddress -or $ApiUrl -or $ApiThumbprint -or $WebsitePassword)) {
-    throw "-WebsiteAddress, -ApiUrl, -ApiThumbprint and -WebsitePassword are for two computers: use them with -Only api or -Only web."
+if (-not $Only -and ($WebsiteAddress -or $ApiUrl -or $ApiThumbprint -or $WebsitePassword -or $BridgePassword)) {
+    throw "-WebsiteAddress, -ApiUrl, -ApiThumbprint, -WebsitePassword and -BridgePassword are for two computers: use them with -Only api, -Only web or -Only bridge."
+}
+if ($Only -eq "bridge" -and ($WebsiteAddress -or $WebsitePassword -or $NewWebsitePassword -or $BridgeAddress -or $NewBridgePassword -or $Import1x)) {
+    throw "-Only bridge installs the radio bridge alone: it takes -ApiUrl, -ApiThumbprint, -BridgePassword and -Radio."
+}
+if ($Only -eq "web" -and ($BridgeAddress -or $NewBridgePassword -or $BridgePassword)) {
+    throw "The bridge options are for the API's computer (-BridgeAddress, -NewBridgePassword) and the bridge's (-Only bridge)."
+}
+if ($Only -ne "bridge" -and $BridgeAddress -and $Radio) {
+    throw "With -BridgeAddress the radio is set on the bridge's computer (-Only bridge -Radio ...), not here."
 }
 $source = Split-Path $PSScriptRoot -Parent
-foreach ($s in $services) {
+foreach ($s in $installed) {
     if (-not (Test-Path (Join-Path $source "$($s.Part)\$($s.Exe)"))) {
         throw "$($s.Part)\$($s.Exe) not found in $source. Run this script from the unpacked release folder (service\install-windows-service.ps1)."
     }
@@ -149,7 +181,7 @@ if (-not $sameFolder) {
             Copy-Item $item.FullName $target -Recurse
         }
     }
-    foreach ($item in Get-ChildItem $source -Force | Where-Object { $_.Name -notin "api", "web" }) {
+    foreach ($item in Get-ChildItem $source -Force | Where-Object { $_.Name -notin "api", "web", "bridge" }) {
         $target = Join-Path $InstallFolder $item.Name
         if (Test-Path $target) { Remove-Item $target -Recurse -Force }
         Copy-Item $item.FullName $target -Recurse
@@ -172,7 +204,8 @@ function Set-SettingValue([string] $file, [string] $section, [string] $name, [st
 
 function Get-SettingValue([string] $file, [string] $section, [string] $name) {
     try { $text = [IO.File]::ReadAllText($file) } catch [IO.IOException] { return $null } # the service swapping it in
-    $match = [regex]::Match($text, "(?s)`"$section`"\s*:\s*\{[^{}]*?`"$name`"\s*:\s*(null|`"((?:[^`"\\]|\\.)*)`")")
+    $inSection = if ($section) { "`"$section`"\s*:\s*\{[^{}]*?" } else { "" }
+    $match = [regex]::Match($text, "(?s)$inSection`"$name`"\s*:\s*(null|`"((?:[^`"\\]|\\.)*)`")")
     if ($match.Success -and $match.Groups[2].Success) { return $match.Groups[2].Value }
     return $null
 }
@@ -221,8 +254,25 @@ function Set-OrAddSettingValue([string] $file, [string] $section, [string] $name
     [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
 }
 
+# Like Set-OrAddSettingValue one level down: "<parent>": { "<section>": { "<name>": value } }, adding the section when
+# it isn't there yet (an older settings file, kept on update).
+function Set-NestedSettingValue([string] $file, [string] $parent, [string] $section, [string] $name, [string] $value) {
+    if ([regex]::IsMatch([IO.File]::ReadAllText($file), "(?s)`"$section`"\s*:\s*\{[^{}]*?`"$name`"\s*:")) {
+        Set-SettingValue $file $section $name $value
+        return
+    }
+    $text = [IO.File]::ReadAllText($file)
+    $regex = [regex]::new("(`"$parent`"\s*:\s*\{)")
+    if (-not $regex.IsMatch($text)) { throw "Can't find the $parent section in $file. Set $parent`:$section`:$name by hand." }
+    $literal = ConvertTo-Json $value
+    $text = $regex.Replace($text, { param($m) $m.Groups[1].Value + "`n      `"$section`": { `"$name`": $literal }," }, 1)
+    [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
+$bridgeFile = Join-Path $InstallFolder "bridge\appsettings.json"
 if ($Radio) {
-    Set-SettingValue (Join-Path $InstallFolder "api\appsettings.json") "MeshCore" "Connection" $Radio
+    if ($Only -eq "bridge") { Set-SettingValue $bridgeFile "Radio" "Connection" $Radio }
+    else { Set-SettingValue (Join-Path $InstallFolder "api\appsettings.json") "MeshCore" "Connection" $Radio }
     Write-Host "Radio: $Radio"
 }
 
@@ -279,6 +329,32 @@ if ($Only -eq "web") {
         Set-SettingValue $webFile "Web" "ApiBaseUrl" $ApiUrl
     }
     if ($ApiThumbprint) { Set-OrAddSettingValue $webFile "Api" "CertificateThumbprint" ($ApiThumbprint -replace '[:\s]', '').ToUpperInvariant() }
+}
+
+# ---- The radio bridge: the API's side and the bridge's ------------------------------------------------------------
+$apiFile = Join-Path $InstallFolder "api\appsettings.json"
+if ((& $installs "api") -and $BridgeAddress) {
+    # The radio through the bridge, whose endpoint is HTTPS on the network (the API refuses plain HTTP there), with the
+    # API's own certificate, which the bridge pins by its thumbprint.
+    Set-SettingValue $apiFile "MeshCore" "Connection" "bridge"
+    if ("$(Get-SettingValue $apiFile "Bridge" "Url")" -notlike "https://*") {
+        Set-NestedSettingValue $apiFile "Endpoints" "Bridge" "Url" "https://0.0.0.0:5083"
+        Write-Host "The bridge endpoint (Kestrel:Endpoints:Bridge:Url) is now https://0.0.0.0:5083, and the radio comes through the bridge."
+    }
+}
+$bridgeEndpoint = (& $installs "api") -and "$(Get-SettingValue $apiFile "Bridge" "Url")" -like "http*"
+if ($NewBridgePassword -and -not $bridgeEndpoint) { throw "-NewBridgePassword: this API has no bridge endpoint yet. Give -BridgeAddress <the bridge's IP address>." }
+if ($Only -eq "bridge") {
+    $configured = Get-SettingValue $bridgeFile "" "ApiUrl"
+    if (-not $ApiUrl -and (-not $configured -or $configured -like "ws://127.0.0.1:*")) {
+        throw "-Only bridge needs the API's address: -ApiUrl wss://<the API computer>:5083 (and -ApiThumbprint, both shown by the API computer's installer)."
+    }
+    if ($ApiUrl) {
+        if ($ApiUrl -notmatch '^(wss|https)://') { throw "-ApiUrl must start with wss:// (the bridge password crosses the network)." }
+        if (-not $ApiThumbprint) { throw "-ApiUrl needs -ApiThumbprint too: the API computer's installer showed it." }
+        Set-SettingValue $bridgeFile "" "ApiUrl" $ApiUrl
+    }
+    if ($ApiThumbprint) { Set-SettingValue $bridgeFile "Api" "CertificateThumbprint" ($ApiThumbprint -replace '[:\s]', '').ToUpperInvariant() }
 }
 
 # ---- 1.x data -----------------------------------------------------------------------------------------------------
@@ -392,6 +468,34 @@ if ($newPassword) {
     $password = $null
 }
 
+# ---- The bridge password ------------------------------------------------------------------------------------------
+# As the website password: written here, encrypted by each service with its own keys on its first start. The API makes it
+# and shows it once (for the bridge's computer); the bridge is given it.
+$bridgeChecks = @()
+$shownBridgePassword = $null
+if ($bridgeEndpoint) { $bridgeChecks += @{ F = $apiSettings; S = "Bridge"; N = "meshcore-api"; Part = "api" } }
+if ($Only -eq "bridge") { $bridgeChecks += @{ F = $bridgeFile; S = "Api"; N = "meshcore-bridge"; Part = "bridge" } }
+$newBridgePassword = $bridgeChecks -and ($NewBridgePassword -or ($Only -eq "bridge" -and $BridgePassword) -or
+    ($bridgeChecks | Where-Object { -not (& $isEncrypted (Get-SettingValue $_.F $_.S "Password")) }))
+if ($newBridgePassword) {
+    if ($Only -eq "bridge") {
+        if (-not $BridgePassword) { $BridgePassword = Read-Host "Bridge password (from the API computer's installer)" -AsSecureString }
+        $password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($BridgePassword)).Trim()
+        if ($password.Length -lt 32 -or $password -match '\s') { throw "That isn't the bridge password: it has 43 characters. Copy it again from the API computer." }
+    } else {
+        $bytes = New-Object byte[] 32
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+        $password = [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+        $shownBridgePassword = $password # shown once at the end, for the bridge's computer
+    }
+    foreach ($check in $bridgeChecks) {
+        icacls $check.F /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "NT SERVICE\$($check.N):M" | Out-Null
+        if ($check.Part -eq "api") { Set-NestedSettingValue $check.F "Api" "Bridge" "Password" $password }
+        else { Set-SettingValue $check.F "Api" "Password" $password }
+    }
+    $password = $null
+}
+
 # ---- Firewall and start -------------------------------------------------------------------------------------------
 if (-not $NoFirewall) {
     if (& $installs "web") {
@@ -406,6 +510,12 @@ if (-not $NoFirewall) {
             -Protocol TCP -LocalPort 5082 -RemoteAddress $WebsiteAddress -Action Allow -Program (Join-Path $InstallFolder "api\MeshCore.Api.exe") | Out-Null
     } elseif ($Only -eq "api" -and -not (Get-NetFirewallRule -Group $apiFirewallGroup -ErrorAction SilentlyContinue)) {
         Write-Warning "Port 5082 isn't open in Windows Firewall, so the website computer can't reach the API yet. Run this again with -WebsiteAddress <its IP address>."
+    }
+    if ((& $installs "api") -and $BridgeAddress) {
+        # The bridge endpoint, for the bridge's computer only. (The bridge itself only dials out: nothing to open there.)
+        Get-NetFirewallRule -Group $bridgeFirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+        New-NetFirewallRule -DisplayName "MeshCore API for the radio bridge at $BridgeAddress (5083)" -Group $bridgeFirewallGroup -Direction Inbound `
+            -Protocol TCP -LocalPort 5083 -RemoteAddress $BridgeAddress -Action Allow -Program (Join-Path $InstallFolder "api\MeshCore.Api.exe") | Out-Null
     }
 }
 
@@ -424,23 +534,55 @@ if ($newPassword) {
     }
     if (-not $shownPassword) { Write-Host "The website password is set up: each service encrypted it with its own keys. It isn't shown anywhere." }
 }
+if ($newBridgePassword) {
+    $until = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $until -and ($bridgeChecks | Where-Object { -not (& $isEncrypted (Get-SettingValue $_.F $_.S "Password")) })) {
+        Start-Sleep -Milliseconds 500
+    }
+    foreach ($check in $bridgeChecks) {
+        if (-not (& $isEncrypted (Get-SettingValue $check.F $check.S "Password"))) {
+            throw "$($check.N) didn't encrypt the bridge password in $($check.F) within 60 seconds. Its log ($(Split-Path $check.F -Parent)\data\logs) says why. Run this script again to retry."
+        }
+    }
+    if (-not $shownBridgePassword) { Write-Host "The bridge password is set up, encrypted with the service's own keys. It isn't shown anywhere." }
+}
+
+# The API's certificate thumbprint, from its log (the API made the certificate on start, with its own keys).
+function Get-ApiThumbprint {
+    $until = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $until) {
+        $line = Get-ChildItem (Join-Path $InstallFolder "api\data\logs\meshcore-*.log") -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+            Select-String -Pattern "SHA-256 thumbprint ([0-9A-Fa-f]{64})" | Select-Object -Last 1
+        if ($line) { return $line.Matches[0].Groups[1].Value }
+        Start-Sleep -Milliseconds 500
+    }
+    return $null
+}
 
 $what = if ($update) { "Updated" } else { "Installed" }
 $names = ($installed | ForEach-Object { $_.Name }) -join " and "
 Write-Host "$what in $InstallFolder. $names run$(if ($installed.Count -eq 1) { 's' }) now and start$(if ($installed.Count -eq 1) { 's' }) with Windows."
 if (& $installs "web") { Write-Host "  Website: http://localhost:5080 (from a phone: https://<this computer>:5443)" }
-if (& $installs "api") { Write-Host "  Radio: $apiSettings (MeshCore:Connection), then: Restart-Service meshcore-api" }
+if ((& $installs "api") -and $bridgeEndpoint) { Write-Host "  Radio: through the radio bridge (set it on the bridge's computer)" }
+elseif (& $installs "api") { Write-Host "  Radio: $apiSettings (MeshCore:Connection), then: Restart-Service meshcore-api" }
+if (& $installs "bridge") {
+    Write-Host "  Radio: $bridgeFile (Bridge:Radio:Connection), then: Restart-Service meshcore-bridge"
+    # Whether it reached the API: its status, once it has tried.
+    $bridgeExe = Join-Path $InstallFolder "bridge\MeshCore.Bridge.exe"
+    $until = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Seconds 1
+        $status = & $bridgeExe --status 2>&1 | Out-String
+        $linked = $LASTEXITCODE -eq 0
+    } while (-not $linked -and (Get-Date) -lt $until)
+    $global:LASTEXITCODE = 0
+    Write-Host ($status.TrimEnd() -replace '(?m)^', '  ')
+    if (-not $linked) { Write-Warning "The bridge isn't linked to the API yet: the status above says why (Last error)." }
+}
 Write-Host "  Logs: $(($installed | ForEach-Object { "$InstallFolder\$($_.Part)\data\logs" }) -join ' and ')"
 
 if ($Only -eq "api") {
-    # The API's certificate thumbprint, from its log (the API made the certificate on start, with its own keys).
-    $thumbprint = $null
-    $until = (Get-Date).AddSeconds(60)
-    while (-not $thumbprint -and (Get-Date) -lt $until) {
-        $line = Get-ChildItem (Join-Path $InstallFolder "api\data\logs\meshcore-*.log") -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
-            Select-String -Pattern "SHA-256 thumbprint ([0-9A-Fa-f]{64})" | Select-Object -Last 1
-        if ($line) { $thumbprint = $line.Matches[0].Groups[1].Value } else { Start-Sleep -Milliseconds 500 }
-    }
+    $thumbprint = Get-ApiThumbprint
     $address = if ($WebsiteAddress) { "<this computer's address, as $WebsiteAddress reaches it>" } else { "<this computer's address>" }
     Write-Host ""
     Write-Host "On the website computer, in an Administrator PowerShell in the unzipped folder, run:"
@@ -457,4 +599,23 @@ if ($Only -eq "api") {
         Write-Host "The website password is unchanged (it isn't shown again). For a new one to give the website: -Only api -NewWebsitePassword."
     }
     Write-Host "(On a Linux or Mac website computer, see docs\SETUP.md, `"Two computers`".)"
+}
+
+if ((& $installs "api") -and $bridgeEndpoint -and ($BridgeAddress -or $shownBridgePassword)) {
+    $thumbprint = Get-ApiThumbprint
+    $address = if ($BridgeAddress) { "<this computer's address, as $BridgeAddress reaches it>" } else { "<this computer's address>" }
+    Write-Host ""
+    Write-Host "On the radio bridge's computer (next to the radio), in an Administrator PowerShell in the unzipped folder, run:"
+    Write-Host ""
+    Write-Host "    .\service\install-windows-service.ps1 -Only bridge -ApiUrl wss://${address}:5083 -ApiThumbprint $(if ($thumbprint) { $thumbprint } else { '<see the API log>' }) -Radio <the radio, e.g. COM11>"
+    Write-Host ""
+    if ($shownBridgePassword) {
+        Write-Host "It asks for the bridge password. Type or paste it there; don't send it by mail or chat. It is shown only now:"
+        Write-Host ""
+        Write-Host "    Bridge password: $shownBridgePassword"
+        Write-Host ""
+    } else {
+        Write-Host "The bridge password is unchanged (it isn't shown again). For a new one: -NewBridgePassword."
+    }
+    Write-Host "(On a Linux bridge computer: sudo /opt/meshcore-computer-client/configure-services.sh bridge-api-password --api-url wss://${address}:5083 --thumbprint <the thumbprint>)"
 }

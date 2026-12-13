@@ -6,6 +6,10 @@
 #   sudo ./service/install-linux-service.sh --new-website-password   install or update, with a new website password
 #   sudo ./service/install-linux-service.sh --uninstall          stop and remove the services (keeps settings and data)
 #
+# It also installs meshcore-bridge, the radio bridge, off until you set it up on the radio's computer:
+#   sudo /opt/meshcore-computer-client/configure-services.sh bridge-api-password --api-url wss://<the API>:5083 --thumbprint <x>
+# (and on the API's computer: sudo /opt/meshcore-computer-client/configure-services.sh bridge-password).
+#
 # The same layout as the .deb: programs in /opt/meshcore-computer-client, settings in /etc/meshcore-computer-client/
 # {api,web}/appsettings.json (kept on update), data in /var/lib/meshcore-computer-client/{api,web}. Each service runs
 # as its own system user, and the website password is set up once, encrypted on both sides. See docs/install-linux.md.
@@ -24,8 +28,8 @@ SRC=$(cd "$(dirname "$0")/.." && pwd)
 command -v systemctl >/dev/null 2>&1 || { echo "This computer has no systemd. Start the programs with ./start-platform.sh instead." >&2; exit 1; }
 
 if [ "${1:-}" = "--uninstall" ]; then
-    systemctl disable --now meshcore-web.service meshcore-api.service 2>/dev/null || true
-    rm -f "$UNITS/meshcore-api.service" "$UNITS/meshcore-web.service" /usr/local/bin/meshcore-cli
+    systemctl disable --now meshcore-web.service meshcore-bridge.service meshcore-api.service 2>/dev/null || true
+    rm -f "$UNITS/meshcore-api.service" "$UNITS/meshcore-web.service" "$UNITS/meshcore-bridge.service" /usr/local/bin/meshcore-cli
     systemctl daemon-reload
     echo "Services removed. Programs: $OPT. Settings: $ETC. Data: /var/lib/$NAME. Delete them yourself if you want."
     exit 0
@@ -35,7 +39,7 @@ mode=install
 [ "${1:-}" = "--new-website-password" ] && mode=new-website-password
 [ -n "${1:-}" ] && [ "$mode" = install ] && { echo "Unknown option: $1" >&2; exit 2; }
 
-for file in api/MeshCore.Api web/MeshCore.Web service/configure-services.sh service/meshcore-api.service service/meshcore-web.service; do
+for file in api/MeshCore.Api web/MeshCore.Web bridge/MeshCore.Bridge service/configure-services.sh service/meshcore-api.service service/meshcore-web.service service/meshcore-bridge.service; do
     [ -f "$SRC/$file" ] || { echo "$file not found in $SRC. Run this script from the unpacked release folder." >&2; exit 1; }
 done
 if [ -f /var/lib/dpkg/info/$NAME.list ]; then
@@ -43,14 +47,16 @@ if [ -f /var/lib/dpkg/info/$NAME.list ]; then
     exit 1
 fi
 
-# An update: stop both while their programs are replaced.
+# An update: stop them while their programs are replaced (the bridge is started again if it ran).
 upgrade=false
+bridge_was_running=false
 if [ -f "$UNITS/meshcore-api.service" ]; then
     upgrade=true
-    systemctl stop meshcore-web.service meshcore-api.service 2>/dev/null || true
+    systemctl is-active --quiet meshcore-bridge.service 2>/dev/null && bridge_was_running=true
+    systemctl stop meshcore-web.service meshcore-bridge.service meshcore-api.service 2>/dev/null || true
 fi
 
-for part in api web; do
+for part in api web bridge; do
     rm -rf "${OPT:?}/$part"
     mkdir -p "$OPT/$part" "$ETC/$part"
     # Everything but the settings, which go to /etc (once: yours are kept on update).
@@ -65,13 +71,13 @@ for part in api web; do
         echo "Kept your $ETC/$part/appsettings.json."
     fi
 done
-chmod 755 "$OPT/api/MeshCore.Api" "$OPT/web/MeshCore.Web"
+chmod 755 "$OPT/api/MeshCore.Api" "$OPT/web/MeshCore.Web" "$OPT/bridge/MeshCore.Bridge"
 cp "$SRC/meshcore-cli" "$OPT/meshcore-cli" && chmod 755 "$OPT/meshcore-cli"
 ln -sf "$OPT/meshcore-cli" /usr/local/bin/meshcore-cli
 cp "$SRC/service/configure-services.sh" "$OPT/configure-services.sh" && chmod 755 "$OPT/configure-services.sh"
 chmod -R u=rwX,go=rX "$OPT"
-chmod 755 "$OPT/api/MeshCore.Api" "$OPT/web/MeshCore.Web" "$OPT/meshcore-cli" "$OPT/configure-services.sh"
-cp "$SRC/service/meshcore-api.service" "$SRC/service/meshcore-web.service" "$UNITS/"
+chmod 755 "$OPT/api/MeshCore.Api" "$OPT/web/MeshCore.Web" "$OPT/bridge/MeshCore.Bridge" "$OPT/meshcore-cli" "$OPT/configure-services.sh"
+cp "$SRC/service/meshcore-api.service" "$SRC/service/meshcore-web.service" "$SRC/service/meshcore-bridge.service" "$UNITS/"
 
 # 1.x from the .tar.gz: the "meshcore" service running /opt/meshcore. Its data comes over on the first install.
 set -- "$mode"
@@ -91,6 +97,7 @@ fi
 "$OPT/configure-services.sh" "$@"
 # An update leaves them as they were; after one, both were stopped above: start them again.
 [ "$upgrade" = true ] && systemctl start meshcore-api.service meshcore-web.service
+[ "$bridge_was_running" = true ] && systemctl start meshcore-bridge.service
 
 echo "Installed: meshcore-api and meshcore-web run now and at every boot."
 echo "  Radio: $ETC/api/appsettings.json (MeshCore:Connection), then: sudo systemctl restart meshcore-api"

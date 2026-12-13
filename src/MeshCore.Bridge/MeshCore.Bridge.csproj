@@ -13,6 +13,10 @@
     <ProjectReference Include="..\MeshCore.Settings\MeshCore.Settings.csproj" />
     <ProjectReference Include="..\MeshCore.Simulator\MeshCore.Simulator.csproj" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
+    <PackageReference Include="Serilog.Extensions.Logging" />
+    <PackageReference Include="Serilog.Sinks.File" />
     <InternalsVisibleTo Include="MeshCore.Bridge.Tests" />
   </ItemGroup>
 
