@@ -1,4 +1,5 @@
 using MeshCore.Api.Auth;
+using MeshCore.Api.Bridge;
 using MeshCore.Api.Endpoints;
 using MeshCore.Api.Hosting;
 using MeshCore.Hosting;
@@ -27,6 +28,10 @@ public sealed partial class ApiProgram
         {
             return await WebsitePasswordCommand.RunAsync(args); // makes the website password (docs/WEBSITE-PASSWORD.md)
         }
+        if (args.Length > 0 && args[0] == Bridge.BridgePasswordCommand.Name)
+        {
+            return await Bridge.BridgePasswordCommand.RunAsync(args); // makes the radio bridge's password (docs/BRIDGE-PLAN.md)
+        }
         if (args.Length > 0 && args[0] == Import1xCommand.Name)
         {
             return await Import1xCommand.RunAsync(args); // brings a 1.x install's data over (docs/UPGRADE-1X.md)
@@ -37,8 +42,8 @@ public sealed partial class ApiProgram
         try
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
-            builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey);
-            if (WebsitePassword.Problem(builder.Configuration) is { } problem)
+            builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey, Bridge.BridgeLinkOptions.PasswordKey);
+            if ((WebsitePassword.Problem(builder.Configuration) ?? Bridge.BridgePassword.Problem(builder.Configuration)) is { } problem)
             {
                 throw new SettingsException(problem);
             }
@@ -56,7 +61,7 @@ public sealed partial class ApiProgram
         builder.AddMeshCoreHosting(dataDirectory, websiteHttps: false); // service support and log files
         builder.AddMeshCoreApiServer(dataDirectory);
         // Over HTTPS the website's port has the API's own certificate, which the website pins by its thumbprint.
-        var internalCertificate = EndpointBinding.InternalIsHttps(builder.Configuration)
+        var internalCertificate = EndpointBinding.InternalIsHttps(builder.Configuration) || EndpointBinding.BridgeIsHttps(builder.Configuration)
             ? InternalCertificate.LoadOrCreate(dataDirectory, builder.Configuration, DateTimeOffset.UtcNow)
             : default((System.Security.Cryptography.X509Certificates.X509Certificate2, bool)?);
         builder.TagKestrelEndpoints(internalCertificate?.Item1); // which port a request came in on: Local (scripts) or Internal (the website)
@@ -71,6 +76,7 @@ public sealed partial class ApiProgram
         }
         await app.PrepareMeshCoreApiServerAsync();
 
+        app.UseMeshCoreBridgeEndpoint(); // the radio bridge's port: its WebSocket only, with the bridge password
         app.UseNoStoreForAuth();
         app.UseExceptionHandler();
         app.UseStatusCodePages();

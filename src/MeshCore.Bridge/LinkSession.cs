@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using System.Threading.Channels;
 using MeshCore.Client.Transport;
 using MeshCore.Link;
 using Microsoft.Extensions.Logging;
@@ -20,115 +19,35 @@ public sealed partial class LinkSession(
     TimeProvider time,
     ILogger logger) : IAsyncDisposable
 {
-    private readonly Channel<LinkMessage> _outbox = Channel.CreateUnbounded<LinkMessage>(new() { SingleReader = true });
+    private readonly LinkChannel _link = new(socket, options.PingInterval, options.MissedPings, "the API", time);
     private readonly SemaphoreSlim _radioGate = new(1, 1);
-    private readonly CancellationTokenSource _stop = new();
     private ITransport? _transport;
     private Task? _pump;
-    private WebSocketCloseStatus _closeStatus = WebSocketCloseStatus.NormalClosure;
-    private long _lastPongTicks;
-    private ulong _pingId;
 
     /// <summary>Runs until the link ends; returns why, for the log and the status.</summary>
-    /// <remarks>
-    /// Cancelling a pending WebSocket receive or send aborts the socket, so the loops aren't cancelled to end the link:
-    /// the sends drain, the bridge sends its close, and the receive loop ends when the API's close arrives.
-    /// </remarks>
     public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
-        using var stopPings = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
-        _lastPongTicks = time.GetTimestamp();
         Post(new HelloMessage(LinkCodec.Version, BridgeVersion.Current, options.DisplayName, radio.Description));
-
-        var receive = ReceiveLoopAsync(cancellationToken);
-        var send = SendLoopAsync(cancellationToken);
-        var ping = PingLoopAsync(stopPings.Token);
-        var first = await Task.WhenAny(receive, send, ping);
-        string reason;
+        var handle = HandleIncomingAsync(cancellationToken);
+        var reason = await _link.RunAsync(cancellationToken);
         try
         {
-            reason = await first;
+            await handle;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            reason = "The bridge is stopping.";
+            // Stopping.
         }
-        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException)
-        {
-            reason = $"The link dropped: {ex.Message}";
-        }
-
-        await stopPings.CancelAsync();
         await CloseRadioAsync(report: false, LinkCloseReason.Requested, null);
-        _outbox.Writer.TryComplete();
-        await QuietlyAsync(send, TimeSpan.FromSeconds(2));
-        await CloseSocketAsync(reason);
-        if (!await QuietlyAsync(receive, TimeSpan.FromSeconds(2)))
-        {
-            socket.Abort();
-            await QuietlyAsync(receive, TimeSpan.FromSeconds(1));
-        }
-        await QuietlyAsync(ping, TimeSpan.FromSeconds(1));
-        return reason;
+        return cancellationToken.IsCancellationRequested ? "The bridge is stopping." : reason;
     }
 
-    /// <summary>Waits for a loop that is ending anyway; false if it didn't end in time.</summary>
-    private static async Task<bool> QuietlyAsync(Task task, TimeSpan timeout)
+    private async Task HandleIncomingAsync(CancellationToken cancellationToken)
     {
-        try
+        await foreach (var message in _link.Incoming.ReadAllAsync(cancellationToken))
         {
-            await task.WaitAsync(timeout);
+            await HandleAsync(message, cancellationToken);
         }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
-        {
-            // Ended with the link.
-        }
-        return true;
-    }
-
-    private async Task<string> ReceiveLoopAsync(CancellationToken cancellationToken)
-    {
-        var buffer = new byte[LinkCodec.MaxMessageBytes];
-        while (true)
-        {
-            var count = 0;
-            ValueWebSocketReceiveResult result;
-            do
-            {
-                if (count == buffer.Length)
-                {
-                    return EndWith(WebSocketCloseStatus.MessageTooBig, $"The API sent a message larger than {LinkCodec.MaxMessageBytes} bytes.");
-                }
-                result = await socket.ReceiveAsync(buffer.AsMemory(count), cancellationToken);
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    return $"The API closed the link{(string.IsNullOrEmpty(socket.CloseStatusDescription) ? "." : $": {socket.CloseStatusDescription}")}";
-                }
-                count += result.Count;
-            }
-            while (!result.EndOfMessage);
-
-            if (result.MessageType != WebSocketMessageType.Binary)
-            {
-                return EndWith(WebSocketCloseStatus.InvalidMessageType, "The API sent a text message; the link carries binary messages only.");
-            }
-            if (!LinkCodec.TryDecode(buffer.AsSpan(0, count), out var message, out var error, out var detail))
-            {
-                return EndWith(WebSocketCloseStatus.ProtocolError, $"The API sent a message the bridge can't read ({error}): {detail}");
-            }
-            await HandleAsync(message!, cancellationToken);
-        }
-    }
-
-    /// <summary>Ends the link with this close status, sent once the outgoing messages are done.</summary>
-    private string EndWith(WebSocketCloseStatus closeStatus, string reason)
-    {
-        _closeStatus = closeStatus;
-        return reason;
     }
 
     private async Task HandleAsync(LinkMessage message, CancellationToken cancellationToken)
@@ -143,12 +62,6 @@ public sealed partial class LinkSession(
                 break;
             case FrameMessage frame:
                 await ToRadioAsync(frame.Payload, cancellationToken);
-                break;
-            case PingMessage ping:
-                Post(new PongMessage(ping.Id));
-                break;
-            case PongMessage:
-                Interlocked.Exchange(ref _lastPongTicks, time.GetTimestamp());
                 break;
             default:
                 LogUnexpected(message.Type);
@@ -283,56 +196,13 @@ public sealed partial class LinkSession(
         }
     }
 
-    private async Task<string> SendLoopAsync(CancellationToken cancellationToken)
-    {
-        await foreach (var message in _outbox.Reader.ReadAllAsync(cancellationToken))
-        {
-            await socket.SendAsync(LinkCodec.Encode(message), WebSocketMessageType.Binary, endOfMessage: true, cancellationToken);
-        }
-        return "The bridge stopped sending.";
-    }
+    private void Post(LinkMessage message) => _link.Post(message);
 
-    private async Task<string> PingLoopAsync(CancellationToken cancellationToken)
-    {
-        using var timer = new PeriodicTimer(options.PingInterval, time);
-        var limit = options.PingInterval * options.MissedPings;
-        while (await timer.WaitForNextTickAsync(cancellationToken))
-        {
-            if (time.GetElapsedTime(Interlocked.Read(ref _lastPongTicks)) > limit)
-            {
-                return $"The API didn't answer {options.MissedPings} pings.";
-            }
-            Post(new PingMessage(++_pingId));
-        }
-        return "Stopped.";
-    }
-
-    private void Post(LinkMessage message) => _outbox.Writer.TryWrite(message);
-
-    private async Task CloseSocketAsync(string reason)
-    {
-        if (socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived))
-        {
-            return;
-        }
-        try
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await socket.CloseOutputAsync(_closeStatus, Truncate(reason), timeout.Token);
-        }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or IOException or ObjectDisposedException)
-        {
-            // Gone already.
-        }
-    }
-
-    /// <summary>WebSocket close reasons are at most 123 bytes; link texts at most 255.</summary>
+    /// <summary>Link texts are at most 255 bytes; keep details short.</summary>
     private static string Truncate(string text) => text.Length <= 100 ? text : text[..100];
 
     public async ValueTask DisposeAsync()
     {
-        await _stop.CancelAsync();
-        _outbox.Writer.TryComplete();
         if (_pump is not null)
         {
             try
@@ -345,7 +215,6 @@ public sealed partial class LinkSession(
             }
         }
         _radioGate.Dispose();
-        _stop.Dispose();
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Radio opened: {Radio}")]

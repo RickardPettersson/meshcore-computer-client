@@ -261,6 +261,30 @@ public sealed class BridgeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Stopping_the_bridge_closes_the_link_properly_and_the_radio()
+    {
+        var options = Options("COM99");
+        var connector = new FakeConnector(options);
+        var (bridge, status) = await StartAsync(options, connector);
+        var link = await _api.NextLinkAsync();
+        await link.ExpectAsync<HelloMessage>();
+        await link.SendAsync(new OpenMessage());
+        await link.ExpectAsync<RadioStateMessage>();
+
+        var stopping = bridge.StopAsync(CancellationToken.None);
+        while (await link.ReceiveAsync() is not null)
+        {
+        }
+        Assert.Equal(WebSocketCloseStatus.NormalClosure, link.Socket.CloseStatus);
+        Assert.Equal("Stopping.", link.Socket.CloseStatusDescription);
+        await link.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+        link.Done.TrySetResult();
+        await stopping;
+        Assert.True(connector.Radios.Single().Disposed);
+        Assert.Equal(LinkState.Stopped, status.Current.Link);
+    }
+
+    [Fact]
     public async Task A_wrong_password_is_reported_and_retried()
     {
         var (bridge, status) = await StartAsync(Options(password: "wrong"));

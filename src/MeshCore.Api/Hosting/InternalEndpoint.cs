@@ -15,6 +15,9 @@ public static class EndpointBinding
     public const string LocalUrlKey = "Kestrel:Endpoints:Local:Url";
     public const string InternalUrlKey = "Kestrel:Endpoints:Internal:Url";
 
+    /// <summary>The radio bridge's endpoint (Phase 11). Listened on only when set.</summary>
+    public const string BridgeUrlKey = "Kestrel:Endpoints:Bridge:Url";
+
     /// <summary><c>Api:LocalEndpoint:Enabled</c> (default true): false leaves the scripts' port out altogether.</summary>
     public const string LocalEnabledKey = "Api:LocalEndpoint:Enabled";
 
@@ -22,6 +25,20 @@ public static class EndpointBinding
     {
         ArgumentNullException.ThrowIfNull(configuration);
         return !bool.TryParse(configuration[LocalEnabledKey], out var enabled) || enabled;
+    }
+
+    /// <summary>True when the bridge endpoint is set to HTTPS.</summary>
+    public static bool BridgeIsHttps(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return configuration[BridgeUrlKey] is { } url && url.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>True when the bridge endpoint is set at all.</summary>
+    public static bool BridgeEnabled(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        return !string.IsNullOrWhiteSpace(configuration[BridgeUrlKey]);
     }
 
     /// <summary>True when the internal endpoint is set to HTTPS.</summary>
@@ -44,6 +61,7 @@ public static class EndpointBinding
                 continue;
             }
             var isInternal = endpoint.Key.Equals("Internal", StringComparison.OrdinalIgnoreCase);
+            var isBridge = endpoint.Key.Equals("Bridge", StringComparison.OrdinalIgnoreCase);
             if (!isInternal && endpoint.Key.Equals("Local", StringComparison.OrdinalIgnoreCase) && !localEnabled)
             {
                 continue;
@@ -52,7 +70,16 @@ public static class EndpointBinding
             {
                 return $"Kestrel:Endpoints:{endpoint.Key}:Url isn't an address the API understands: {url}";
             }
-            if (isInternal)
+            if (isBridge)
+            {
+                if (scheme == "http" && !IsLoopback(host))
+                {
+                    return $"{BridgeUrlKey} is {url}: that listens on the network over plain HTTP, which would send the "
+                           + "bridge password readably. Use https:// there (the API makes its own certificate for it), or "
+                           + "listen on 127.0.0.1 when the bridge runs on this computer.";
+                }
+            }
+            else if (isInternal)
             {
                 if (scheme == "http" && !IsLoopback(host))
                 {
@@ -164,10 +191,13 @@ public static class InternalCertificate
     internal static IReadOnlyList<string> Names(IConfiguration configuration)
     {
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost", "127.0.0.1", "::1", Environment.MachineName };
-        if (configuration[EndpointBinding.InternalUrlKey] is { } url && EndpointBinding.TryParse(url, out _, out var host)
-            && host is not ("*" or "+" or "0.0.0.0" or "::"))
+        foreach (var key in new[] { EndpointBinding.InternalUrlKey, EndpointBinding.BridgeUrlKey })
         {
-            names.Add(host);
+            if (configuration[key] is { } url && EndpointBinding.TryParse(url, out _, out var host)
+                && host is not ("*" or "+" or "0.0.0.0" or "::"))
+            {
+                names.Add(host);
+            }
         }
         var section = configuration.GetSection(HostNamesKey);
         var listed = section.GetChildren().Select(c => c.Value).Append(section.Value);

@@ -1,5 +1,6 @@
 using MeshCore.Data;
 using MeshCore.Api.Auth;
+using MeshCore.Api.Bridge;
 using MeshCore.Hosting;
 using MeshCore.Api.Images;
 using MeshCore.Api.Radio;
@@ -72,6 +73,7 @@ public static class ApiServer
         builder.Services.AddMeshCoreApi();
         builder.Services.AddMeshCoreImages(builder.Configuration);
         builder.Services.AddMeshCoreRealtime();
+        builder.Services.AddMeshCoreBridgeLink(builder.Configuration);
     }
 
     /// <summary>Brings the database up to date and loads the token signing key. Call after <c>Build()</c>.</summary>

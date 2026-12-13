@@ -31,12 +31,16 @@ public enum ApiEndpointKind
 
     /// <summary><c>127.0.0.1:5082</c>, for the website: the website password on every request.</summary>
     Internal,
+
+    /// <summary><c>127.0.0.1:5083</c>, for the radio bridge: only its WebSocket, with the bridge password (Phase 11).</summary>
+    Bridge,
 }
 
 public static class ApiEndpoint
 {
     public const string LocalName = "Local";
     public const string InternalName = "Internal";
+    public const string BridgeName = "Bridge";
     internal const string ItemKey = "MeshCore.ApiEndpoint";
 
     /// <summary>
@@ -77,6 +81,16 @@ public static class ApiEndpoint
                         e.HttpsOptions.ServerCertificateSelector = null;
                     }
                     e.ListenOptions.Use(Tag(ApiEndpointKind.Internal));
+                })
+                .Endpoint(BridgeName, e =>
+                {
+                    // The same certificate as the website's endpoint: the bridge pins its thumbprint too.
+                    if (e.IsHttps && internalCertificate is not null && !e.ConfigSection.GetSection("Certificate").Exists())
+                    {
+                        e.HttpsOptions.ServerCertificate = internalCertificate;
+                        e.HttpsOptions.ServerCertificateSelector = null;
+                    }
+                    e.ListenOptions.Use(Tag(ApiEndpointKind.Bridge));
                 })
                 .Endpoint(LocalName, e => e.ListenOptions.Use(Tag(ApiEndpointKind.Local)));
         });
