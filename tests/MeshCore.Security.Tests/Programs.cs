@@ -206,11 +206,37 @@ public static class Lab
     public static string NewFolder() =>
         Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "mcc-security", Guid.NewGuid().ToString("N"))).FullName;
 
+    private static readonly HashSet<int> GivenPorts = [];
+
+    /// <summary>
+    /// A free port for a program to listen on, from 20000–31999: below the ephemeral ranges (Linux 32768+, Windows 49152+)
+    /// that outgoing connections use, so the test's own clients can't take it between this check and the program binding
+    /// it. Never the same port twice in a run.
+    /// </summary>
     public static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        lock (GivenPorts)
+        {
+            for (var attempt = 0; attempt < 1000; attempt++)
+            {
+                var port = Random.Shared.Next(20000, 32000);
+                if (!GivenPorts.Add(port))
+                {
+                    continue;
+                }
+                try
+                {
+                    using var listener = new TcpListener(IPAddress.Loopback, port);
+                    listener.Start();
+                    return port;
+                }
+                catch (SocketException)
+                {
+                    // In use; try another.
+                }
+            }
+        }
+        throw new InvalidOperationException("No free port found in 20000-31999.");
     }
 
     /// <summary>The API's appsettings.json: the simulator, its two endpoints, and the website password (plain: it is encrypted on start).</summary>
