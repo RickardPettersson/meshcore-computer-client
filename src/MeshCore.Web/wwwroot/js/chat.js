@@ -144,10 +144,16 @@
         return el;
     }
 
-    /** The route button, once a received message has a route (it may come with an update, after the message). */
+    /**
+     * The route button, once a message has a route (it may come with an update, after the message). For a message we
+     * sent, its route is its heard repeats.
+     */
     function showRoute(el, m) {
         var link = el.querySelector('[data-route]');
-        if (!link || !m.hasRoute || m.direction !== 'Incoming' || !chat.dataset.routeUrl) { return; }
+        if (!link || !m.hasRoute || !chat.dataset.routeUrl) { return; }
+        var label = m.direction === 'Outgoing' ? 'Heard repeats on map' : 'Route on map';
+        link.title = label;
+        link.setAttribute('aria-label', label);
         link.href = chat.dataset.routeUrl.replace('__id__', encodeURIComponent(m.id));
         link.classList.remove('d-none');
     }

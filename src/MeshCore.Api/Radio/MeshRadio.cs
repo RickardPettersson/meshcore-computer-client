@@ -98,6 +98,7 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
         var row = await store.SaveOutgoingAsync(MessageKind.Channel, null, channelIndex, selfName, text, userId, cancellationToken: cancellationToken);
         Raise(row, isNew: true);
+        routes?.MessageSending(row, selfName); // its repeats, heard as repeaters flood it on, become its route
         try
         {
             await client.SendChannelTextMessageAsync(channelIndex, text, cancellationToken);

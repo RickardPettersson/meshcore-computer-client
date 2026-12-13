@@ -238,4 +238,91 @@ public class RouteMatcherTests
         Assert.Single(await s.Store.GetMessagesAsync());
         Assert.Empty(await s.Store.GetMessagesWithRoutesAsync([message.Id]));
     }
+
+    // ---- R-09: heard repeats of our own channel messages ---------------------------------------------------------
+
+    private static uint Sent(int seconds = 0) => (uint)(T0.ToUnixTimeSeconds() + seconds);
+
+    private static async Task<MessageEntity> SendChannelAsync(Setup s, string text, byte channel = 0, string selfName = "Me")
+    {
+        var row = await s.Store.SaveOutgoingAsync(MessageKind.Channel, null, channel, selfName, text, null);
+        s.Matcher.MessageSending(row, selfName);
+        return row;
+    }
+
+    [Fact]
+    public async Task A_sent_channel_messages_repeats_become_its_routes_in_the_order_heard()
+    {
+        await using var s = await CreateAsync();
+        var message = await SendChannelAsync(s, "hello mesh");
+
+        s.Time.Advance(TimeSpan.FromMilliseconds(400));
+        var first = await s.Matcher.HeardAsync(ChannelCopy("Me: hello mesh", [0x90], snr: 6.5, ts: Sent(1)), Self);
+        s.Time.Advance(TimeSpan.FromMilliseconds(300));
+        var second = await s.Matcher.HeardAsync(ChannelCopy("Me: hello mesh", [0x50], ts: Sent(1)), Self);
+        s.Time.Advance(TimeSpan.FromSeconds(40)); // past the 30 s a message waits, but a repeat of the same packet
+        await s.Matcher.HeardAsync(ChannelCopy("Me: hello mesh", [0x90, 0x60], ts: Sent(1)), Self);
+
+        Assert.Equal(message.Id, first); // its first route: the chat can show the route button
+        Assert.Null(second);
+        var routes = await s.Store.GetMessageRoutesAsync(message.Id);
+        Assert.Equal([[0x90], [0x50], [0x90, 0x60]], routes.Select(r => r.Path));
+        Assert.Equal([1, 2, 3], routes.Select(r => r.CopyNumber));
+        Assert.All(routes, r => Assert.True(r.Exact));
+        Assert.Equal(6.5, routes[0].Snr);
+        Assert.Equal(0, s.Matcher.PendingCount);
+    }
+
+    [Fact]
+    public async Task Only_its_own_channel_name_text_and_time_match_a_sent_message()
+    {
+        await using var s = await CreateAsync();
+        var message = await SendChannelAsync(s, "same words");
+
+        await s.Matcher.HeardAsync(ChannelCopy("Me: same words", [0x90], ts: Sent(-61)), Self);       // sent a minute earlier
+        await s.Matcher.HeardAsync(ChannelCopy("Bob: same words", [0x50], ts: Sent()), Self);         // someone else
+        await s.Matcher.HeardAsync(ChannelCopy("Me: same words", [0x60], ts: Sent(), secret: OtherSecret), Self); // not our channel
+        await s.Matcher.HeardAsync(ChannelCopy("Me: same words!", [0xA0], ts: Sent()), Self);         // other text
+        Assert.Empty(await s.Store.GetMessageRoutesAsync(message.Id));
+
+        await s.Matcher.HeardAsync(ChannelCopy("Me: same words", [0x70], ts: Sent(-3)), Self); // the client's clock, a little off
+        Assert.Equal([[0x70]], (await s.Store.GetMessageRoutesAsync(message.Id)).Select(r => r.Path));
+    }
+
+    [Fact]
+    public async Task A_sent_message_on_another_channel_or_a_received_one_with_the_same_text_stays_apart()
+    {
+        await using var s = await CreateAsync();
+        var mine = await SendChannelAsync(s, "ping");
+        var received = await StoreChannelAsync(s, "Me: ping", hops: 1, ts: Sent(30)); // another radio also called Me, later
+
+        await s.Matcher.HeardAsync(ChannelCopy("Me: ping", [0x90], ts: Sent()), Self);
+        await s.Matcher.HeardAsync(ChannelCopy("Me: ping", [0x50], ts: Sent(30)), Self);
+
+        Assert.Equal([[0x90]], (await s.Store.GetMessageRoutesAsync(mine.Id)).Select(r => r.Path));
+        Assert.Equal([[0x50]], (await s.Store.GetMessageRoutesAsync(received.Id)).Select(r => r.Path));
+    }
+
+    [Fact]
+    public async Task Repeats_wait_no_longer_than_30_seconds_and_private_or_disabled_sends_are_ignored()
+    {
+        await using (var s = await CreateAsync())
+        {
+            var message = await SendChannelAsync(s, "nobody heard");
+            s.Time.Advance(TimeSpan.FromSeconds(31));
+            await s.Matcher.HeardAsync(ChannelCopy("Me: nobody heard", [0x90], ts: Sent()), Self);
+            Assert.Empty(await s.Store.GetMessageRoutesAsync(message.Id));
+
+            var direct = await s.Store.SaveOutgoingAsync(MessageKind.Direct, "101112131415", null, "Me", "hi", null);
+            s.Matcher.MessageSending(direct, "Me"); // private: its repeats can't be read, so nothing to link
+            Assert.Equal(1, s.Matcher.PendingCount);
+        }
+
+        await using (var off = await CreateAsync(enabled: false))
+        {
+            var message = await SendChannelAsync(off, "off");
+            await off.Matcher.HeardAsync(ChannelCopy("Me: off", [0x90], ts: Sent()), Self);
+            Assert.Empty(await off.Store.GetMessageRoutesAsync(message.Id));
+        }
+    }
 }

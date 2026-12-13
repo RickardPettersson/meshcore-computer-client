@@ -82,11 +82,9 @@
                 {
                     <span>@(m.Hops is { } h ? $"{h} hop(s)" : "direct")@(m.Snr is { } s ? $" · {s:0.0} dB" : "")</span>
                 }
-                @if (!mine)
-                {
-                    @* Hidden until the message has a route; chat.js shows it when an update says one was heard. *@
-                    <a class="app-route-link @(m.HasRoute ? "" : "d-none")" asp-action="Route" asp-route-id="@m.Id" asp-route-back="@here" title="Route on map" aria-label="Route on map" data-route><i class="bi bi-signpost-split" aria-hidden="true"></i></a>
-                }
+                @* Hidden until the message has a route; chat.js shows it when an update says one was heard. A sent channel
+                   message's route is its heard repeats. *@
+                <a class="app-route-link @(m.HasRoute ? "" : "d-none")" asp-action="Route" asp-route-id="@m.Id" asp-route-back="@here" title="@(mine ? "Heard repeats on map" : "Route on map")" aria-label="@(mine ? "Heard repeats on map" : "Route on map")" data-route><i class="bi bi-signpost-split" aria-hidden="true"></i></a>
                 <partial name="_Time" model="@((DateTimeOffset?)m.ReceivedAt)" />
                 @if (mine)
                 {

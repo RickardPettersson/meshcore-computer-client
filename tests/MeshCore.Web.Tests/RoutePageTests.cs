@@ -84,15 +84,51 @@ public partial class RoutePageTests
         Assert.Contains("data-lines=\"true\"", hilltop, StringComparison.Ordinal);
         Assert.Contains(">Contact</span>", hilltop, StringComparison.Ordinal);
 
-        // A message no copy was heard of (one we sent), and an unknown one.
+        // A foreign back link is ignored, and an unknown message is 404.
         await browser.SubmitAsync("/Messages/Channel/0", "/Messages/Send", ("channel", "0"), ("text", "hello"));
         var chat = await browser.PageAsync("/Messages/Channel/0");
         var sentId = Regex.Matches(chat, "data-id=\"(\\d+)\"").Last().Groups[1].Value;
         var sent = await browser.PageAsync($"/Messages/Route/{sentId}?back=https://evil.example/");
-        Assert.Contains("No copy of this message was heard", sent, StringComparison.Ordinal);
         Assert.DoesNotContain("evil.example", sent, StringComparison.Ordinal);
         Assert.Contains("href=\"/Messages\" aria-label=\"Back to the chat\"", sent, StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/Messages/Route/999999")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_sent_channel_message_shows_its_heard_repeats()
+    {
+        using var app = new SiteFactory { UseSimulator = true };
+        var browser = new Browser(app);
+        await browser.SetupAsync();
+        await app.WaitForRadioAsync();
+
+        // The simulator's repeaters flood it on: Tower, Hilltop (or Harbour, which shares its ID), Ridge after Tower.
+        await browser.SubmitAsync("/Messages/Channel/0", "/Messages/Send", ("channel", "0"), ("text", "anyone hear me?"));
+        string chat = "", sentId = "";
+        await WaitAsync(async () =>
+        {
+            chat = await browser.PageAsync("/Messages/Channel/0");
+            sentId = Regex.Matches(chat, "class=\"app-bubble mine[^\"]*\" data-id=\"(\\d+)\"").Last().Groups[1].Value;
+            var page = await browser.PageAsync($"/Messages/Route/{sentId}");
+            return page.Contains("Heard repeated 3 times", StringComparison.Ordinal);
+        });
+
+        // The chat links its own message to its repeats.
+        Assert.Contains($"href=\"/Messages/Route/{sentId}?back=", chat, StringComparison.Ordinal);
+        Assert.Contains("title=\"Heard repeats on map\"", chat, StringComparison.Ordinal);
+
+        var first = await browser.PageAsync($"/Messages/Route/{sentId}?copy=1");
+        Assert.Contains("Heard repeats of your message", first, StringComparison.Ordinal);
+        Assert.Contains("Tower RPT", first, StringComparison.Ordinal);
+        Assert.Matches(@"Repeat 3 (·|&#xB7;) Ridge RPT", first); // tabs name the repeater heard
+        Assert.Contains("You sent it", first, StringComparison.Ordinal);
+        Assert.Contains("This radio", first, StringComparison.Ordinal);
+        Assert.Contains("a repeater flooded it on", first, StringComparison.Ordinal);
+        Assert.Contains("matched exactly", first, StringComparison.Ordinal);
+        Assert.DoesNotContain("/Contacts/Details/" + string.Concat(Enumerable.Range(1, 6).Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture))), first, StringComparison.Ordinal);
+
+        var viaRidge = await browser.PageAsync($"/Messages/Route/{sentId}?copy=3");
+        Assert.Matches(new Regex("Tower RPT.*Ridge RPT", RegexOptions.Singleline), viaRidge);
     }
 
     private static async Task WaitAsync(Func<Task<bool>> condition)

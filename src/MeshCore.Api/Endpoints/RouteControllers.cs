@@ -11,9 +11,10 @@ namespace MeshCore.Api.Endpoints;
 public sealed class RoutesController(MeshRadio radio, RouteService routes) : ControllerBase
 {
     /// <summary>
-    /// The routes a received message took: one per heard copy, each hop resolved to a repeater where possible. Copies
-    /// is empty when none was heard (messages from before the route map, sent messages, or ones received while the app
-    /// was disconnected).
+    /// The routes a message took: one per heard copy, each hop resolved to a repeater where possible. For a channel
+    /// message this radio sent, its heard repeats (sent is true): repeaters flooding it on, heard back here. Copies is
+    /// empty when none was heard (messages from before the route map, direct messages sent, or ones received while the
+    /// app was disconnected).
     /// </summary>
     [HttpGet("api/v1/messages/{id:long}/route")]
     [ProducesResponseType<MessageRouteResponse>(StatusCodes.Status200OK)]

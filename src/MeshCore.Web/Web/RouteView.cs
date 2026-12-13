@@ -80,6 +80,13 @@ public static class RouteSteps
             $"Last hop: {copy.Snr:0.0} dB SNR, {copy.Rssi} dBm · {(copy.Flood ? "flood" : "direct route")} · {(copy.Exact ? "matched exactly" : "matched by sender and time")}");
     }
 
+    /// <summary>The repeater this radio heard a copy from (its last hop), for a sent message's repeats.</summary>
+    public static string HeardFrom(RouteCopyResponse copy)
+    {
+        ArgumentNullException.ThrowIfNull(copy);
+        return copy.Hops.Count == 0 ? "no repeater" : copy.Hops[^1].Node?.Name ?? $"unknown repeater {copy.Hops[^1].Hash}";
+    }
+
     /// <summary>"2 hops" etc., for a tab.</summary>
     public static string Hops(int count) => count switch { 0 => "no repeaters", 1 => "1 hop", _ => $"{count} hops" };
 }

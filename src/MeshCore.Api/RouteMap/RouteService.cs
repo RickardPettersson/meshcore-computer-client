@@ -19,10 +19,11 @@ public sealed class RouteService(MeshRadio radio, NodeDirectory directory, Route
             return null;
         }
         var nodes = await directory.GetAllAsync(cancellationToken);
-        var sender = message.Direction == MessageDirection.Incoming ? SenderOf(message, nodes) : null;
         var self = Self();
+        var sent = message.Direction == MessageDirection.Outgoing;
+        var sender = sent ? self : SenderOf(message, nodes); // a sent message's repeats go out from here and come back
         var copies = await CopiesAsync(message.Id, sender, self, cancellationToken);
-        return new MessageRouteResponse(message.Id, sender, self, copies);
+        return new MessageRouteResponse(message.Id, sender, self, copies, sent);
     }
 
     /// <summary>A contact's known route and its recently heard ones, or null when there's no such contact.</summary>

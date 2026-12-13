@@ -93,12 +93,33 @@ public class RouteApiTests
         Assert.True(hilltop.GetProperty("hasKnownRoute").GetBoolean());
         Assert.Empty(hilltop.GetProperty("knownRoute").EnumerateArray());
 
-        // A message we sent was heard by no one here: no copies.
+        // A channel message we sent: its heard repeats (R-09). The simulator's repeaters flood it on: Tower, Hilltop (or
+        // Harbour, which shares its hash), and Ridge after Tower. Each goes from this radio out and back.
         var sent = await (await user.PostAsJsonAsync("/api/v1/messages/channel", new { channel = 0, text = "hello" })).Content.ReadFromJsonAsync<JsonElement>(ApiFactory.Json);
-        var sentRoute = await Body(await user.GetAsync($"/api/v1/messages/{sent.GetProperty("id").GetInt64()}/route"));
-        Assert.Empty(sentRoute.GetProperty("copies").EnumerateArray());
-        Assert.Equal(JsonValueKind.Null, sentRoute.GetProperty("sender").ValueKind);
-        Assert.False(sent.GetProperty("hasRoute").GetBoolean());
+        var sentId = sent.GetProperty("id").GetInt64();
+        JsonElement sentRoute = default;
+        await WaitAsync(async () =>
+        {
+            sentRoute = await Body(await user.GetAsync($"/api/v1/messages/{sentId}/route"));
+            return sentRoute.GetProperty("copies").GetArrayLength() == 3;
+        });
+        Assert.True(sentRoute.GetProperty("sent").GetBoolean());
+        Assert.Equal("Simulator", sentRoute.GetProperty("sender").GetProperty("name").GetString());
+        var repeats = sentRoute.GetProperty("copies").EnumerateArray()
+            .Select(c => c.GetProperty("hops").EnumerateArray().Select(h => h.GetProperty("node").GetProperty("name").GetString()).ToList()).ToList();
+        Assert.Contains(repeats, r => r.SequenceEqual(["Tower RPT"]));
+        Assert.Contains(repeats, r => r.SequenceEqual(["Tower RPT", "Ridge RPT"]));
+        Assert.Contains(repeats, r => r.Count == 1 && r[0] is "Hilltop RPT" or "Harbour RPT");
+        Assert.All(sentRoute.GetProperty("copies").EnumerateArray(), c => Assert.True(c.GetProperty("exact").GetBoolean()));
+        Assert.Contains((await Body(await user.GetAsync("/api/v1/messages?channel=0&take=50"))).EnumerateArray(),
+            m => m.GetProperty("id").GetInt64() == sentId && m.GetProperty("hasRoute").GetBoolean());
+        lock (events)
+        {
+            Assert.Contains(events, e => e.HasRoute && e.Message.Id == sentId); // the chat shows its route button live
+        }
+
+        // A received message's answer isn't marked as sent.
+        Assert.False(route.GetProperty("sent").GetBoolean());
 
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/v1/messages/999999/route")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/v1/contacts/ffffffffffff/route")).StatusCode);

@@ -239,13 +239,17 @@ public sealed class MessagesController(MeshApiClient api, Microsoft.Extensions.O
     public async Task<IActionResult> Index(CancellationToken ct) => View(await api.ConversationsAsync(ct));
 
     /// <summary>
-    /// The routes a received message took: a map and a list of the hops, one heard copy at a time (<paramref name="copy"/>,
-    /// from 1). <paramref name="back"/> is the chat it was opened from.
+    /// The routes a message took: a map and a list of the hops, one heard copy at a time (<paramref name="copy"/>, from 1).
+    /// For a channel message this radio sent, its heard repeats. <paramref name="back"/> is the chat it was opened from.
     /// </summary>
     public async Task<IActionResult> Route(long id, int? copy, string? back, CancellationToken ct)
     {
         var route = await api.MessageRouteAsync(id, ct);
         var backUrl = back is not null && Url.IsLocalUrl(back) ? back : Url.Action(nameof(Index))!;
+        if (route.Sent)
+        {
+            return HeardRepeats(route, copy, backUrl);
+        }
         var selected = route.Copies.FirstOrDefault(c => c.CopyNumber == copy) ?? (route.Copies.Count > 0 ? route.Copies[0] : null);
         var tabs = route.Copies.Select(c => new RouteTab($"Copy {c.CopyNumber} · {RouteSteps.Hops(c.Hops.Count)}", c.ReceivedAt,
             Url.Action(nameof(Route), new { id, copy = c.CopyNumber, back = backUrl })!, c == selected)).ToList();
@@ -262,6 +266,33 @@ public sealed class MessagesController(MeshApiClient api, Microsoft.Extensions.O
         var subtitle = route.Copies.Count switch { 0 => "Not heard", 1 => "Heard once", var n => $"Heard {n} times" };
         return View("Route", new RouteViewModel($"Route of {(route.Sender is null ? "a message" : $"a message from {from}")}", subtitle,
             backUrl, "Back to the chat", tabs, steps, selected is null ? null : RouteSteps.Signal(selected), note, web.Value.MapTileUrl, web.Value.MapAttribution));
+    }
+
+    /// <summary>
+    /// A sent message's heard repeats: each copy is a repeater flooding it on, heard back here, so the route goes from
+    /// this radio through the repeaters and back. Tabs name the repeater we heard.
+    /// </summary>
+    private ViewResult HeardRepeats(MessageRouteResponse route, int? copy, string backUrl)
+    {
+        var selected = route.Copies.FirstOrDefault(c => c.CopyNumber == copy) ?? (route.Copies.Count > 0 ? route.Copies[0] : null);
+        var tabs = route.Copies.Select(c => new RouteTab($"Repeat {c.CopyNumber} · {RouteSteps.HeardFrom(c)}", c.ReceivedAt,
+            Url.Action(nameof(Route), new { id = route.MessageId, copy = c.CopyNumber, back = backUrl })!, c == selected)).ToList();
+        // Out from this radio (not a contact, so no link) and back to it.
+        var steps = RouteSteps.From(route.Self with { PublicKey = null }, selected?.Hops ?? [], route.Self, selected?.LastLegKm, ContactUrl);
+        var by = route.Copies.Select(RouteSteps.HeardFrom).Distinct().ToList();
+        var subtitle = route.Copies.Count switch
+        {
+            0 => "No repeat heard",
+            1 => $"Heard repeated once, by {by[0]}",
+            var n => $"Heard repeated {n} times, by {string.Join(", ", by)}",
+        };
+        var note = selected is null
+            ? "No repeater was heard passing this message on. Repeats are recorded for channel messages sent while the website's radio is " +
+              "connected; your radio hears only the repeaters within its own range, so others may still have carried it."
+            : "Your message went out from this radio; a repeater flooded it on, and this radio heard that copy. The repeaters " +
+              "before the last one passed it on in turn. It shows how far it got, not everyone who received it.";
+        return View("Route", new RouteViewModel("Heard repeats of your message", subtitle, backUrl, "Back to the chat", tabs, steps,
+            selected is null ? null : RouteSteps.Signal(selected), note, web.Value.MapTileUrl, web.Value.MapAttribution, FarEnd: "You sent it"));
     }
 
     private string ContactUrl(string key) => Url.Action("Details", "Contacts", new { id = key })!;

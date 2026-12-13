@@ -49,9 +49,15 @@ public sealed record RouteCopyResponse(
     int CopyNumber, DateTimeOffset ReceivedAt, double Snr, int Rssi, bool Flood, int HashSize, bool Exact,
     IReadOnlyList<RouteHopResponse> Hops, double? LastLegKm);
 
-/// <summary>The routes a received message took: one per heard copy. Empty when none was heard.</summary>
-/// <param name="Sender">The sender, placed on the map when it's a contact with a position.</param>
-public sealed record MessageRouteResponse(long MessageId, RouteEndResponse? Sender, RouteEndResponse Self, IReadOnlyList<RouteCopyResponse> Copies);
+/// <summary>
+/// The routes a message took: one per heard copy. Empty when none was heard. For a received message, from the sender to
+/// this radio. For one this radio sent (<paramref name="Sent"/>), its <i>heard repeats</i>: each copy is a repeater
+/// flooding it on, heard back here, so the route goes from this radio out through the repeaters and back.
+/// </summary>
+/// <param name="Sender">The sender, placed on the map when it's a contact with a position; this radio for a sent message.</param>
+/// <param name="Sent">This radio sent the message (a channel message): the copies are its heard repeats.</param>
+public sealed record MessageRouteResponse(
+    long MessageId, RouteEndResponse? Sender, RouteEndResponse Self, IReadOnlyList<RouteCopyResponse> Copies, bool Sent = false);
 
 /// <summary>A route recently heard from a contact: the first copy of one of its messages.</summary>
 public sealed record HeardRouteResponse(long MessageId, RouteCopyResponse Copy);

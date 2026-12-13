@@ -70,6 +70,12 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
         [Bob.Seed] = [[Hilltop], [Tower, Island]],
     };
 
+    /// <summary>
+    /// How our own channel messages come back: repeated by Tower, by Hilltop (which shares its 1-byte hash with Harbour),
+    /// and by Ridge after Tower. Each path starts with the repeater next to us; the last one is the repeater we hear.
+    /// </summary>
+    private static readonly Node[][] OwnRepeats = [[Tower], [Hilltop], [Tower, Ridge]];
+
     /// <summary>A channel we don't have: its packets are heard but can't be read.</summary>
     private static readonly byte[] ForeignChannelSecret = Convert.FromHexString("d1ce5ec2e7d1ce5ec2e7d1ce5ec2e7d1");
 
@@ -255,6 +261,10 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
             case CommandCode.ResetPath when NodeByKey(cmd.Slice(1, 32)) is { } resetNode:
                 _routeReset.Add(resetNode.Seed);
                 Reply([0]);
+                break;
+            case CommandCode.SendChannelTextMessage when cmd.Length > 7:
+                Reply([0]);
+                EchoOwnChannelMessage(cmd[2], BinaryPrimitives.ReadUInt32LittleEndian(cmd.Slice(3, 4)), Encoding.UTF8.GetString(cmd[7..]));
                 break;
             case CommandCode.SendChannelTextMessage or CommandCode.SetDeviceTime or CommandCode.SendSelfAdvert
                 or CommandCode.RemoveContact or CommandCode.ResetPath:
@@ -454,6 +464,32 @@ public sealed class SimulatedRadio(TimeSpan messageInterval, TimeProvider time) 
             (snr, pathLen) = HearCopies(PayloadType.TextMessage, Routes[from.Seed], 1, payload);
         }
         Enqueue(Concat([0x10, snr, 0, 0], from.PublicKey[..6], [pathLen, 0], U32(Now), Text(text)));
+    }
+
+    /// <summary>
+    /// Our own channel message, heard again as repeaters flood it on ("heard repeats"): the same packet the radio sent,
+    /// "name: text" with the app's timestamp, with each repeater's path. The radio drops them as already seen, so only
+    /// the 0x88 pushes reach the app, a moment after the send.
+    /// </summary>
+    private void EchoOwnChannelMessage(byte channelIndex, uint timestamp, string text)
+    {
+        if (_channels.TryGetValue(channelIndex, out var channel))
+        {
+            var payload = GroupText.Encrypt(channel.Secret, DateTimeOffset.FromUnixTimeSeconds(timestamp), $"{_name}: {text}");
+            _ = EchoLaterAsync(payload);
+        }
+    }
+
+    private async Task EchoLaterAsync(byte[] payload)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(300), time, _stop.Token);
+            HearCopies(PayloadType.GroupText, OwnRepeats, 1, payload);
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     /// <summary>A message on a channel we don't have, heard through Tower: a copy no message will match.</summary>

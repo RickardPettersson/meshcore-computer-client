@@ -142,7 +142,8 @@ Admins add more users with `POST /api/v1/users`. Each new user must change their
 
 **Route map:** `GET /api/v1/messages/{id}/route` (each heard copy, its hops resolved to repeaters with positions) and
 `GET /api/v1/contacts/{key}/route` (the known route to a contact, and the routes of its latest messages). Messages carry
-`hasRoute`.
+`hasRoute`. For a channel message you sent, the route is its heard repeats (`sent: true`): each repeater heard passing it
+on.
 
 **Images:** `POST /api/v1/images` (multipart: `file`, `expires` = `1h`/`12h`/`24h`/`72h`/`keep`) returns `{ url, expiresAt, … }`.
 
@@ -160,7 +161,8 @@ or as `?access_token=` for WebSockets. It sends `message` (new message, delivery
 - **Contacts → (a contact)**: trace route, telemetry, share, export card, favourite, and rename. For repeaters and room servers you can also log in and check status.
   After an admin login, turn on **CLI command** in that repeater's chat to send remote CLI commands; the replies appear in the chat.
 - **Route map**: a received message's route button shows the repeaters it went through on a map, and a contact's
-  **Route on map** shows how it's reached. See [the setup guide](docs/SETUP.md#route-map).
+  **Route on map** shows how it's reached. Your own channel messages show their **heard repeats**: the repeaters heard
+  passing them on. See [the setup guide](docs/SETUP.md#route-map).
 - **Heard nodes**: when "add contacts manually" is on, newly heard nodes are listed on the Contacts page to add.
 
 ## Try it without a radio

@@ -31,6 +31,9 @@ public sealed class RouteMapOptions
 /// hash, hop count and time: the latest unmatched copy from that sender in the last <see cref="Window"/>.</item>
 /// <item><b>Further copies</b> of a flood carry the same bytes, so once one copy is matched, every copy with the same
 /// payload belongs to the same message, also when it arrives after the message.</item>
+/// <item><b>Our own channel messages</b> ("heard repeats"): repeaters flood them on, and the radio hears those copies
+/// (and drops them as already seen). They're matched by channel and "name: text", with a sender time within
+/// <see cref="OwnClockSlack"/> of the stored one, since the client stamps the packet itself.</item>
 /// </list>
 /// The radio pushes a packet before it queues the message, so copies usually wait here for their message; ones that
 /// match nothing within <see cref="Window"/> are dropped. Thread-safe.
@@ -43,13 +46,21 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
     /// <summary>How long further copies of an already matched packet are still added.</summary>
     public static readonly TimeSpan LateCopyWindow = TimeSpan.FromSeconds(60);
 
+    /// <summary>How far a sent message's packet time may be from the stored one.</summary>
+    public static readonly TimeSpan OwnClockSlack = TimeSpan.FromSeconds(60);
+
     private sealed record ChannelKey(byte Index, DateTimeOffset SenderTimestamp, string Text);
 
     private sealed record Copy(DateTimeOffset At, RxLogDataPush Push, RawPacket Packet, ChannelKey? Channel, byte? SourceHash, string PayloadHex);
 
-    private sealed record RecentMessage(long Id, DateTimeOffset At, ChannelKey? Channel, byte? SourceHash, int? Hops)
+    private sealed record RecentMessage(long Id, DateTimeOffset At, ChannelKey? Channel, byte? SourceHash, int? Hops, bool Sent = false)
     {
         public bool HasCopy { get; set; }
+
+        /// <summary>Whether a channel copy carries this message: exactly for a received one, loosely in time for a sent one.</summary>
+        public bool Carries(ChannelKey? copy) => Channel is { } mine && copy is not null && (Sent
+            ? copy.Index == mine.Index && copy.Text == mine.Text && (copy.SenderTimestamp - mine.SenderTimestamp).Duration() <= OwnClockSlack
+            : copy == mine);
     }
 
     private readonly Lock _lock = new();
@@ -149,6 +160,26 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
         return true;
     }
 
+    /// <summary>
+    /// A channel message we're about to send (call before sending, so no repeat comes first): its repeats are linked as
+    /// they're heard. <paramref name="selfName"/> is this radio's name, which the radio puts in front of the text.
+    /// </summary>
+    public void MessageSending(MessageEntity message, string selfName)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        ArgumentNullException.ThrowIfNull(selfName);
+        if (!Enabled || message.Direction != MessageDirection.Outgoing || message.Kind != MessageKind.Channel || message.ChannelIndex is not { } index)
+        {
+            return;
+        }
+        lock (_lock)
+        {
+            Expire();
+            _recent.Add(new RecentMessage(message.Id, time.GetUtcNow(), new ChannelKey(index, message.SenderTimestamp, $"{selfName}: {message.Text}"),
+                null, null, Sent: true));
+        }
+    }
+
     private async Task WriteAsync(long messageId, List<MessageRouteEntity> copies, CancellationToken cancellationToken)
     {
         await _writes.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -207,7 +238,7 @@ public sealed class RouteMatcher(MeshStore store, IOptions<RouteMapOptions> opti
 
         // A copy that arrives after its message (the message was stored first, or this is a late first copy).
         var message = copy.Channel is not null
-            ? _recent.FirstOrDefault(m => m.Channel == copy.Channel)
+            ? _recent.FirstOrDefault(m => !m.Sent && m.Carries(copy.Channel)) ?? _recent.FirstOrDefault(m => m.Sent && m.Carries(copy.Channel)) // exact first
             : _recent.LastOrDefault(m => !m.HasCopy && m.SourceHash == copy.SourceHash && HopsMatch(m.Hops, copy.Packet));
         if (message is not null)
         {

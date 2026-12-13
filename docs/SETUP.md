@@ -142,6 +142,12 @@ Received messages that came through repeaters get a small **route** button (a si
 map: the sender, each repeater numbered in order, and this radio, with a list of the same steps and the distance of each
 hop beside it. A contact's page has **Route on map** for the route your radio uses to reach it.
 
+**Your own channel messages** get the button too, once a repeater has been heard passing them on: **Heard repeats**.
+When a repeater floods your message on, your radio hears that copy, with the repeaters it went through so far. Each
+repeat is a tab, named after the repeater heard ("Heard repeated 3 times, by Tower RPT, Ridge RPT…"), and the map goes from this radio
+out through the repeaters and back. It shows how far your message got as far as your radio can hear, not everyone who
+received it. Private messages have no heard repeats: their copies can't be read.
+
 - **How it knows:** the radio tells the app about every packet it hears, and a flooded packet carries the ID of each
   repeater it passed. Each copy heard is a separate tab ("Heard 3 times"), with the last hop's signal. Channel messages
   are matched to their copies exactly (the app decrypts the copy with the channel's key); private messages by sender and
@@ -159,7 +165,7 @@ hop beside it. A contact's page has **Route on map** for the route your radio us
     packets to a connected app);
   - messages that came by a **direct route**: their path is used up on the way, so only the known route to the contact
     can be shown;
-  - your own sent messages;
+  - your own private messages, and channel messages no repeater within your radio's range passed on;
   - very long channel messages (from about 140 bytes of text, fewer with many hops), which don't fit in the radio's
     report.
 - **Storage:** only the path and the signal of each copy are kept, never the packet itself, for 90 days
