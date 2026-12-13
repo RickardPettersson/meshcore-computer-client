@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-07 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-08 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -139,7 +139,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-05 ✅ (`d071be1`) | API: `RemoteTransport` and `MeshCore:Connection = bridge`, the RTT added to timeouts, bridge state on the Device page and `/healthz`; a command refused by the bridge becomes a clear 403/501 with "turned off at the radio bridge" on the website | The whole API test suite passes with the simulator *behind a bridge*; the radio state shows "via bridge" |
 | B-06 ✅ (`4ac754f`) | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
 | B-07 ✅ (`7233a35`) | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
-| B-08 | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
+| B-08 ✅ (`9d2f470`) | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
 | B-09 | Service installers: `-Only bridge`, plus `-BridgeAddress` on `-Only api` (firewall 5083 for that address only); Linux `meshcore-bridge` unit and `configure-services.sh bridge-password` / `bridge-api-password`; macOS LaunchAgent; the release package gains `bridge/` | Install tests in CI: API and bridge on one runner as layout B, with the bridge's password and thumbprint |
 | B-10 | Hands-on with the Heltec: the bridge on this PC, the API and website in a second folder, then on two computers | Real messages and the route map work through the bridge; pulling the network cable recovers by itself |
 | B-11 | Docs: a "Radio bridge" section in SETUP (layouts B–D, firewall, passwords), PLAN, PROTOCOL (the link), STATUS, install guides | — |
@@ -330,6 +330,26 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 - **No product code changed**: every attack was already handled.
 - **Runs in CI** on Windows (`test`) and Linux (`security-linux`).
 - All 607 tests pass.
+
+**B-08** (`9d2f470`):
+- **`start-platform.ps1 -Bridge` / `start-platform.sh --bridge`** also start `MeshCore.Bridge` (layout D):
+  - The API takes the radio from the bridge on `127.0.0.1:5083`; the bridge holds the radio, or the simulator.
+  - It works from a release folder (`bridge/`) and from source.
+  - The bridge password is made by the API and piped to the bridge, like the website password.
+    `-NewBridgePassword` / `--new-bridge-password` makes a new one.
+  - The script waits for the bridge to link before it starts the website.
+- **`-ThisComputerOnly` / `--this-computer-only`** keeps the website on `127.0.0.1` over plain HTTP.
+- **Fixed along the way:** Windows PowerShell 5.1 put a byte order mark in front of a piped password, so the bridge
+  password was wrong (401, then the 5-minute lockout).
+  - The scripts now pipe without one, and both `api-password` commands ignore a leading byte order mark.
+  - A stored password with invisible characters is reported unusable, so the script makes it again.
+  - 3 new tests.
+- **Checked by hand,** both scripts in a scratch release folder, loopback only:
+  - Layout D started with one command: bridge linked, radio `Connected`.
+  - First-user setup and the sign-in page worked.
+  - The device page showed the bridge.
+  - A channel message sent through the bridge was `Sent`, and simulator messages arrived.
+- All 610 tests pass.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
