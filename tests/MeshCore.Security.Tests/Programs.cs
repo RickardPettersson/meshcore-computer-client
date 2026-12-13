@@ -297,7 +297,10 @@ public static class Lab
     /// A client whose connections come from <paramref name="from"/> (any 127.x.y.z address is this computer), so the API
     /// sees another caller than the website on 127.0.0.1.
     /// </summary>
-    public static HttpClient From(string from, Uri baseAddress) => new(new SocketsHttpHandler
+    public static HttpClient From(string from, Uri baseAddress) => new(Handler(from)) { BaseAddress = baseAddress };
+
+    /// <summary>A handler whose connections come from <paramref name="from"/>, also for WebSockets (<c>ClientWebSocket.ConnectAsync</c>).</summary>
+    public static SocketsHttpHandler Handler(string from) => new()
     {
         ConnectCallback = async (context, ct) =>
         {
@@ -316,7 +319,7 @@ public static class Lab
         },
         UseCookies = false,
         AllowAutoRedirect = false,
-    }) { BaseAddress = baseAddress };
+    };
 
     public static AuthenticationHeaderValue Basic(string username, string password) =>
         new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}")));

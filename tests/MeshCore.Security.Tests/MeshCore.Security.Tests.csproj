@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The security test suite (S-16). It starts the real programs, MeshCore.Api and MeshCore.Web, as their own processes
+    The security test suite (S-16, and B-07 for the radio bridge). It starts the real programs, MeshCore.Api,
+    MeshCore.Web and MeshCore.Bridge, as their own processes
     (dotnet MeshCore.Api.dll, from this project's output folder) on loopback ports, each in a folder of its own with its
     own appsettings.json, and attacks them over real sockets. One test hosts the API in this process instead, to move its
     clock forward.
@@ -9,6 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\MeshCore.Api\MeshCore.Api.csproj" />
     <ProjectReference Include="..\..\src\MeshCore.Web\MeshCore.Web.csproj" />
+    <!-- B-07: the radio bridge too, run as its own process against the API. -->
+    <ProjectReference Include="..\..\src\MeshCore.Bridge\MeshCore.Bridge.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
