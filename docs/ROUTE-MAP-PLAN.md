@@ -1,6 +1,6 @@
 # Plan: show a message's route on a map (Phase 10)
 
-*Written 2026-12-12 · Status: agreed (§7), in progress · First version: R-01 to R-08, R-10, R-11*
+*Written 2026-12-12 · Status: agreed (§7), first version done (R-09 and R-12 for later) · First version: R-01 to R-08, R-10, R-11*
 
 Tap a received message, or a contact, and see on a map which repeaters it went through: the sender, each repeater
 in order, and this radio, with distances and signal where known.
@@ -113,7 +113,7 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
 | R-07 ✅ (`b4e56bb`) | REST: message route and contact route endpoints, `hasRoute` in the live event, OpenAPI | API tests, User and Admin |
 | R-08 ✅ (`60211b1`) | Website: route button, route page with map and list, copies, contact "Route on map" | Checked at phone and desktop sizes with the simulator; works without JS as a list |
 | R-09 | Sent messages: "heard repeats" | A simulator repeater echoes our flood; the page lists it |
-| R-10 | Hands-on with the Heltec: the owner runs 2.1 for a while, then the routes in its database are read (read-only) | Real channel messages show routes over your repeaters |
+| R-10 ✅ | Hands-on with the Heltec: the owner runs 2.1 for a while, then the routes in its database are read (read-only) | Real channel messages show routes over your repeaters |
 | R-11 ✅ (`77b509b`) | Docs: SETUP section, PROTOCOL (0x88, raw packet, group decrypt), STATUS | — |
 | R-12 *(later)* | Positions from overheard adverts, with signature check | Repeaters that aren't contacts appear on routes |
 
@@ -310,6 +310,21 @@ Repeaters have to understand multi-byte hashes, though, so it's a choice for the
   routes it stores are then read from its database, read-only.
 - **v2.1.0 released** (2026-12-13, release run #22, tag on `f21e0c4`): all 7 packages with checksums. Next: the owner
   upgrades and runs it, then R-10 reads the routes.
+
+**R-10, done** (2026-12-13): the owner's own install (2.1, then 2.2), its database read read-only. Counts and shapes
+only, no message text or positions:
+- 85 routes stored, from 11:00 to 19:07 UTC, most of them 17–19 UTC (the busy evening hour).
+- They belong to 42 channel messages: 42 of the 46 channel messages received since the first route have one (91%).
+  21 messages were heard twice and 11 three times (up to 3 copies each). All 85 are flood routes, matched exactly
+  (decrypted channel copies).
+- **The mesh uses multi-byte repeater IDs:** 125 hops with 3-byte IDs and 52 with 2-byte ones, none with 1 byte. Paths
+  have 1–3 hops. The path length byte's top bits give the ID size, and the app reads them right (`PathLength`).
+- **Every hop is known:** all 177 hops are one of 10 repeaters, each matching exactly one contact with a position. So
+  no shared IDs to settle and no gaps: each route draws completely. With IDs this long, shared ones are rare.
+- **Plausible geography:** between consecutive repeaters the median hop is 3.7 km and the longest 4.6 km (limit 100 km).
+- `HeardNodes` is empty, as expected: the radio adds every node it hears as a contact (manual add is off), so nothing is
+  "heard but not a contact". It fills only with manual add on, and with R-12.
+- Not covered: the 4 channel messages without a route, and the route maps as drawn on the website (not opened here).
 
 **R-11** (`77b509b`):
 - SETUP has a **Route map** section: what the route button and **Route on map** show, how the app knows, shared
