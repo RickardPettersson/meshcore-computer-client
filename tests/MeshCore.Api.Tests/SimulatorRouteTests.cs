@@ -168,7 +168,10 @@ public class SimulatorRouteMatchingTests
         await client.ConnectAsync();
         await radio.AttachAsync(client, "simulator", DateTimeOffset.UtcNow, CancellationToken.None);
         // Messages queued before the radio service was attached were heard while no one listened, like a real radio's
-        // before the app connects: they have no copies. Only the ones after are checked.
+        // before the app connects: they have no copies. Only the ones after are checked. The client was connected before
+        // the radio service attached, so a message made in between had its first copy (pushed just before the message)
+        // go unheard, yet may be stored a moment later: wait for those in-flight ones before taking the snapshot.
+        await Task.Delay(1000);
         var before = (await store.GetMessagesAsync()).Select(m => m.Id).ToHashSet();
 
         await WaitAsync(async () => (await store.GetMessagesAsync()).Count >= before.Count + 10);
