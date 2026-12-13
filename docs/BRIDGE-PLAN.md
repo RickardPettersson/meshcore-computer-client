@@ -1,6 +1,6 @@
 # Plan: a radio bridge, so the API can run anywhere (Phase 11)
 
-*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-08 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
+*Written 2026-12-12 · Status: agreed (§9), in progress (B-01 to B-09 done) · Comes after the route map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md))*
 
 **Goal:** run the API and the website in a Kubernetes cluster on another network, while only a small program stays
 next to the radio. That program owns the TCP (or USB) connection to the companion. The API keeps everything else: the
@@ -140,7 +140,7 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
 | B-06 ✅ (`4ac754f`) | Bridge: `api-password [--stdin] [--thumbprint] [--check]`, encrypted settings, the pinned certificate | Wrong thumbprint: the bridge sends nothing and says which thumbprint the API has |
 | B-07 ✅ (`7233a35`) | Security suite: the bridge endpoint attacked over real sockets (guessing, no TLS beyond loopback, oversized frames, a slow client) | Runs in CI on Windows and Linux |
 | B-08 ✅ (`9d2f470`) | `start-platform.ps1 -Bridge` / `start-platform.sh --bridge`: all three programs on one computer, both passwords set up | Layout D starts with one command; the sign-in page and a simulator message work |
-| B-09 | Service installers: `-Only bridge`, plus `-BridgeAddress` on `-Only api` (firewall 5083 for that address only); Linux `meshcore-bridge` unit and `configure-services.sh bridge-password` / `bridge-api-password`; macOS LaunchAgent; the release package gains `bridge/` | Install tests in CI: API and bridge on one runner as layout B, with the bridge's password and thumbprint |
+| B-09 ✅ (`ba254e8`) | Service installers: `-Only bridge`, plus `-BridgeAddress` on `-Only api` (firewall 5083 for that address only); Linux `meshcore-bridge` unit and `configure-services.sh bridge-password` / `bridge-api-password`; macOS LaunchAgent; the release package gains `bridge/` | Install tests in CI: API and bridge on one runner as layout B, with the bridge's password and thumbprint |
 | B-10 | Hands-on with the Heltec: the bridge on this PC, the API and website in a second folder, then on two computers | Real messages and the route map work through the bridge; pulling the network cable recovers by itself |
 | B-11 | Docs: a "Radio bridge" section in SETUP (layouts B–D, firewall, passwords), PLAN, PROTOCOL (the link), STATUS, install guides | — |
 
@@ -350,6 +350,34 @@ A bridge can also serve a **USB radio** on a Raspberry Pi with the API elsewhere
   - The device page showed the bridge.
   - A channel message sent through the bridge was `Sent`, and simulator messages arrived.
 - All 610 tests pass.
+
+**B-09** (`ba254e8`):
+- **Releases** have `bridge/MeshCore.Bridge`, smoke-tested with `--self-check`. The `.deb` and the `.tar.gz` install a
+  `meshcore-bridge` systemd unit, off until it is set up.
+- **The bridge as a service:**
+  - It runs as a Windows service or under systemd, and writes daily log files in its data folder (`logs/`).
+  - It finds its settings the way the API does: the current folder when that has an `appsettings.json` (a Linux
+    service runs in `/etc/meshcore-computer-client/bridge`), otherwise the program's folder.
+- **Setting it up** (the API's computer first, then the bridge's):
+  - **Windows:** `install-windows-service.ps1 -BridgeAddress <ip>` turns on the HTTPS bridge endpoint (5083, firewall
+    open for that address only) and takes the radio through the bridge. It shows the bridge password and the API's
+    thumbprint once. `-Only bridge -ApiUrl wss://… -ApiThumbprint … -Radio …` then installs `meshcore-bridge` under its
+    own `NT SERVICE` account.
+  - **Linux:** `configure-services.sh bridge-password` on the API's computer. On the bridge's,
+    `configure-services.sh bridge-api-password --api-url … --thumbprint … [--check]`, which turns `meshcore-bridge` on.
+  - **macOS:** `install-macos-service.sh --remote-bridge` on the API's Mac. `--only bridge` adds a `meshcore-bridge`
+    LaunchAgent on the bridge's.
+- **To support this:**
+  - `MeshCore.Api bridge-password --endpoint <url>` turns the endpoint on (plain HTTP refused beyond loopback).
+  - `MeshCore.Bridge api-password --api-url <url>` sets the API's address (plain `ws://` refused to another computer).
+  - 5 new tests.
+- **Install tests in CI**, layout B on one runner on Windows, Linux (`.deb`, x64 and ARM) and macOS:
+  - The API's side shows the password and thumbprint, and the bridge's side takes them, with the simulator as its radio.
+  - The bridge links over HTTPS with the API's certificate pinned, and the API has the radio through it.
+  - The website works, and uninstalling removes all three services and the 5083 firewall rule.
+- **Not tested by hand here:** the installers need admin or sudo (no UAC in this session). CI #90 ran them on all four
+  platforms. The settings helpers were checked on copies of the real settings files.
+- All 615 tests pass.
 
 ## 8. Later: Kubernetes (Phase 13, its own plan, after the database work in Phase 12)
 
