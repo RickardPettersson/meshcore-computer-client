@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), nothing built yet · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 done · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -153,7 +153,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 
 | # | Task | Done when |
 |---|---|---|
-| D-01 | `Database` settings and `DatabaseSetup`; `ConnectionStrings:Mesh` kept; `Database:Password` encrypted in place; a password inside the connection string refused; clear errors and retry when the database is down; `/healthz` shows the database state | The API starts as before on SQLite with no settings changed; an unknown provider and a refused connection give clear messages |
+| D-01 ✅ (`dee8ff6`) | `Database` settings and `DatabaseSetup`; `ConnectionStrings:Mesh` kept; `Database:Password` encrypted in place; a password inside the connection string refused; clear errors and retry when the database is down; `/healthz` shows the database state | The API starts as before on SQLite with no settings changed; an unknown provider and a refused connection give clear messages |
 | D-02 | Split into `MeshCore.Data` (provider-free), `MeshCore.Data.Sqlite` (today's migrations, IDs unchanged) and the design-time factories; `build/add-migration.ps1` | An existing 2.0 database (a copy of real data) starts with no migration applied; all tests pass |
 | D-03 | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
 | D-04 | Tests on both providers: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
@@ -182,3 +182,22 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 4. **Open until D-08: a MySQL server for the hands-on test.** This PC has neither Docker nor MySQL today (checked
    2026-12-12; WSL is installed). Options: install MySQL 8.4 for Windows, run it in WSL, or use another server on the
    network. CI covers everything else with its MySQL container.
+
+## 9. Results
+
+**D-01** (`dee8ff6`): the `Database` settings, and starting while the database is down.
+- `DatabaseSettings` (in `MeshCore.Data`) reads `Database:Provider`, `Database:ConnectionString` and
+  `Database:Password`. `Sqlite` is the default and, until D-03, the only provider: `MySql` is refused by name, like any
+  other. `ConnectionStrings:Mesh` still works; both set to different databases is refused. A password inside either
+  connection string is refused without being echoed, and so is a password for SQLite.
+- `Database:Password` joins the website and bridge passwords in `UseEncryptedSettings`: encrypted in place on start.
+- `DatabaseSetup.AddMeshDatabase` registers the context factory for the provider, the store and a `DatabaseState`.
+- `DatabaseStartup` migrates on start. If that fails the API starts anyway, logs where and why (never the password)
+  and retries after 2, 5, 10, 30 and then every 60 s. Meanwhile the REST API answers 503 with `Retry-After: 10` and
+  no server or path in the answer, `/healthz` shows `"database":"Unavailable"`, and the radio, the battery log and
+  the route retention wait.
+- Tests: 12 (settings rules, retry until the database appears, the API's 503 and `/healthz` before and after) and 2
+  in the security suite (a password in the connection string stops the start; a plain `Database:Password` is
+  encrypted in the file). All 658 tests pass.
+- Checked on a scratchpad copy of the owner's database (deleted afterwards): the API started with no settings
+  changed, logged "SQLite (…), up to date", applied no migration (still 7) and left the 1,733 messages as they were.
