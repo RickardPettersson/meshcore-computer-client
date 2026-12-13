@@ -4,7 +4,8 @@ For Macs with Apple silicon (M1 and newer) or an Intel processor, on a macOS ver
 Other systems: [Windows](install-windows.md), [Linux](install-linux.md).
 
 MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
-(the website for browsers and phones). You can start them by hand, or have them start every time you log in.
+(the website for browsers and phones). You can start them by hand, or have them start every time you log in. A third,
+**MeshCore.Bridge** (the radio bridge), is only for a radio on another computer than the API: see [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
 
 Which Mac? Apple menu → *About This Mac*: "Apple M…" means **osx-arm64**, "Intel" means **osx-x64**.
 
@@ -70,7 +71,8 @@ they stop. They run the programs from this folder, so keep it there. The website
 Coming from 1.x? See [Upgrade from 1.x](UPGRADE-1X.md): the installer brings its data over.
 
 The API on one computer and the website on another? See
-[Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere).
+[Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere). The radio next to another computer than
+the API? See [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api) (`--remote-bridge` and `--only bridge`).
 
 ## 5. Update
 
@@ -89,7 +91,8 @@ The API on one computer and the website on another? See
 | Data: messages, users, keys | `api/data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
 | Data: website keys, certificate | `web/data` |
 | Logs | `api/data/logs`, `web/data/logs` |
-| LaunchAgents | `~/Library/LaunchAgents/meshcore-api.plist`, `meshcore-web.plist` |
+| LaunchAgents | `~/Library/LaunchAgents/meshcore-api.plist`, `meshcore-web.plist` (and `meshcore-bridge.plist` with `--only bridge`) |
+| The radio bridge | `bridge/MeshCore.Bridge`, `bridge/appsettings.json`, logs in `bridge/data/logs`; status: `./bridge/MeshCore.Bridge --status` |
 
 ## macOS problems
 

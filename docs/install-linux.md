@@ -5,6 +5,8 @@ Other systems: [Windows](install-windows.md), [macOS](install-macos.md).
 
 MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
 (the website for browsers and phones). Installed, they run as two systemd services, **meshcore-api** and **meshcore-web**.
+A third, **meshcore-bridge** (the radio bridge), is installed too but stays off: it's only for a radio on another
+computer than the API, see [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
 
 - **Ubuntu, Debian, Linux Mint, Raspberry Pi OS:** use the [.deb package](#ubuntu-debian-raspberry-pi-os-deb). It installs both
   services, and updates like any other package.
@@ -69,20 +71,21 @@ The API on one computer and the website on another? See
 
 ```bash
 sudo apt remove meshcore-computer-client     # stops and removes both services; keeps settings and data
-sudo apt purge meshcore-computer-client      # also deletes settings, data (messages, users, keys, certificates) and both users
+sudo apt purge meshcore-computer-client      # also deletes settings, data (messages, users, keys, certificates) and the service users
 ```
 
 ### Where things are
 
 | What | Where |
 |---|---|
-| Programs | `/opt/meshcore-computer-client/{api,web}`, and `meshcore-cli` in `/usr/bin` |
+| Programs | `/opt/meshcore-computer-client/{api,web,bridge}`, and `meshcore-cli` in `/usr/bin` |
 | Settings | `/etc/meshcore-computer-client/api/appsettings.json` (radio, ports), `/etc/meshcore-computer-client/web/appsettings.json` (website, HTTPS); the website password in `appsettings.Local.json` next to each |
 | The website password | `appsettings.Local.json` next to each, encrypted, readable only by that service's user |
 | Data: messages, users, keys | `/var/lib/meshcore-computer-client/api` (back this up, see [backup](SETUP.md#back-up-and-move)) |
 | Data: website keys, certificate | `/var/lib/meshcore-computer-client/web` |
 | Logs | `journalctl -u meshcore-api`, `journalctl -u meshcore-web`, and `logs` in each data folder |
-| Services | `meshcore-api.service`, `meshcore-web.service`. To change how one runs without editing it: `sudo systemctl edit meshcore-api` |
+| Services | `meshcore-api.service`, `meshcore-web.service` (and `meshcore-bridge.service`, off until set up). To change how one runs without editing it: `sudo systemctl edit meshcore-api` |
+| The radio bridge | settings in `/etc/meshcore-computer-client/bridge`, data in `/var/lib/meshcore-computer-client/bridge`, logs: `journalctl -u meshcore-bridge` |
 
 Each service may only write to its own data folder; the rest of the system is read-only to it.
 

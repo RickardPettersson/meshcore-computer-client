@@ -1,7 +1,8 @@
 # MeshCore Companion Protocol — Developer Reference
 
 This page lists the sources used to build `MeshCore.Protocol`, and the byte layouts taken from them.
-Use it to check or update the library when the firmware changes.
+Use it to check or update the library when the firmware changes. §6 describes our own protocol on top of it: the link
+between the radio bridge and the API (`MeshCore.Link`).
 
 > **The firmware source is the real specification.** The official protocol doc covers only BLE, is incomplete,
 > and calls itself "still in development". Wherever the doc and the source disagree, the source in
@@ -261,3 +262,47 @@ the radio has.
 2. Update `Codes.cs`, `Commands.cs` and `FrameParser.cs`. Add the new bytes to the tests in
    `tests/MeshCore.Protocol.Tests`, written by hand from the firmware layout, not with the library's own writer.
 3. Update the commit, tag and tables in this file.
+
+## 6. The radio bridge's link (`MeshCore.Link`)
+
+This one is ours, not the firmware's. The radio bridge (`MeshCore.Bridge`, see [BRIDGE-PLAN.md](BRIDGE-PLAN.md) and
+[SETUP.md](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api)) holds the radio connection and carries
+the companion frames above, unchanged, to the API. The API reads them exactly as if it had the radio itself
+(`RemoteTransport` in `MeshCore.Api/Bridge`).
+
+**The connection:** the bridge opens a WebSocket to `/bridge/v1/link` on the API's bridge endpoint (port 5083,
+`wss://` beyond this computer), with `Authorization: Basic bridge:<bridge password>` on the upgrade request. The API
+checks, in this order: no bridge endpoint (404), no bridge password set up (503), the address blocked after wrong
+passwords (429), a missing or wrong password (401; only a wrong one counts towards the block), not a WebSocket (400),
+another bridge already linked (409). Over `wss://` the bridge checks the API's certificate by its SHA-256 thumbprint
+before it sends anything.
+
+**Messages:** each is one binary WebSocket message: `type (1 byte) · body`. Integers are little-endian. A text is
+`length (1 byte) · UTF-8`, at most 255 bytes. Reading is strict: a message must be complete, with nothing left over.
+
+| Type | Code | From | Body |
+|---|---|---|---|
+| `Hello` | `0x01` | bridge, first | link version (u16) · bridge version (text) · bridge name (text) · radio (text, e.g. `COM11`) |
+| `Open` | `0x02` | API | — (open the radio connection) |
+| `Close` | `0x03` | API | — (close it) |
+| `RadioState` | `0x04` | bridge | state (1: `1` opened, `2` closed) · reason (1: `0` asked for, `1` refused or unreachable, `2` dropped, `3` taken over by another client, `4` other) · detail (text) |
+| `Frame` | `0x05` | both | received at (i64, Unix ms; `0` from the API) · one companion frame payload, without the `<`/`>` framing (1–1024 bytes) |
+| `Refused` | `0x06` | bridge | command code (1) · its name (text, as in `Bridge:AllowCommands`) |
+| `Ping` | `0x07` | both | id (u64) |
+| `Pong` | `0x08` | both | the ping's id (u64) |
+
+- **Largest message:** 1033 bytes (a `Frame` with 1024 bytes). Either side ends the link with *MessageTooBig* before
+  reading anything larger. A text WebSocket message ends it with *InvalidMessageType*, and one it can't read with
+  *ProtocolError*.
+- **Versions:** the link is version **1** (`LinkCodec.Version`). The API refuses a `Hello` with a newer version than its
+  own, so when the layout changes, update the API before the bridge. New message types get new codes; codes are never reused.
+- **Hello:** the API waits 10 s for it (`Api:Bridge:HelloTimeout`), then closes the link as a policy violation.
+- **Ping:** each side pings every 15 s; three missed pongs mean the link is down. The measured round trip is added to the
+  API's answer timeouts, so a slow link isn't taken for a silent radio.
+- **`Frame` times:** the bridge stamps each frame with when it got it from the radio, so the route map matches packets
+  with messages as it would with the radio attached directly.
+- **Refused commands:** the bridge never passes `FACTORY_RESET` (51), `EXPORT_PRIVATE_KEY` (23) or `IMPORT_PRIVATE_KEY`
+  (24) to the radio unless `Bridge:AllowCommands` names them. It answers `Refused` instead, and the API reports "turned
+  off at the radio bridge".
+- **When the link ends,** the bridge closes the radio connection, and the API sees its transport close as if the radio
+  had dropped. The next link starts a clean session (`Open`, then the usual handshake).

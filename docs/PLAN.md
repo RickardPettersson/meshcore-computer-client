@@ -88,7 +88,7 @@ meshcore-computer-client/
 │  ├─ MeshCore.Cli/           # meshcore-cli: diagnostic console (ports, info, contacts, channels, listen, send)
 │  ├─ service/ linux/ deb/    # service installers for Windows, Linux and macOS; systemd units; .deb scripts
 ├─ build/                     # package.ps1, test.ps1, test-install.ps1 (the installers' tests), screenshots
-├─ start-platform.ps1 / .sh   # start both programs as console apps
+├─ start-platform.ps1 / .sh   # start both programs as console apps (-Bridge: all three)
 └─ tests/
    ├─ MeshCore.Protocol.Tests/   # golden byte-frame tests
    ├─ MeshCore.Client.Tests/     # fake-transport tests (no hardware needed)
@@ -294,9 +294,10 @@ The interface is designed for the phone first and scaled up to desktop, so it wo
 - The app has a **PWA manifest** and icons, so it can be added to a phone's home screen and opens like an app.
 - It is tested at 375px (phone), 768px (tablet) and 1280px+ (desktop) in Chrome, Safari/iOS and Firefox.
 
-## 7. Configuration (two `appsettings.json` files)
+## 7. Configuration (an `appsettings.json` per program)
 
-Each program has its own `appsettings.json` next to it (`/etc/meshcore-computer-client/{api,web}/` with the `.deb`).
+Each program has its own `appsettings.json` next to it (`/etc/meshcore-computer-client/{api,web,bridge}/` with the
+`.deb`).
 The main settings:
 
 ```jsonc
@@ -316,10 +317,17 @@ The main settings:
            "Api": { "Username": "website", "Password": "enc:v1:…", "CertificateThumbprint": null },
            "Https": { "Enabled": true, "Port": 5443 } }
 }
+// bridge/appsettings.json: only with a radio bridge (Phase 11). The API then has "Connection": "bridge", its own
+// "Bridge": { "Url": "https://0.0.0.0:5083" } endpoint and "Api": { "Bridge": { "Password": "enc:v1:…" } }.
+{
+  "Bridge": { "Radio": { "Connection": "auto" }, "ApiUrl": "wss://192.168.1.20:5083",
+              "Api": { "Password": "enc:v1:…", "CertificateThumbprint": "3F9A…" }, "Name": "", "AllowCommands": [] }
+}
 ```
 
 - The website password is the same in both files, encrypted with each program's own Data Protection keys (`enc:v1:`).
   `MeshCore.Api website-password` and `MeshCore.Web api-password` set it; a plain value is encrypted on the next start.
+  The bridge password works the same way: `MeshCore.Api bridge-password` and `MeshCore.Bridge api-password`.
 - Users and the encrypted JWT key are written by the API to `appsettings.auth.json` in its data folder (see §5).
 - The full list is in [SETUP.md](SETUP.md#settings) and [RUN-LOCAL.md](RUN-LOCAL.md).
 
@@ -339,8 +347,8 @@ Command-line overrides work out of the box, e.g. `MeshCore.Api.exe --MeshCore:Co
 | 7 | Advanced: repeater login/status/telemetry/trace/CLI, radio settings, contact management, key import/export | ✅ All features checked against the simulator; read-only values checked on the Heltec |
 | 8 | Polish: HTTPS for LAN (own CA + site certificate), log files (Serilog), Windows service / systemd, single-file publish (win-x64, linux-x64, linux-arm64), setup guide | ✅ Published exe run from another folder: HTTPS verified with a strict client, logs written, Heltec connected |
 | 9 | Split into `MeshCore.Api` + `MeshCore.Web`: shared Contracts/Hosting libraries, browser hub relay, the website password (HTTPS with a pinned certificate between two computers), two services on Windows, Linux and macOS, upgrade from 1.x, a two-computer guide ([SPLIT-TASKS.md](SPLIT-TASKS.md)) | ✅ Both programs against the simulator and, after the owner's upgrade, the Heltec; installers and the 1.4 → 2.0 upgrade tested in CI on four platforms. Released as v2.0.0 (task S-24) |
-| 10 | Route map: each message's path through the repeaters on a map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md)) | Planned: tasks R-01 … R-12 |
-| 11 | Radio bridge: a small program next to the radio, so the API can run elsewhere ([BRIDGE-PLAN.md](BRIDGE-PLAN.md)) | Planned: tasks B-01 … B-11 |
+| 10 | Route map: each message's path through the repeaters on a map ([ROUTE-MAP-PLAN.md](ROUTE-MAP-PLAN.md)) | 🔄 Released in v2.1.0; R-10 (checked on the owner's install) left |
+| 11 | Radio bridge: a small program next to the radio, so the API can run elsewhere ([BRIDGE-PLAN.md](BRIDGE-PLAN.md)) | 🔄 B-01 … B-09 and B-11 done: the bridge, its link, installers on three systems (tested in CI as layout B) and the guide ([SETUP.md](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api)). Left: B-10, the hands-on test with the Heltec, after the owner's upgrade |
 | 12 | SQLite or MySQL, chosen in the settings, and a command to copy between them ([DATABASE-PLAN.md](DATABASE-PLAN.md)) | Planned: tasks D-01 … D-10 |
 | 13 | Kubernetes: the API and website in a cluster, the bridge at home | Planned: its own plan, after Phase 12 |
 

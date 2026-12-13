@@ -4,7 +4,8 @@ For Windows 10 and 11 (64-bit). No .NET install needed. Other systems: [Linux](i
 
 MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
 (the website for browsers and phones). You can start them by hand, or install them as two Windows services that start with
-the computer.
+the computer. A third, **MeshCore.Bridge** (the radio bridge), is only for a radio on another computer than the API: see
+[Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
 
 ## 1. Download and unpack
 
@@ -61,7 +62,7 @@ Restart `meshcore-api` after changing `api\appsettings.json`, and `meshcore-web`
 | Task | Command (Administrator PowerShell, in the unpacked folder) |
 |---|---|
 | A new website password for both | `.\service\install-windows-service.ps1 -NewWebsitePassword` |
-| Remove both services (settings and data stay) | `.\service\install-windows-service.ps1 -Uninstall` |
+| Remove the services (settings and data stay) | `.\service\install-windows-service.ps1 -Uninstall` |
 
 Don't run `start-platform.ps1` while the services run: they would compete for the radio and the ports.
 
@@ -69,6 +70,7 @@ Coming from 1.x? The installer brings its data over: see [Upgrade from 1.x](UPGR
 
 The API on one computer and the website on another? See
 [Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere) (`-Only api` and `-Only web`).
+The radio next to another computer than the API? See [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api) (`-BridgeAddress` and `-Only bridge`).
 
 ## 4. Update
 
@@ -88,6 +90,7 @@ and both `data` folders.
 | Data: messages, users, keys | `api\data` (back this up, see [backup](SETUP.md#back-up-and-move)) |
 | Data: website keys, certificate | `web\data` |
 | Logs | `api\data\logs`, `web\data\logs` |
+| The radio bridge (`-Only bridge`) | `bridge\MeshCore.Bridge.exe`, its settings in `bridge\appsettings.json` (radio, the API's address, the bridge password encrypted), logs in `bridge\data\logs`; status: `bridge\MeshCore.Bridge.exe --status` |
 
 The encryption keys in each `data\keys` folder are protected with Windows DPAPI for the account that runs that program. After a
 restore to another computer or account, users have to sign in again, phones need the new certificate, and the website password

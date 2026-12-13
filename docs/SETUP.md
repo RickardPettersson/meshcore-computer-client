@@ -17,6 +17,7 @@ First install it on your computer. Every package is self-contained: **no .NET in
 Download them from the [Releases page](https://github.com/RickardPettersson/meshcore-computer-client/releases).
 Coming from 1.x? Your data, users and the certificate phones trust come over: see [Upgrade from 1.x](UPGRADE-1X.md).
 Each guide covers downloading, starting it automatically, updating, where its files are, and problems specific to that system.
+The radio on another computer than the API? See [Radio bridge](#radio-bridge-the-radio-on-another-computer-than-the-api).
 This page covers everything that's the same everywhere.
 
 ## What you need
@@ -325,6 +326,216 @@ every start.
 | "The API refused the website password" | The two sides have different passwords: do [Change the password](#change-the-password). After 5 wrong tries in a minute, the API blocks the website's address for 5 minutes. |
 | The API won't start: "listens on the network over plain HTTP" | `Kestrel:Endpoints:Internal:Url` must start with `https://` when it isn't `127.0.0.1`. |
 | The website won't start: "plain HTTP to another computer" | `Web:ApiBaseUrl` must start with `https://`. |
+
+## Radio bridge: the radio on another computer than the API
+
+A third program, **MeshCore.Bridge** (*the radio bridge*), can hold the radio connection instead of the API. The bridge
+runs on a small computer next to the radio, for example a Raspberry Pi with a USB radio. It passes the radio's frames
+to the API, which runs elsewhere and keeps everything else: the messages, the users, the route map and the website's
+link. On one computer with the radio you don't need it: the API talks to the radio itself, as it always has.
+
+| Layout | Computers | Where the radio is set |
+|---|---|---|
+| **A. All in one** (the default) | API + website | the API: `MeshCore:Connection` |
+| **B. Bridge by the radio** | bridge · API + website | the bridge: `Bridge:Radio:Connection`; the API has `MeshCore:Connection` = `bridge` |
+| **C. Three computers** | bridge · API · website | as B, plus [Two computers](#two-computers-the-api-with-the-radio-the-website-elsewhere) for the website |
+| **D. All three on one computer** | bridge + API + website | for trying it: `start-platform.ps1 -Bridge` (below) |
+
+**The bridge dials out to the API; nothing listens next to the radio.** So there's no open port and no firewall rule on
+the bridge's computer:
+
+| Port | Program | Who may reach it |
+|---|---|---|
+| 5083 | the API's endpoint for the bridge | **only the bridge's computer**, over HTTPS |
+| — | the bridge | nothing: it only connects out, to the API and to the radio |
+
+How the link is protected, the same way as the website's:
+- **The bridge password.** Its own password, separate from the website password, so one leaking doesn't give away the
+  other. Both sides keep it encrypted. Carry it from one computer to the other by **typing or pasting it into the
+  prompt**, never by mail or chat.
+- **HTTPS with a pinned certificate.** Over the network port 5083 must use HTTPS, or the API refuses to start. The
+  bridge accepts the API's own certificate only (the same one as port 5082), by its **thumbprint**.
+- **The firewall.** Port 5083 is open only for the bridge computer's address.
+- **Wrong guesses:** 5 wrong passwords from one address in a minute block it for 5 minutes, recorded in the API's audit
+  log. Only one bridge can be linked at a time.
+- **Dangerous commands are refused at the bridge:** factory reset, and the private key's export and import, never reach
+  the radio, whatever the API asks. To allow one, list it in `Bridge:AllowCommands` on the bridge's computer
+  (`"FactoryReset"`, `"ExportPrivateKey"`, `"ImportPrivateKey"`) and restart the bridge.
+
+**When the link drops** (a cable, Wi-Fi, a restart), the API sees the radio go away, as if the radio's own connection
+had dropped, and reconnects by itself once the bridge is back. The bridge also retries on its own: after 1, 2, 5, 10,
+then every 30 seconds.
+
+Below, the API's computer is `192.168.1.20`, the bridge's is `192.168.1.40`, and the radio is at
+`192.168.1.212:5000` (or on USB). Use your own addresses, and give both computers fixed ones. First install the release
+package on each computer, following its install guide ([Windows](install-windows.md), [Linux](install-linux.md),
+[macOS](install-macos.md)). Packages after v2.1 have the bridge.
+
+### Try it on one computer (layout D)
+
+```powershell
+.\start-platform.ps1 -Simulator -Bridge
+```
+
+It starts all three programs. The bridge has the simulator (or the radio from `-Radio`), and the API takes it from the
+bridge, on this computer only (`127.0.0.1:5083`, no HTTPS needed). It sets the bridge password up by itself, as it
+does the website password. On Linux and macOS: `./start-platform.sh --simulator --bridge`. More in
+[RUN-LOCAL.md](RUN-LOCAL.md).
+
+### Windows (services)
+
+**1. On the API's computer**, in an Administrator PowerShell in the unzipped folder:
+
+```powershell
+.\service\install-windows-service.ps1 -BridgeAddress 192.168.1.40
+```
+
+It does the following:
+- installs `meshcore-api` and `meshcore-web` (or updates them), as usual;
+- makes the API take the radio through the bridge (`MeshCore:Connection` = `bridge`);
+- turns on the bridge endpoint, HTTPS on port 5083, and opens it in Windows Firewall for `192.168.1.40` only;
+- makes a bridge password.
+
+At the end it shows the command to run on the bridge's computer, with the API's thumbprint, and the bridge password.
+The password is shown **only this once**. Keep this window open. (Three computers: add `-Only api -WebsiteAddress …`
+as in [Two computers](#windows-services).)
+
+**2. On the bridge's computer**, in an Administrator PowerShell in the unzipped folder, run the command it showed, with
+your radio:
+
+```powershell
+.\service\install-windows-service.ps1 -Only bridge -ApiUrl wss://192.168.1.20:5083 -ApiThumbprint 3F9A… -Radio COM11
+```
+
+It asks for the bridge password: paste it (nothing shows) and press Enter. It installs only `meshcore-bridge`, under
+its own account, and shows the bridge's status. `-Radio` takes the same values as the API's setting, plus `auto` for a
+USB radio found by itself.
+
+### Linux (.deb)
+
+The `.deb` installs the bridge too, as the `meshcore-bridge` service, off until you set it up.
+
+**1. On the API's computer:**
+
+```bash
+sudo /opt/meshcore-computer-client/configure-services.sh bridge-password
+```
+
+It turns on the bridge endpoint (`https://0.0.0.0:5083`), makes the API take the radio through the bridge, and shows
+the bridge password once, with the API's thumbprint. Then it restarts `meshcore-api`. Keep the terminal open. Open 5083
+for the bridge's computer only, for example with `ufw`:
+
+```bash
+sudo ufw allow from 192.168.1.40 to any port 5083 proto tcp
+```
+
+**2. On the bridge's computer.** Turn the API and the website off (the bridge is all this computer runs):
+
+```bash
+sudo systemctl disable --now meshcore-web meshcore-api
+```
+
+Set your radio as `Bridge:Radio:Connection` in `/etc/meshcore-computer-client/bridge/appsettings.json` (`auto` finds a
+USB radio by itself):
+
+```bash
+sudo nano /etc/meshcore-computer-client/bridge/appsettings.json
+```
+
+Give the bridge the API's address, the thumbprint and the password:
+
+```bash
+sudo /opt/meshcore-computer-client/configure-services.sh bridge-api-password --api-url wss://192.168.1.20:5083 --thumbprint 3F9A… --check
+```
+
+It asks for the password: paste it and press Enter. `--check` asks the API whether it's right. Then the command turns
+`meshcore-bridge` on and starts it.
+
+### macOS
+
+**On the API's Mac** (it runs the programs from the unpacked folder, see [install-macos.md](install-macos.md)):
+
+```bash
+./service/install-macos-service.sh --remote-bridge
+```
+
+It does the same as the Linux `bridge-password` step and shows the password and thumbprint once. **On the bridge's
+Mac**, in its unpacked folder:
+
+```bash
+./service/install-macos-service.sh --only bridge --api-url wss://192.168.1.20:5083 --api-thumbprint 3F9A… --radio /dev/cu.usbmodem1101
+```
+
+It asks for the password and adds only the `meshcore-bridge` LaunchAgent. macOS's firewall can't allow a port for one
+address only: use your router or another firewall.
+
+### By hand (console apps, or a mix)
+
+The programs' own commands do the same, run as the user that runs the program.
+
+On the API's computer:
+1. Make the password and turn the endpoint on: `./api/MeshCore.Api bridge-password --endpoint https://0.0.0.0:5083`.
+   It shows the password and the thumbprint. (Without `--endpoint`, set `Kestrel:Endpoints:Bridge:Url` and
+   `MeshCore:Connection` = `bridge` in `api/appsettings.json` yourself.)
+2. Start or restart the API.
+
+On the bridge's computer:
+1. Set `Bridge:Radio:Connection` in `bridge/appsettings.json`.
+2. Give it the rest: `./bridge/MeshCore.Bridge api-password --api-url wss://192.168.1.20:5083 --thumbprint <thumbprint> --check`.
+3. Start `./bridge/MeshCore.Bridge`. It shows the link and the radio in its window.
+
+The two sides can be on different systems: the Windows installer also shows the Linux command for the bridge.
+
+### The bridge's settings
+
+`bridge/appsettings.json` (on Linux `/etc/meshcore-computer-client/bridge/appsettings.json`):
+
+| Setting | What it does |
+|---|---|
+| `Bridge:Radio:Connection` | The radio: `auto` (USB, found by itself), `COM11`, `/dev/ttyACM0`, `192.168.1.212:5000`, or `simulator`. |
+| `Bridge:ApiUrl` | The API: `wss://<its address>:5083`. Plain `ws://` only to `127.0.0.1`. |
+| `Bridge:Api:Password` | The bridge password, stored encrypted by `MeshCore.Bridge api-password`. |
+| `Bridge:Api:CertificateThumbprint` | The API certificate's SHA-256 thumbprint, for `wss://`. |
+| `Bridge:Name` | Shown on the API's Device page. Empty: the computer's name. |
+| `Bridge:AllowCommands` | Dangerous commands passed to the radio anyway. Empty (the default): all refused. |
+
+### Is it working?
+
+- **The website's Device page** shows *Radio bridge*: its name, version, address, its radio, and the round trip of the
+  link. "Not linked" means no bridge is connected.
+- **The bridge:** `MeshCore.Bridge --status` (on Linux, as root: `systemctl status meshcore-bridge`) shows the link, the
+  radio and the last error. Its logs are in its data folder (`bridge/data/logs`; on Linux `journalctl -u meshcore-bridge`).
+- **The API:** `curl http://127.0.0.1:5081/healthz` on its computer shows `"bridge":"Linked"`.
+
+### Change the password or the thumbprint
+
+Do the two steps again, the API's computer first:
+- **Windows:** `-NewBridgePassword` on the API's computer, then on the bridge's computer the `-Only bridge …` command it
+  shows.
+- **Linux:** `configure-services.sh bridge-password` on the API's computer, then `configure-services.sh
+  bridge-api-password --api-url … --thumbprint … --check` on the bridge's.
+- **macOS:** `--new-bridge-password` on the API's Mac, then `--only bridge …` on the bridge's.
+
+The thumbprint changes in the same cases as for the website (see [Names and the certificate](#names-and-the-certificate)).
+`MeshCore.Api bridge-password --thumbprint` shows the current one.
+
+### Bridge problems
+
+| The bridge says | Check |
+|---|---|
+| "The API refused the bridge password (401)" | The two sides have different passwords: do [Change the password](#change-the-password-or-the-thumbprint). |
+| "The API is blocking this address after wrong passwords (429)" | Wait 5 minutes, after fixing the password. |
+| "The API has no bridge password yet (503)" | Make one on the API's computer, then restart the API. |
+| "The API has no bridge endpoint at … (404)" | The API isn't set up for a bridge: step 1 on the API's computer. |
+| "The API already has a bridge connected (409)" | Another bridge is linked; only one at a time. |
+| "Can't reach the API" or "No answer" | Is the API running? Is `Bridge:ApiUrl` right? Is 5083 open for the bridge's address? Test from the bridge's computer: `curl -k https://192.168.1.20:5083/bridge/v1/link` (Windows: `curl.exe`) should answer "Bridge password required". |
+| It names the API's certificate thumbprint | The pinned thumbprint doesn't match, so the bridge sent nothing. Give it the API's current one. |
+
+| The API or the website says | Check |
+|---|---|
+| "No radio bridge is connected" | Start the bridge, and see its status or log for why it doesn't link. |
+| "… is turned off at the radio bridge" | A refused dangerous command: see `Bridge:AllowCommands` above. |
+| The API won't start: "Kestrel:Endpoints:Bridge:Url is … listens on the network over plain HTTP" | `Kestrel:Endpoints:Bridge:Url` must start with `https://` when it isn't `127.0.0.1`. |
 
 ## Back up and move
 
