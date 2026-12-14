@@ -317,7 +317,7 @@ function Test-LinuxDatabase([string] $package) {
         $script:lastTry = ""
         try {
             Wait-Until "MySQL takes the meshcore user's connections" 180 {
-                $script:lastTry = (docker exec $container mysql -h127.0.0.1 -umeshcore "-p$dbPassword" -e "SELECT 1" meshcore 2>&1) -join "`n"
+                $script:lastTry = (docker exec $container mysql "--host=127.0.0.1" "--user=meshcore" "-p$dbPassword" -e "SELECT 1" meshcore 2>&1) -join "`n"
                 $LASTEXITCODE -eq 0
             }
         } catch {
@@ -343,7 +343,7 @@ function Test-LinuxDatabase([string] $package) {
         Assert-ApiLog $since 'Database: MySQL 8\.4\.\d+ \(127\.0\.0\.1:3307, database meshcore, user meshcore\), up to date' "it uses MySQL"
         Assert-LinuxServices
         Test-Running "Sign in" $linuxLogs
-        $tables = docker exec $container mysql -h127.0.0.1 -umeshcore "-p$dbPassword" -N -e "SELECT COUNT(*) FROM __EFMigrationsHistory" meshcore 2>$nowhere
+        $tables = docker exec $container mysql "--host=127.0.0.1" "--user=meshcore" "-p$dbPassword" -N -e "SELECT COUNT(*) FROM __EFMigrationsHistory" meshcore 2>$nowhere
         if ([int]"$tables" -lt 1) { throw "Install test failed: MySQL has no schema after the copy" }
         # The self-check, as the service's user (it decrypts the password with the service's keys).
         $check = (sudo sh -c "cd /etc/$package/api && runuser -u meshcore-api -- env HOME=/var/lib/$package/api DOTNET_ENVIRONMENT=Production DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/$package/api/.net /opt/$package/api/MeshCore.Api --self-check --MeshCore:DataDirectory=/var/lib/$package/api") -join "`n"
