@@ -192,7 +192,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 | Task | What | Done when |
 |---|---|---|
 | K-01 ✅ (`c0bf14d`) | Users in the database, with the automatic move and `migrate-database` copying them | Tests on SQLite and MySQL; install tests sign in after the update |
-| K-02 | The sign-in keys in the database, and the website's through the API; optional certificate protection (the settings' keys and the internal certificate stay files, §2) | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
+| K-02 ✅ (`39a1634`) | The sign-in keys in the database, and the website's through the API; optional certificate protection (the settings' keys and the internal certificate stay files, §2) | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
 | K-03 | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
 | K-04 | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
 | K-05 | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
@@ -241,3 +241,32 @@ and more than one API replica (not possible with one radio link).
 - By hand: on a scratch copy of the owner's API data (a consistent read-only copy of the database and the users file,
   deleted afterwards), the new API moved 1 user, kept the file renamed and brought the database up to date. The token
   key was replaced, as expected, because the keys folder wasn't copied.
+
+**K-02** (`39a1634`): the sign-in keys in the database, the website's through the API.
+- New table `KeyRings` (ring, name, XML), one ring per program (`api`, `web`), migration `KeysInDatabase` for SQLite and
+  MySQL. The XML column is `longtext` on MySQL: a `varchar(16384)` in utf8mb4 is over MySQL's row limit. Elements are
+  only added, never replaced. `migrate-database` doesn't copy them (§2).
+- **Changed from the plan:** the `keys` folders stay. The passwords in the settings files are decrypted before the
+  database can be reached (the database's password is one of them), and the internal and LAN certificates are needed
+  when Kestrel starts, so those keep the folder's key ring. The folders aren't renamed; nothing is written there in a
+  cluster. The sign-in keys (the token-signing key's protection, cookies, form tokens) are what moved.
+- The API's ring: `DatabaseKeyRepository`. On start, when its ring is empty, the key files are copied in before the
+  users move, so the old token key still opens. The website's ring: `ApiKeyRepository` over
+  `/api/v1/website/keys` (the website password only; a signed-in Admin gets 403), with its own HTTP client without the
+  user's token. It sends its old key files the first time it needs a key, and retries the rest if the API goes away
+  part way. While the API can't be reached it throws "API unreachable", so pages say so and retry.
+- `MeshCore:KeyCertificate`: an RSA `.pfx` (`Path`, `Password`) or PEM certificate and key (`Path`, `KeyPath`, as in a
+  Kubernetes TLS Secret) encrypts new keys; DPAPI on Windows otherwise, plain elsewhere, as before. A certificate that
+  can't be used stops the start with its reason.
+- Data Protection's start-up preload is left out in both programs (`WithoutKeyPreload`, called just before `Build()`,
+  because cookies and form tokens add it back). Starting the website before the API logged a long error otherwise.
+- Tests: 13 new (the table, a new start reading the same keys, the folder copied once, the certificate as `.pfx` and
+  PEM, DPAPI on Windows, bad certificates, the endpoint's access rules, the API with no key folder, no preload, a
+  second website accepting the first one's sign-in with neither keeping key files, the website's folder sent to the
+  API, the API down and back). 715 tests pass.
+- Install test: on Linux (PC and ARM), a token from 2.3.0 still works after the update, and the log says the keys were
+  copied. CI #136: every job green except macOS, which GitHub cancelled again for lack of a runner.
+- By hand: on a scratch copy of the owner's API data, this time with its keys folder (deleted afterwards, with two
+  older copies left in the scratch folder), the API copied 1 key and moved 1 user with no token-key warning, so the
+  old token key still opened. A website started first with an empty data folder logged only its usual "retrying",
+  then served the sign-in page with its key in the API's database and no `keys` folder of its own.
