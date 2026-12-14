@@ -80,6 +80,9 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
 {
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "mcc-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>The MySQL database this app uses with <c>MESHCORE_TEST_MYSQL</c> set (else SQLite in the data folder).</summary>
+    private (string ConnectionString, string? Password)? _mysql;
+
     /// <summary>The program's data folder (database, keys, logs), deleted with the factory.</summary>
     internal string DataDirectory => _dataDir;
 
@@ -120,6 +123,17 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
         builder.UseSetting("BatteryLog:Enabled", "false"); // tests run checks themselves (BatteryLogService.RunOnceAsync)
         builder.UseSetting("BatteryLog:DelayBetweenDevices", "00:00:00");
         builder.UseSetting("Api:Website:Password", ApiFactory.WebsitePassword); // the same as WebOnlyFactory's (S-13)
+        // On MySQL when the environment says so, unless the test chooses the database itself.
+        if (TestMySql.Enabled && !Settings.Any(s => s.Key.StartsWith("Database:", StringComparison.Ordinal) || s.Key.StartsWith("ConnectionStrings:", StringComparison.Ordinal)))
+        {
+            _mysql ??= TestMySql.NewDatabase();
+            builder.UseSetting("Database:Provider", "MySql");
+            builder.UseSetting("Database:ConnectionString", _mysql.Value.ConnectionString);
+            if (_mysql.Value.Password is { } password)
+            {
+                builder.UseSetting("Database:Password", password);
+            }
+        }
         foreach (var (key, value) in Settings)
         {
             builder.UseSetting(key, value);
@@ -193,6 +207,10 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
             bridge.Result.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
         base.Dispose(disposing);
+        if (_mysql is { } mysql)
+        {
+            TestMySql.Drop(mysql.ConnectionString, mysql.Password);
+        }
         try
         {
             Directory.Delete(_dataDir, recursive: true);

@@ -33,7 +33,7 @@ public sealed class DatabaseProjectsTests
     [Fact]
     public async Task Sqlite_keeps_its_migration_ids_and_matches_the_model()
     {
-        await using var db = await TestDb.CreateAsync();
+        await using var db = await TestDb.CreateSqliteAsync();
         await using var ctx = db.CreateDbContext();
 
         Assert.Equal(SqliteMigrations, ctx.Database.GetMigrations());
