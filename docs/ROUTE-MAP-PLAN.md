@@ -341,6 +341,7 @@ only, no message text or positions:
   30-second wait, private and disabled sends); the API test follows a sent message's 3 repeats and the live event;
   a website test opens the page. All 634 tests pass. Checked in the browser against the simulator.
 - Not yet seen with the Heltec: a real repeat of a message sent from the app.
+- **Released in v2.2.2** (2026-12-13, release run #25, tag on `6b8dd11`): all 7 packages with checksums.
 
 **R-12** (`6e77eb6`): positions from overheard adverts.
 - `AdvertPayload` reads an advert's payload the way the firmware does (`Mesh::onRecvPacket`, `AdvertDataParser`):
@@ -357,7 +358,7 @@ only, no message text or positions:
   route, certain, at its genuine position. All 644 tests pass.
 - Not yet seen with the Heltec. With the radio's auto-add on, as on the owner's install, every advertising node is a
   contact already, so R-12 changes nothing there; it helps with manual add on, or when the contact list is full.
-- **Released in v2.2.2** (2026-12-13, release run #25, tag on `6b8dd11`): all 7 packages with checksums.
+- **Released in v2.3.0** (2026-12-14, release run #26, tag on `ce732fd`): all 7 packages with checksums.
 
 **R-11** (`77b509b`):
 - SETUP has a **Route map** section: what the route button and **Route on map** show, how the app knows, shared

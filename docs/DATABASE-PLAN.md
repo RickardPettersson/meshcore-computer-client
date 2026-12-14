@@ -343,3 +343,6 @@ skipped for now (decided 2026-12-14). Question 4 (which MySQL server) stays open
   §7 (the `Database` section) are updated, and README and the install guides link the guide. Every relative link and
   anchor in these files was checked.
 
+**Released in v2.3.0** (2026-12-14, release run #26, tag on `ce732fd`, CI #130 green in every job): D-01 to D-07 and
+D-09, with R-12. All 7 packages with checksums; the release text is `docs/release-notes/v2.3.0.md`.
+
