@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-06 done · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-07 done · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -159,7 +159,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 | D-04 ✅ (`4158394`, `75ccc4f`) | Tests on both providers, and D-03's live check: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
 | D-05 ✅ (`be60cd1`) | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
 | D-06 ✅ (`f657042`) | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
-| D-07 | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
+| D-07 ✅ (`f9738e6`) | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
 | D-08 | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
 | D-09 | Docs: `DATABASE.md`, SETUP settings, PLAN §2 and §7, STATUS | — |
 | D-10 *(later)* | SQL Server: `MeshCore.Data.SqlServer`, `IDENTITY_INSERT` in the copy, `uint` mapped to `bigint` | Same tests as D-04 against SQL Server |
@@ -298,4 +298,30 @@ development PC; the owner chose to skip it): that check moves to D-04's CI MySQL
   tests pass; CI #120 green (`mysql` included).
 - Checked in the simulator (scratch folders, loopback ports, deleted afterwards): the Device page shows
   "SQLite 3.54.0 (…\api-data\meshcore.db)" to the Admin.
+
+**D-07** (`f9738e6`, fixes `6c20978`, `bc1663f`, `54d6e05`): the database move in the service scripts.
+- **Linux:** `configure-services.sh migrate-database --to <Sqlite|MySql> [--connection "…"] [--password-stdin]` (and the
+  command's other options). It stops `meshcore-api` and runs the copy as the `meshcore-api` user, with `--switch` into
+  `/etc/meshcore-computer-client/api/appsettings.Local.json` (`meshcore-api`, mode 600). Then it starts the service
+  again: on the copy, or on its old database when the copy didn't work. A password is asked for, hidden, when standard
+  input is a terminal, and handed on through a pipe.
+- **`--switch` now encrypts the password** with the keys of the user it runs as. As the API's user those are the API's
+  keys; the running Linux service can't write its settings, so it couldn't encrypt the password itself. It also blanks
+  `ConnectionStrings:Mesh` in the file it writes, when another settings file sets it. With `--from`, the settings' own
+  password is left alone (on Windows it's the service's, which Administrator can't decrypt).
+- **Windows:** `install-windows-service.ps1 -MigrateDatabase <Sqlite|MySql> [-DatabaseConnection "…"] [-ReplaceDatabase]`.
+  It stops the services and runs the copy as Administrator with `--from` (the current MySQL password is asked for,
+  hidden). It writes the three settings, with the new password plain and the file readable only by Administrators,
+  SYSTEM and the service, then starts the services again and waits (60 s) until the API has encrypted the password with
+  its own keys, as with the website password.
+- **Install tests in CI:**
+  - On linux-x64, the `.deb`'s API service moves to MySQL 8.4 in a throwaway container: copied and checked, the password
+    encrypted and not in the file in plain text, the API's log, the self-check as `meshcore-api`, the website. Then it
+    moves back to SQLite (`--force --force`, the old file kept).
+  - On Windows, the services move to another SQLite file and back.
+  - Green in CI #125 (macOS wasn't run: GitHub had no macOS runner free; it passed in #123 and #124 with these changes).
+- **Fixes along the way:**
+  - A service that isn't installed (the bridge) was read under strict mode.
+  - PowerShell splits an unquoted `-h127.0.0.1` at the dot, so the `mysql` client in the test got wrong arguments.
+- **Tests:** 2 new ones (`--switch` blanks `ConnectionStrings:Mesh` set in another file; `--from` leaves alone a password this user can't decrypt), and the `--switch` test now checks the password is encrypted. All 692 tests pass.
 
