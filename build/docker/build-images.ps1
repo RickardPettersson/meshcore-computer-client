@@ -145,7 +145,16 @@ try {
     foreach ($name in $api, $web) {
         Write-Host "--- docker logs $name"
         docker logs --tail 60 $name 2>&1 | Out-Host
+        if ($env:GITHUB_ACTIONS) {
+            # Also as an annotation, readable without signing in. Each line shortened; no secrets are logged.
+            $state = (docker inspect --format "{{.State.Status}} exit={{.State.ExitCode}}" $name 2>&1) -join " "
+            $tail = @(docker logs --tail 25 $name 2>&1 | ForEach-Object { "$_".Substring(0, [Math]::Min(300, "$_".Length)) })
+            $text = (@("state: $state") + $tail) -join "`n"
+            $text = $text.Replace("%", "%25").Replace("`r", "%0D").Replace("`n", "%0A")
+            Write-Host "::error title=docker logs $name::$text"
+        }
     }
+    $global:LASTEXITCODE = 0
     throw
 } finally {
     Remove-TestContainers
