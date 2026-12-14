@@ -25,6 +25,17 @@ public sealed class AuthTables(IDbContextFactory<MeshDbContext> contextFactory)
     public async Task SaveAsync(AuthRows rows, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        // MySQL retries dropped connections: the whole transaction is one retriable unit, with a new context each try.
+        await using var first = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await first.Database.CreateExecutionStrategy().ExecuteAsync(rows, async (_, state, ct) =>
+        {
+            await SaveOnceAsync(state, ct).ConfigureAwait(false);
+            return true;
+        }, verifySucceeded: null, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task SaveOnceAsync(AuthRows rows, CancellationToken cancellationToken)
+    {
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
