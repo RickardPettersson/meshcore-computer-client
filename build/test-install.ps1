@@ -314,9 +314,17 @@ function Test-LinuxDatabase([string] $package) {
                 -e MYSQL_USER=meshcore -e "MYSQL_PASSWORD=$dbPassword" mysql:8.4 | Out-Null
         }
         # Over TCP: the image's first, set-up server listens on its socket only.
-        Wait-Until "MySQL takes the meshcore user's connections" 180 {
-            docker exec $container mysql -h127.0.0.1 -umeshcore "-p$dbPassword" -e "SELECT 1" meshcore 2>$nowhere | Out-Null
-            $LASTEXITCODE -eq 0
+        $script:lastTry = ""
+        try {
+            Wait-Until "MySQL takes the meshcore user's connections" 180 {
+                $script:lastTry = (docker exec $container mysql -h127.0.0.1 -umeshcore "-p$dbPassword" -e "SELECT 1" meshcore 2>&1) -join "`n"
+                $LASTEXITCODE -eq 0
+            }
+        } catch {
+            Write-Host "    Last try: $($script:lastTry)"
+            docker ps -a | Out-Host
+            docker logs --tail 40 $container 2>&1 | Out-Host
+            throw
         }
         $global:LASTEXITCODE = 0
 

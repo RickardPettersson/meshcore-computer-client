@@ -228,7 +228,7 @@ if ($MigrateDatabase) {
         $lines += (& $plain $CurrentDatabasePassword)
     }
 
-    $wasRunning = @($services | Where-Object { (Get-Service -Name $_.Name -ErrorAction SilentlyContinue).Status -eq "Running" })
+    $wasRunning = @($services | Where-Object { $service = Get-Service -Name $_.Name -ErrorAction SilentlyContinue; $service -and $service.Status -eq "Running" })
     Stop-MeshCoreServices # the website too: it depends on the API
     Push-Location $apiFolder
     try {
