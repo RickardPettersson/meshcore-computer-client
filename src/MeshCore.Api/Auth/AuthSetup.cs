@@ -16,6 +16,7 @@ public static partial class AuthSetup
         services.AddSingleton<DatabaseUserStore>(); // the users in the database (K-01); the old file moves in on start
         services.AddSingleton<IUserStore>(sp => sp.GetRequiredService<DatabaseUserStore>());
         services.AddSingleton<UserService>();
+        services.AddSingleton<SetupCode>(); // the first Admin needs it in container mode (K-03)
         services.AddSingleton<JwtKeyProvider>();
         services.AddSingleton<TokenService>();
 

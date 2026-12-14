@@ -109,7 +109,19 @@ public static class ApiServer
                 }
                 if (await app.Services.GetRequiredService<UserService>().IsSetupRequiredAsync(stopping))
                 {
-                    ApiServerLog.NoUsers(app.Logger);
+                    var code = app.Services.GetRequiredService<SetupCode>();
+                    if (code.Closed)
+                    {
+                        ApiServerLog.NoUsersSetupClosed(app.Logger);
+                    }
+                    else if (code.Required)
+                    {
+                        ApiServerLog.NoUsersWithCode(app.Logger);
+                    }
+                    else
+                    {
+                        ApiServerLog.NoUsers(app.Logger);
+                    }
                 }
             });
     }
@@ -143,6 +155,12 @@ internal static partial class ApiServerLog
 {
     [LoggerMessage(Level = LogLevel.Warning, Message = "No users yet. Create the first Admin on the website, or with POST /api/v1/auth/setup.")]
     public static partial void NoUsers(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No users yet. Create the first Admin on the website with the setup code (MeshCore__SetupCode).")]
+    public static partial void NoUsersWithCode(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No users yet, and setup is closed: container mode needs a setup code for the first Admin. Set MeshCore__SetupCode (from a Kubernetes Secret) and restart.")]
+    public static partial void NoUsersSetupClosed(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The stored token-signing key was made with other encryption keys (a database copied from another computer) and was replaced: everyone signs in again.")]
     public static partial void TokenKeyReplaced(ILogger logger);

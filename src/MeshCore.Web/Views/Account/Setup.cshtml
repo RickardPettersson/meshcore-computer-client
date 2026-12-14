@@ -7,6 +7,16 @@
         <p class="text-body-secondary">Create the first account. It becomes the <strong>Admin</strong>, who can add other users later.</p>
     </div>
     <div class="card shadow-sm"><div class="card-body p-4">
+        @if (Model.Closed)
+        {
+            <div class="alert alert-warning mb-0" role="alert">
+                <p><strong>Setup is closed.</strong> On this server the first Admin needs a setup code, and none is set.</p>
+                <p class="mb-0">Set <code>MeshCore__SetupCode</code> on the API (from a Kubernetes Secret, see
+                   <code>docs/KUBERNETES.md</code>), restart it, and open this page again.</p>
+            </div>
+        }
+        else
+        {
         <form asp-action="Setup" method="post" novalidate>
             <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
             <div class="mb-3">
@@ -25,8 +35,18 @@
                 <input asp-for="ConfirmPassword" class="form-control" autocomplete="new-password">
                 <span asp-validation-for="ConfirmPassword" class="invalid-feedback d-block"></span>
             </div>
+            @if (Model.CodeRequired)
+            {
+                <div class="mb-4">
+                    <label asp-for="SetupCode" class="form-label"></label>
+                    <input asp-for="SetupCode" class="form-control" autocomplete="off" aria-describedby="code-help">
+                    <div id="code-help" class="form-text">The setup code given to the server (<code>MeshCore__SetupCode</code>).</div>
+                    <span asp-validation-for="SetupCode" class="invalid-feedback d-block"></span>
+                </div>
+            }
             <button type="submit" class="btn btn-primary w-100 py-2">Create Admin account</button>
         </form>
+        }
     </div></div>
     <p class="small text-body-secondary text-center mt-3">The password is stored only as a one-way hash.</p>
 </div>

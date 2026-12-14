@@ -332,7 +332,8 @@ public static partial class WebSetup
         {
             return $"Web:ApiBaseUrl isn't an http:// or https:// address: {url}";
         }
-        if (api.Scheme == "http" && !api.IsLoopback)
+        // In container mode plain HTTP stays on the cluster network, where a NetworkPolicy lets only the website in (K-03).
+        if (api.Scheme == "http" && !api.IsLoopback && !ContainerMode.IsOn(configuration))
         {
             return $"Web:ApiBaseUrl is {url}: plain HTTP to another computer would send the website password readably. "
                    + "Use https:// (the API's own certificate, pinned with Web:Api:CertificateThumbprint). See docs/WEBSITE-PASSWORD.md.";

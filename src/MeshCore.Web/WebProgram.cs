@@ -27,6 +27,15 @@ public sealed class WebProgram
         }
 
         var builder = WebApplication.CreateBuilder(HostingSetup.Options(args, SettingsLocation.Web)).AddLocalSettingsFile();
+        if (ContainerMode.IsOn(builder.Configuration))
+        {
+            // In a pod (K-03): plain HTTP on the pod's network; the ingress has the certificate. HTTPS on the LAN is off.
+            ContainerMode.AddDefaults(builder.Configuration, new Dictionary<string, string?>
+            {
+                ["Kestrel:Endpoints:Web:Url"] = $"http://0.0.0.0:{ContainerMode.Port}",
+                ["Web:Https:Enabled"] = "false",
+            });
+        }
         var dataDirectory = builder.DataDirectory("Web:DataDirectory");
         try
         {
@@ -57,6 +66,7 @@ public sealed class WebProgram
         {
             app.UseExceptionHandler("/Account/Error");
         }
+        app.UseMeshCoreForwardedHeaders(); // container mode: the browser's address and https from the ingress
         app.UseStatusCodePagesWithReExecute("/Account/Status/{0}");
         app.UseMeshCoreSecurityHeaders();
         app.UseMeshCoreApiUnreachablePage(); // the API program is down or starting: say so and retry, don't fail
@@ -75,6 +85,8 @@ public sealed class WebProgram
         app.UseAuthorization();
         app.UseRateLimiter();
 
+        // For the cluster's probes (K-03): the website runs. Not whether the API answers: a pod restart wouldn't fix that.
+        app.MapGet("/healthz", () => Results.Ok(new { State = "Running" })).AllowAnonymous();
         app.MapControllers();
         app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
         app.MapHub<LiveHub>(MeshHubNames.WebPath);

@@ -29,6 +29,20 @@ public static class AuditFile
                 formatProvider: System.Globalization.CultureInfo.InvariantCulture, outputTemplate: Template));
     }
 
+    /// <summary>
+    /// Container mode: the audit events on the console, each line marked <c>AUDIT</c> where the ordinary lines have
+    /// their level, so <c>kubectl logs … | grep AUDIT</c> or a log collector finds them.
+    /// </summary>
+    public static LoggerConfiguration WithAuditConsole(this LoggerConfiguration logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        return logger.WriteTo.Logger(audit => audit
+            .Filter.ByIncludingOnly(Matching.FromSource(Category))
+            .WriteTo.Console(restrictedToMinimumLevel: LogEventLevel.Information,
+                formatProvider: System.Globalization.CultureInfo.InvariantCulture,
+                outputTemplate: "{Timestamp:yyyy-MM-ddTHH:mm:ss.fffzzz} AUDIT {Message:lj}{NewLine}"));
+    }
+
     /// <summary>One event, from a command that runs without the host.</summary>
     public static void Write(string dataDirectory, string messageTemplate, params object?[] values)
     {

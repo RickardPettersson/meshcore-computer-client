@@ -9,7 +9,16 @@ namespace MeshCore.Contracts;
 
 // ---- Auth & users -------------------------------------------------------------
 
-public sealed record SetupStatusResponse(bool SetupRequired);
+/// <param name="SetupRequired">No users yet: the first one becomes the Admin.</param>
+/// <param name="SetupCodeRequired">Setup asks for the setup code (<c>MeshCore:SetupCode</c>), as in a cluster (K-03).</param>
+/// <param name="SetupClosed">Container mode without a setup code: nobody can make the first Admin until one is set.</param>
+public sealed record SetupStatusResponse(bool SetupRequired, bool SetupCodeRequired = false, bool SetupClosed = false);
+
+/// <summary>The first Admin. <paramref name="SetupCode"/> only when the API asks for one.</summary>
+public sealed record SetupRequest(
+    [Required, StringLength(CredentialRules.MaxUsernameLength)] string Username,
+    [Required, StringLength(CredentialRules.MaxPasswordLength)] string Password,
+    [StringLength(CredentialRules.MaxPasswordLength)] string? SetupCode = null);
 
 public sealed record CredentialsRequest(
     [Required, StringLength(CredentialRules.MaxUsernameLength)] string Username,

@@ -51,11 +51,16 @@ public static class EndpointBinding
         return configuration[InternalUrlKey] is { } url && url.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Why the API mustn't start with these endpoints, or null when they're fine.</summary>
+    /// <summary>
+    /// Why the API mustn't start with these endpoints, or null when they're fine. In container mode the website's and the
+    /// bridge's endpoints may use plain HTTP on the pod's network: the ingress has the certificate, and a NetworkPolicy
+    /// lets only the website and the ingress connect (KUBERNETES-PLAN §8).
+    /// </summary>
     public static string? Problem(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var localEnabled = LocalEnabled(configuration);
+        var container = ContainerMode.IsOn(configuration);
         foreach (var endpoint in configuration.GetSection("Kestrel:Endpoints").GetChildren())
         {
             var url = endpoint["Url"];
@@ -75,7 +80,7 @@ public static class EndpointBinding
             }
             if (isBridge)
             {
-                if (scheme == "http" && !IsLoopback(host))
+                if (scheme == "http" && !IsLoopback(host) && !container)
                 {
                     return $"{BridgeUrlKey} is {url}: that listens on the network over plain HTTP, which would send the "
                            + "bridge password readably. Use https:// there (the API makes its own certificate for it), or "
@@ -84,7 +89,7 @@ public static class EndpointBinding
             }
             else if (isInternal)
             {
-                if (scheme == "http" && !IsLoopback(host))
+                if (scheme == "http" && !IsLoopback(host) && !container)
                 {
                     return $"{InternalUrlKey} is {url}: that listens on the network over plain HTTP, which would send the "
                            + "website password readably. Use https:// there (the API makes its own certificate for it), or "

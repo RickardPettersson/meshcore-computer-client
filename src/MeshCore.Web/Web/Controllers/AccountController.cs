@@ -9,8 +9,15 @@ namespace MeshCore.Web.Controllers;
 public sealed class AccountController(MeshApiClient api, SetupGate gate) : WebController
 {
     [HttpGet, AllowAnonymous]
-    public async Task<IActionResult> Setup(CancellationToken ct) =>
-        await gate.IsSetupRequiredAsync(ct) ? View(new SetupViewModel()) : RedirectToAction(nameof(Login));
+    public async Task<IActionResult> Setup(CancellationToken ct)
+    {
+        if (!await gate.IsSetupRequiredAsync(ct))
+        {
+            return RedirectToAction(nameof(Login));
+        }
+        var status = await api.SetupStatusAsync(ct);
+        return View(new SetupViewModel { CodeRequired = status.SetupCodeRequired, Closed = status.SetupClosed });
+    }
 
     [HttpPost, AllowAnonymous, EnableRateLimiting(AuthPolicies.AuthRateLimit)]
     public async Task<IActionResult> Setup(SetupViewModel model, CancellationToken ct)
@@ -19,20 +26,27 @@ public sealed class AccountController(MeshApiClient api, SetupGate gate) : WebCo
         {
             return RedirectToAction(nameof(Login));
         }
-        if (!ModelState.IsValid)
+        var status = await api.SetupStatusAsync(ct);
+        model.CodeRequired = status.SetupCodeRequired;
+        model.Closed = status.SetupClosed;
+        if (model.CodeRequired && string.IsNullOrWhiteSpace(model.SetupCode))
+        {
+            ModelState.AddModelError(nameof(model.SetupCode), "Enter the setup code.");
+        }
+        if (!ModelState.IsValid || model.Closed)
         {
             return View(model);
         }
 
         try
         {
-            var token = await api.SetupAsync(model.Username, model.Password, ct);
+            var token = await api.SetupAsync(model.Username, model.Password, model.CodeRequired ? model.SetupCode : null, ct);
             gate.MarkDone();
             await WebSignIn.SignInAsync(HttpContext, token, persistent: false);
             Flash($"Welcome, {token.User.Username}! You're the Admin. Add other users under Settings → Users.");
             return RedirectToAction("Index", "Home");
         }
-        catch (ApiException ex) when (ex.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+        catch (ApiException ex) when (ex.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.Forbidden)
         {
             ModelState.AddModelError("", ex.Message);
             return View(model);

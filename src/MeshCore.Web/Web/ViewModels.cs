@@ -16,6 +16,17 @@ public sealed class SetupViewModel
     [Required, Compare(nameof(Password), ErrorMessage = "The passwords don't match.")]
     [DataType(DataType.Password), Display(Name = "Confirm password")]
     public string ConfirmPassword { get; set; } = "";
+
+    /// <summary>The API's <c>MeshCore:SetupCode</c>, when it asks for one (K-03).</summary>
+    [StringLength(CredentialRules.MaxPasswordLength)]
+    [DataType(DataType.Password), Display(Name = "Setup code")]
+    public string? SetupCode { get; set; }
+
+    /// <summary>Shown when the API asks for the setup code.</summary>
+    public bool CodeRequired { get; set; }
+
+    /// <summary>The API has no setup code in container mode: no form, only what to do.</summary>
+    public bool Closed { get; set; }
 }
 
 public sealed class LoginViewModel

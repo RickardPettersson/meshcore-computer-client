@@ -16,21 +16,33 @@ internal static class PrincipalExtensions
 [ApiController]
 [Route("api/v1/auth")]
 [Tags("Auth")]
-public sealed class AuthController(UserService users, TokenService tokens, TimeProvider time) : ControllerBase
+public sealed class AuthController(UserService users, TokenService tokens, TimeProvider time, SetupCode setupCode) : ControllerBase
 {
-    /// <summary>True until the first user (the Admin) has been created.</summary>
+    /// <summary>True until the first user (the Admin) has been created; and whether setup asks for the setup code.</summary>
     [HttpGet("setup-required")]
     [AllowAnonymous]
-    public async Task<SetupStatusResponse> SetupRequired(CancellationToken ct) => new(await users.IsSetupRequiredAsync(ct));
+    public async Task<SetupStatusResponse> SetupRequired(CancellationToken ct)
+    {
+        var required = await users.IsSetupRequiredAsync(ct);
+        return new(required, required && setupCode.Required, required && setupCode.Closed);
+    }
 
-    /// <summary>Creates the first user as Admin and signs them in. Only works once.</summary>
+    /// <summary>
+    /// Creates the first user as Admin and signs them in. Only works once. With <c>MeshCore:SetupCode</c> set (always in
+    /// container mode), only with that code.
+    /// </summary>
     [HttpPost("setup")]
     [AllowAnonymous]
     [EnableRateLimiting(AuthPolicies.AuthRateLimit)]
     [ProducesResponseType<TokenResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Setup(CredentialsRequest request, CancellationToken ct)
+    public async Task<IActionResult> Setup(SetupRequest request, CancellationToken ct)
     {
+        if (await users.IsSetupRequiredAsync(ct) && setupCode.Refusal(request.SetupCode, ClientAddress.Of(HttpContext)?.ToString()) is { } refused)
+        {
+            return Problem(statusCode: StatusCodes.Status403Forbidden, title: "Setup code", detail: refused);
+        }
         var user = await users.SetupAsync(request.Username, request.Password, ct);
         return CreatedAtAction(nameof(Me), Token(user));
     }

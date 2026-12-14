@@ -73,7 +73,10 @@ variable, e.g. `MeshCore__Connection=COM7` (two underscores).
 ## First steps
 
 1. Open **http://localhost:5080** (or **http://&lt;computer's IP&gt;:5080** from another device) and create the **Admin** account.
-   That only works while there are no users.
+   That only works while there are no users. If the API's settings have a setup code (`MeshCore:SetupCode`), the setup
+   page asks for it, so only someone who knows it can make the Admin. Worth setting when the website is reachable
+   before you've made the account; in a cluster it's required (container mode, see
+   [KUBERNETES-PLAN.md](KUBERNETES-PLAN.md#containers-settings-logs-health-k-03)).
 2. Under **Settings → Users**, add accounts for others. Each new user picks their own password at first sign-in.
 3. Under **Device → Node settings**, give your node a short name.
 

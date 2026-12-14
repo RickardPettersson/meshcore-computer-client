@@ -224,8 +224,9 @@ public static partial class EncryptedSettings
     /// <summary>
     /// For each of <paramref name="keys"/> that has a value: an <c>enc:v1:</c> value is decrypted for the program to use;
     /// a plain value is encrypted in the settings file it came from (or used as it is, with a note, when it came from
-    /// the command line or the environment, or the file can't be written). Call after all configuration sources are
-    /// added. Throws <see cref="SettingsException"/> when a value can't be decrypted.
+    /// the command line or the environment, or the file can't be written). In container mode (<see cref="ContainerMode"/>)
+    /// no file is written: a plain value is used as it is, wherever it came from (a Kubernetes Secret). Call after all
+    /// configuration sources are added. Throws <see cref="SettingsException"/> when a value can't be decrypted.
     /// </summary>
     public static EncryptedSettingsReport UseEncryptedSettings(this IHostApplicationBuilder builder, string dataDirectory, params string[] keys)
     {
@@ -260,11 +261,13 @@ public static partial class EncryptedSettings
                 continue;
             }
 
-            var file = SourceFile(configuration, key);
+            var file = ContainerMode.IsOn(configuration) ? null : SourceFile(configuration, key);
             if (file is null)
             {
                 report.Notes.Add((LogLevel.Information,
-                    $"{key} is set unencrypted outside the settings files (environment or command line); it is used as it is."));
+                    ContainerMode.IsOn(configuration)
+                        ? $"{key} is set unencrypted (container mode: from the environment, never written to a file); it is used as it is."
+                        : $"{key} is set unencrypted outside the settings files (environment or command line); it is used as it is."));
                 continue;
             }
             try

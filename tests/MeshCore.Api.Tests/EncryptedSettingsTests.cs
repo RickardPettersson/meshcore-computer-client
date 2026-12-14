@@ -180,6 +180,21 @@ public sealed class EncryptedSettingsTests : IDisposable
         Assert.Equal("from-local", Builder().Configuration["Web:Relay:Username"]);
     }
 
+    [Fact]
+    public void In_container_mode_a_plain_value_is_used_as_it_is_and_no_file_is_written()
+    {
+        var before = "{\n  \"Web\": {\n    \"Relay\": { \"Password\": \"" + Secret + "\" }\n  }\n}\n";
+        var settings = WriteSettings(before);
+
+        var builder = Builder("--MeshCore:Container=true");
+        var report = builder.UseEncryptedSettings(DataFolder, "Web:Relay:Password");
+
+        Assert.Equal(Secret, builder.Configuration["Web:Relay:Password"]);
+        Assert.Equal(before, File.ReadAllText(settings)); // the image's files are read-only, and Secrets aren't files
+        Assert.False(Directory.Exists(Path.Combine(DataFolder, "keys"))); // nothing encrypted, so no key ring made
+        Assert.Contains(report.Notes, n => n.Message.Contains("container mode", StringComparison.Ordinal));
+    }
+
     private string DataFolder => Path.Combine(folder, "data");
 
     private string WriteSettings(string json)

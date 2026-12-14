@@ -81,13 +81,22 @@ public static class HostingSetup
 
     /// <summary>
     /// The program's data folder (keys, logs, and for the API the database and users), from <paramref name="key"/>
-    /// (default <c>data</c>, next to appsettings.json), created if needed.
+    /// (default <c>data</c>, next to appsettings.json), created if needed. In container mode the image's files are
+    /// read-only and nothing needs the folder (the database is MySQL, the logs go to the console), so it's only made
+    /// when it can be: a volume mounted there works as on a computer.
     /// </summary>
     public static string DataDirectory(this WebApplicationBuilder builder, string key)
     {
         ArgumentNullException.ThrowIfNull(builder);
         var folder = Path.GetFullPath(builder.Configuration[key] ?? "data", builder.Environment.ContentRootPath);
-        Directory.CreateDirectory(folder);
+        try
+        {
+            Directory.CreateDirectory(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && ContainerMode.IsOn(builder.Configuration))
+        {
+            // A read-only file system in the pod: fine until something wants to write there, which then says so.
+        }
         return folder;
     }
 
@@ -153,37 +162,57 @@ public static class HostingSetup
             .Select(f => (Path.GetFileNameWithoutExtension(f), File.ReadAllText(f)))];
     }
 
-    /// <summary>Service support, log files, and (for the website) HTTPS on the LAN.</summary>
+    /// <summary>
+    /// Service support, log files, and (for the website) HTTPS on the LAN. In container mode (<see cref="ContainerMode"/>):
+    /// the console only, with the audit events marked <c>AUDIT</c>, no service integration and no HTTPS.
+    /// </summary>
     public static HttpsState AddMeshCoreHosting(this WebApplicationBuilder builder, string dataDirectory, bool websiteHttps = true)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        var container = ContainerMode.IsOn(builder.Configuration);
 
-        // Runs as a Windows service or systemd unit when started by one; does nothing otherwise.
-        builder.Host.UseWindowsService(o => o.ServiceName = ServiceName);
-        builder.Host.UseSystemd();
+        if (!container)
+        {
+            // Runs as a Windows service or systemd unit when started by one; does nothing otherwise.
+            builder.Host.UseWindowsService(o => o.ServiceName = ServiceName);
+            builder.Host.UseSystemd();
+        }
 
         // Console as before, plus daily log files kept for two weeks. Levels come from the "Serilog" section.
         var logFolder = Path.Combine(dataDirectory, "logs");
-        builder.Host.UseSerilog((context, services, logger) => logger
-            .ReadFrom.Configuration(context.Configuration)
-            .Enrich.FromLogContext()
-            .Enrich.With<LogRedaction>() // no token from a live-update address in any log (S-16)
-            .WriteTo.Console(outputTemplate: "{Timestamp:HH:mm:ss} {Level:u4} {SourceContext}: {Message:lj}{NewLine}{Exception}",
-                formatProvider: System.Globalization.CultureInfo.InvariantCulture)
-            .WriteTo.File(Path.Combine(logFolder, "meshcore-.log"),
-                rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: 14,
-                restrictedToMinimumLevel: LogEventLevel.Information,
-                formatProvider: System.Globalization.CultureInfo.InvariantCulture,
-                outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
-            .WithAuditFile(dataDirectory), // security events, also in their own file (AuditFile)
+        builder.Host.UseSerilog((context, services, logger) =>
+            {
+                logger.ReadFrom.Configuration(context.Configuration)
+                    .Enrich.FromLogContext()
+                    .Enrich.With<LogRedaction>(); // no token from a live-update address in any log (S-16)
+                if (container)
+                {
+                    // kubectl logs reads the console. Security events get their own marker, so a log collector can keep
+                    // them apart (and longer), as the audit file does on a computer.
+                    logger.WriteTo.Logger(main => main
+                            .Filter.ByExcluding(Serilog.Filters.Matching.FromSource(AuditFile.Category))
+                            .WriteTo.Console(outputTemplate: "{Timestamp:yyyy-MM-ddTHH:mm:ss.fffzzz} {Level:u4} {SourceContext}: {Message:lj}{NewLine}{Exception}",
+                                formatProvider: System.Globalization.CultureInfo.InvariantCulture))
+                        .WithAuditConsole();
+                    return;
+                }
+                logger.WriteTo.Console(outputTemplate: "{Timestamp:HH:mm:ss} {Level:u4} {SourceContext}: {Message:lj}{NewLine}{Exception}",
+                        formatProvider: System.Globalization.CultureInfo.InvariantCulture)
+                    .WriteTo.File(Path.Combine(logFolder, "meshcore-.log"),
+                        rollingInterval: RollingInterval.Day,
+                        retainedFileCountLimit: 14,
+                        restrictedToMinimumLevel: LogEventLevel.Information,
+                        formatProvider: System.Globalization.CultureInfo.InvariantCulture,
+                        outputTemplate: "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
+                    .WithAuditFile(dataDirectory); // security events, also in their own file (AuditFile)
+            },
             // This host's own logger, not the process-wide static one: several hosts in one process (the tests) would
             // otherwise write into each other's files.
             preserveStaticLogger: true);
 
         var https = builder.Configuration.GetSection(HttpsOptions.SectionName).Get<HttpsOptions>() ?? new HttpsOptions();
         HttpsCertificates? certificates = null;
-        if (!websiteHttps)
+        if (!websiteHttps || container)
         {
             https = new HttpsOptions { Enabled = false };
         }
@@ -229,6 +258,30 @@ public static class HostingSetup
         }
         await next();
     });
+
+    /// <summary>
+    /// Container mode only: the cluster's ingress connects, not the browser or the bridge, so the address it passes on
+    /// (<c>X-Forwarded-For</c>, the last one, which the ingress itself adds) and the scheme (<c>X-Forwarded-Proto</c>) are
+    /// used: for the sign-in limits, blocked addresses, the audit log, and cookies marked secure. Elsewhere nothing
+    /// changes, as there's no proxy in front.
+    /// </summary>
+    public static IApplicationBuilder UseMeshCoreForwardedHeaders(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        if (!ContainerMode.IsOn(app.ApplicationServices.GetRequiredService<IConfiguration>()))
+        {
+            return app;
+        }
+        var options = new ForwardedHeadersOptions
+        {
+            ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+            ForwardLimit = 1,
+        };
+        // The ingress's address isn't known in advance; the NetworkPolicy decides who may connect at all.
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        return app.UseForwardedHeaders(options);
+    }
 
     public static void LogHttps(this WebApplication app, HttpsState https)
     {

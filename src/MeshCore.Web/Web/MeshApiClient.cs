@@ -40,10 +40,13 @@ public sealed class MeshApiClient(HttpClient http)
     // ---- Auth (anonymous) -----------------------------------------------------
 
     public async Task<bool> IsSetupRequiredAsync(CancellationToken ct = default) =>
-        (await GetAsync<SetupStatusResponse>("auth/setup-required", ct)).SetupRequired;
+        (await SetupStatusAsync(ct)).SetupRequired;
 
-    public Task<TokenResponse> SetupAsync(string username, string password, CancellationToken ct = default) =>
-        PostAsync<TokenResponse>("auth/setup", new CredentialsRequest(username, password), ct);
+    public Task<SetupStatusResponse> SetupStatusAsync(CancellationToken ct = default) =>
+        GetAsync<SetupStatusResponse>("auth/setup-required", ct);
+
+    public Task<TokenResponse> SetupAsync(string username, string password, string? setupCode = null, CancellationToken ct = default) =>
+        PostAsync<TokenResponse>("auth/setup", new SetupRequest(username, password, setupCode), ct);
 
     public Task<TokenResponse> SignInAsync(string username, string password, CancellationToken ct = default) =>
         PostAsync<TokenResponse>("auth/token", new CredentialsRequest(username, password), ct);

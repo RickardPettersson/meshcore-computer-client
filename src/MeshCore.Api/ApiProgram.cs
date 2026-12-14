@@ -43,15 +43,29 @@ public sealed partial class ApiProgram
         }
 
         var builder = WebApplication.CreateBuilder(HostingSetup.Options(args, SettingsLocation.Api)).AddLocalSettingsFile();
+        if (ContainerMode.IsOn(builder.Configuration))
+        {
+            // In a pod (K-03): the website's endpoint on the pod's network; the scripts' endpoint stays on loopback, for
+            // kubectl port-forward. The environment can still change either.
+            ContainerMode.AddDefaults(builder.Configuration, new Dictionary<string, string?>
+            {
+                [EndpointBinding.InternalUrlKey] = $"http://0.0.0.0:{ContainerMode.Port}",
+            });
+        }
         var dataDirectory = builder.DataDirectory();
         try
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
             builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey, Bridge.BridgeLinkOptions.PasswordKey, DatabaseSettings.PasswordKey,
-                KeyCertificate.PasswordKey);
+                KeyCertificate.PasswordKey, Auth.SetupCode.Key);
             try
             {
-                _ = builder.Configuration.DatabaseSettings(dataDirectory); // checked here, so a wrong one stops the start with its message
+                var database = builder.Configuration.DatabaseSettings(dataDirectory); // checked here, so a wrong one stops the start with its message
+                if (database.Provider == DatabaseProvider.Sqlite && ContainerMode.IsOn(builder.Configuration) && !CanWrite(dataDirectory))
+                {
+                    throw new SettingsException($"Container mode with SQLite, but the data folder {dataDirectory} can't be written. "
+                        + "In a cluster use MySQL (Database__Provider=MySql, see docs/DATABASE.md), or mount a volume there.");
+                }
             }
             catch (DatabaseSettingsException ex)
             {
@@ -67,7 +81,9 @@ public sealed partial class ApiProgram
             if (string.Equals(builder.Configuration["MeshCore:Connection"]?.Trim(), BridgeRadioEndpoint.Name, StringComparison.OrdinalIgnoreCase)
                 && !EndpointBinding.BridgeEnabled(builder.Configuration))
             {
-                builder.Configuration[EndpointBinding.BridgeUrlKey] = EndpointBinding.DefaultBridgeUrl;
+                builder.Configuration[EndpointBinding.BridgeUrlKey] = ContainerMode.IsOn(builder.Configuration)
+                    ? $"http://0.0.0.0:{ContainerMode.BridgePort}" // the ingress sends /bridge/v1/link here
+                    : EndpointBinding.DefaultBridgeUrl;
             }
             // Scripts' port on this computer only; the website's port on the network only over HTTPS (S-15).
             if (EndpointBinding.Problem(builder.Configuration) is { } binding)
@@ -99,6 +115,7 @@ public sealed partial class ApiProgram
         }
         await app.PrepareMeshCoreApiServerAsync(dataDirectory);
 
+        app.UseMeshCoreForwardedHeaders(); // container mode: the bridge's and browsers' addresses from the ingress
         app.UseMeshCoreBridgeEndpoint(); // the radio bridge's port: its WebSocket only, with the bridge password
         app.UseNoStoreForAuth();
         app.UseExceptionHandler();
@@ -121,6 +138,21 @@ public sealed partial class ApiProgram
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The website's endpoint uses HTTPS with the API's own certificate, SHA-256 thumbprint {Thumbprint}{Note}")]
     private static partial void LogInternalCertificate(ILogger logger, string thumbprint, string note);
+
+    private static bool CanWrite(string folder)
+    {
+        try
+        {
+            var probe = Path.Combine(folder, $".write-check-{Guid.NewGuid():N}");
+            File.WriteAllBytes(probe, []);
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsApiPath(PathString path) =>
         path.StartsWithSegments("/api") || path.StartsWithSegments("/healthz")

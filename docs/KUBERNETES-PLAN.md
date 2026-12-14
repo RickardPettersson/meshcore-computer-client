@@ -80,13 +80,26 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
 
 - A container mode, set in the images (`MeshCore__Container=true`): logs only to the console, no log files, no Windows
   service or systemd integration, no LAN certificate, listening on `0.0.0.0:8080` inside the pod.
+  - **As built:** the API's website endpoint on `8080` and, with `MeshCore:Connection = bridge`, its bridge endpoint on
+    `8083` (the ingress sends `/bridge/v1/link` there), both plain HTTP, which only container mode allows. The scripts'
+    endpoint stays on `127.0.0.1:5081` (`kubectl port-forward` reaches it). The website on `8080`, HTTPS off. These
+    come right after the settings files, so environment variables still change them.
+  - Behind the ingress, both programs take the browser's or bridge's address and the scheme from `X-Forwarded-For` (the
+    last one) and `X-Forwarded-Proto`: sign-in limits and blocked addresses work per browser, and cookies are marked
+    secure. Only in container mode.
+  - The data folder is only made when it can be (read-only root file system). SQLite in container mode with nowhere to
+    write stops the start and says to use MySQL or mount a volume.
 - **The audit log** goes to the console too, with its own marker (`AUDIT`), so a log collector can keep it apart.
+  Every line has an ISO 8601 time with its offset.
 - **Passwords as plain environment variables** are accepted in container mode (they come from Secrets) and are never
   written back to a file.
 - The website gets `/healthz` (the API has it). Both answer the probes without signing in.
 - **The first Admin account:** today the first visitor to the website creates it. On a public host name anyone could get
   there first, so in container mode the setup page asks for a one-time setup code from a Secret
   (`MeshCore__SetupCode`). Without the code set, the setup page stays closed.
+  - **As built:** the code works outside container mode too: when it's set, setup asks for it. Wrong codes go to the
+    audit log, and the sign-in rate limit applies. `GET /api/v1/auth/setup-required` says whether a code is needed or
+    setup is closed; the API's start-up warning says the same.
 
 ## 3. Part B: container images
 
