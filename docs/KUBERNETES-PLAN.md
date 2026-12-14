@@ -181,7 +181,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 
 | Task | What | Done when |
 |---|---|---|
-| K-01 | Users in the database, with the automatic move and `migrate-database` copying them | Tests on SQLite and MySQL; install tests sign in after the update |
+| K-01 ✅ (`c0bf14d`) | Users in the database, with the automatic move and `migrate-database` copying them | Tests on SQLite and MySQL; install tests sign in after the update |
 | K-02 | The API's keys and internal certificate in the database, and the website's keys through the API; optional certificate protection | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
 | K-03 | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
 | K-04 | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
@@ -206,3 +206,28 @@ and more than one API replica (not possible with one radio link).
    NetworkPolicy that lets only the website in. Pinning stays for computer installs.
 
 5. **Bridge session resume** after a short network drop (BRIDGE-PLAN §8) comes **later**, not in this phase.
+
+## 9. Results
+
+**K-01** (`c0bf14d`, fix `4778176`): the users in the database.
+- New tables `Users` and `AuthValues` (the protected token-signing key), with a migration for SQLite and for MySQL
+  (`UsersInDatabase`). User names are unique ignoring case in the database too.
+- `DatabaseUserStore` replaces `JsonUserStore` (which now only reads the old file). It keeps the whole set in memory and
+  saves only the rows that changed, in one transaction, run inside MySQL's retry strategy (CI #133 found that MySQL
+  refuses a transaction started outside it).
+- **The move:** once the database is up to date on start (before the API answers), a users file is moved in when the
+  database has no users: stored, read back, compared, and the file renamed `appsettings.auth.json.moved-to-database`.
+  The file's token key comes along, so earlier sign-ins stay valid. A database that already has users leaves the file
+  alone, with a warning. A file that can't be read, or has a name twice, stops the start with its path.
+- A token key made with other encryption keys (a database copied from another computer) is replaced, with a warning:
+  everyone signs in again. `migrate-database` copies `Users` and `AuthValues`.
+- Tests: 10 new (the move, a second start, a file left alone, an earlier backup kept, a broken file, a name twice,
+  row-level saves, the case-insensitive name in the database, the replaced token key, the API moving the file on start
+  and its Admin signing in); the stored-password test reads the database; the copy test copies users. 702 tests pass.
+- Install tests: CI packages are now `2.4.0-ci.N`, so an update from 2.3.0 is an upgrade. On Linux (PC and ARM) the
+  2.3.0 `.deb`'s Admin signs in after updating to the new `.deb`, and the log says the users moved. The 1.4.0 upgrades
+  (Windows, Linux, macOS) check that the imported users file was moved in. CI #134: every job green except macOS, which
+  GitHub cancelled for lack of a runner (as in CI #125), so the macOS check hasn't run yet.
+- By hand: on a scratch copy of the owner's API data (a consistent read-only copy of the database and the users file,
+  deleted afterwards), the new API moved 1 user, kept the file renamed and brought the database up to date. The token
+  key was replaced, as expected, because the keys folder wasn't copied.
