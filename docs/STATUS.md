@@ -1,6 +1,6 @@
 # Project Status
 
-*Last updated: 2026-12-12 · All 9 phases done. **v2.0.0 is released**: the app is two programs, an API and a website.*
+*Last updated: 2026-12-14 · **v2.3.0** adds MySQL (Phase 12) and repeaters placed from their adverts (R-12). The app is two programs, an API and a website, and an optional radio bridge.*
 
 This page shows how far the project has come: what works today, what has been tested on real hardware,
 and what's next. The full design is in [PLAN.md](PLAN.md), and the protocol reference is in [PROTOCOL.md](PROTOCOL.md).

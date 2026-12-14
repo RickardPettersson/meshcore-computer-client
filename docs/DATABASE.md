@@ -207,7 +207,7 @@ Two ways:
 
 | What you see | What to do |
 |---|---|
-| The log says "Can't reach the database, MySQL (…)", the site says the API isn't available, `/healthz` shows `"database":"Unavailable"` | MySQL is down, or the address, user or password is wrong, or the user may not connect from this computer (`'meshcore'@'<address>'`). The log line has MySQL's own reason; the API keeps trying. |
+| The log says "Can't reach the database, MySQL (…)", the REST API answers 503, `/healthz` shows `"database":"Unavailable"` | MySQL is down, or the address, user or password is wrong, or the user may not connect from this computer (`'meshcore'@'<address>'`). The log line has MySQL's own reason; the API keeps trying. |
 | "Database:ConnectionString has a password in it" | Take `Password=…` out of the connection string and put it in `Database:Password`. |
 | "Can't decrypt Database:Password" | It was encrypted by another account or computer. Set it again as plain text (or move again with `--switch`); it's encrypted on the next start. |
 | "Database:Password is unencrypted in …, and it couldn't be encrypted there" (Linux service) | The service can't write its settings. Run the move with `configure-services.sh migrate-database` instead. |
