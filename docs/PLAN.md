@@ -83,7 +83,8 @@ meshcore-computer-client/
 │  │                          # WebSocket; refuses factory reset and private key export/import unless allowed
 │  ├─ MeshCore.Api/           # the API program: radio, database, users, images, live-update hub
 │  │  ├─ Endpoints/           # REST API controllers  → /api/v1/*, and ApiServer (the whole API setup)
-│  │  └─ Auth/ Hosting/ Radio/ Images/ Realtime/   # Hosting: website-password and import-1x commands, endpoints
+│  │  └─ Auth/ Hosting/ Radio/ Images/ Realtime/   # Hosting: website-password, import-1x and migrate-database
+│  │                                                # commands, the self-check, endpoints
 │  └─ MeshCore.Web/           # the website program: pages over the API, no radio or database
 │     ├─ Web/ Views/          # MVC controllers, views, the API client (MeshApiClient), the hub relay
 │     └─ wwwroot/             # Bootstrap 5.3, Bootstrap Icons, site.js/css
@@ -312,7 +313,9 @@ The main settings:
   "Api": { "Website": { "Username": "website", "Password": "enc:v1:…" } },
   "Auth": { "TokenLifetime": "08:00:00", "LockoutAttempts": 5, "LockoutDuration": "00:15:00" },
   "BatteryLog": { "Interval": "01:00:00", "Retention": "90.00:00:00" },
-  "Images": { "DefaultExpiry": "72h", "MaxDimension": 1600 }
+  "Images": { "DefaultExpiry": "72h", "MaxDimension": 1600 },
+  // Phase 12: SQLite (the default, meshcore.db in the data folder) or MySQL; the password kept apart, encrypted
+  "Database": { "Provider": "Sqlite", "ConnectionString": "", "Password": "" }
 }
 // web/appsettings.json
 {
@@ -333,6 +336,8 @@ The main settings:
   `MeshCore.Api website-password` and `MeshCore.Web api-password` set it; a plain value is encrypted on the next start.
   The bridge password works the same way: `MeshCore.Api bridge-password` and `MeshCore.Bridge api-password`.
 - Users and the encrypted JWT key are written by the API to `appsettings.auth.json` in its data folder (see §5).
+- `Database` chooses where the mesh data is kept: SQLite or MySQL ([DATABASE.md](DATABASE.md)). `Database:Password` is
+  encrypted like the website password; `MeshCore.Api migrate-database` moves the data from one to the other and checks it.
 - The full list is in [SETUP.md](SETUP.md#settings) and [RUN-LOCAL.md](RUN-LOCAL.md).
 
 `Connection` takes any address `MeshCoreEndpoint` understands: `192.168.1.212:5000`, `COM11`, or `auto` to probe USB.

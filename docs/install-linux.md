@@ -51,7 +51,7 @@ Then open **http://localhost:5080**, or **http://&lt;this computer's IP&gt;:5080
 | Restart after changing settings | `sudo systemctl restart meshcore-api` (or `meshcore-web`) |
 | Stop them starting at boot | `sudo systemctl disable --now meshcore-web meshcore-api` (`enable --now` turns them back on) |
 | A new website password for both | `sudo /opt/meshcore-computer-client/configure-services.sh new-website-password` |
-| Move the data to MySQL (asks for the password; stops and starts `meshcore-api`) | `sudo /opt/meshcore-computer-client/configure-services.sh migrate-database --to MySql --connection "Server=db;Database=meshcore;User=meshcore" --password-stdin` (back: `--to Sqlite --force --force`) |
+| Move the data to MySQL (asks for the password; stops and starts `meshcore-api`) | `sudo /opt/meshcore-computer-client/configure-services.sh migrate-database --to MySql --connection "Server=db;Database=meshcore;User=meshcore" --password-stdin` (back: `--to Sqlite --force --force`; see [DATABASE.md](DATABASE.md)) |
 | Diagnostic CLI | `meshcore-cli info --connect 192.168.1.212` (stop `meshcore-api` first: a WiFi radio serves one client at a time) |
 
 ### Update
