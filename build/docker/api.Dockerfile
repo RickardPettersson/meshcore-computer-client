@@ -19,9 +19,11 @@ COPY --chmod=0755 ${TARGETARCH}/api/MeshCore.Api /app/MeshCore.Api
 
 # Container mode (K-03): console logs, no files written, the website's endpoint on 8080 and the bridge's on 8083.
 # The program unpacks its native libraries (SQLite, SkiaSharp) to /tmp on start: give the pod a writable /tmp
-# (an emptyDir) even with a read-only root file system.
+# (an emptyDir; not mounted noexec) even with a read-only root file system. The base image's ASPNETCORE_HTTP_PORTS
+# is cleared: the program sets its own ports.
 ENV MeshCore__Container=true \
-    DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/.net
+    DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/.net \
+    ASPNETCORE_HTTP_PORTS=
 
 USER 1654
 EXPOSE 8080 8083

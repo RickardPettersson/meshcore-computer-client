@@ -16,8 +16,11 @@ COPY ${TARGETARCH}/web/ /app/
 COPY --chmod=0755 ${TARGETARCH}/web/MeshCore.Web /app/MeshCore.Web
 
 # Container mode (K-03): console logs, no files written, plain HTTP on 8080 (the ingress has the certificate).
+# /tmp must be writable and not noexec (native libraries unpack there); the base image's ASPNETCORE_HTTP_PORTS is
+# cleared, as the program sets its own port.
 ENV MeshCore__Container=true \
-    DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/.net
+    DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/.net \
+    ASPNETCORE_HTTP_PORTS=
 
 USER 1654
 EXPOSE 8080

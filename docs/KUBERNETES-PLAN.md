@@ -119,7 +119,8 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
     self-contained, so the image needs only what .NET needs from the system; `-extra` adds ICU and time zone data, which
     the programs use. Still no shell or package manager.
   - The programs unpack their native libraries (SQLite, SkiaSharp) on start, to `/tmp/.net`
-    (`DOTNET_BUNDLE_EXTRACT_BASE_DIR`): a pod with a read-only root file system needs a writable `/tmp` (an `emptyDir`,
+    (`DOTNET_BUNDLE_EXTRACT_BASE_DIR`): a pod with a read-only root file system needs a writable `/tmp` that isn't
+    `noexec` (an `emptyDir` is fine; Docker's `--tmpfs` needs `:exec`, as CI #142 showed) (`emptyDir`,
     K-07).
   - `build/docker/build-images.ps1 -Version … -Runtime linux-x64|linux-arm64 [-Test]` packages, copies the package's
     `api` and `web` folders to `artifacts/docker/<arch>/`, and builds both images there; the Dockerfiles only copy, so

@@ -68,7 +68,7 @@ $api = "mcc-api"
 $web = "mcc-web"
 $setupCode = "Code-" + [guid]::NewGuid().ToString("n") # this test's only, never shown
 $websitePassword = "Pw-" + [guid]::NewGuid().ToString("n") + [guid]::NewGuid().ToString("n")
-$podLike = @("--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "--security-opt", "no-new-privileges")
+$podLike = @("--read-only", "--tmpfs", "/tmp:exec", "--cap-drop", "ALL", "--security-opt", "no-new-privileges")
 
 function Wait-Until([string] $what, [int] $seconds, [scriptblock] $condition) {
     $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
