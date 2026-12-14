@@ -235,7 +235,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 | K-02 ✅ (`39a1634`) | The sign-in keys in the database, and the website's through the API; optional certificate protection (the settings' keys and the internal certificate stay files, §2) | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
 | K-03 ✅ (`104ac60`) | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
 | K-04 ✅ (`5e4f5ff`) | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
-| K-05 | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
+| K-05 🔶 (`1b9cc25`, waits for a pre-release tag) | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
 | K-06 | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
 | K-07 | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
 | K-08 | CI cluster test in kind | The checks in §4 pass |
@@ -345,3 +345,9 @@ and more than one API replica (not possible with one radio link).
   new annotations). CI #143: every job green, both images included, so the read-only file system from K-03 is now
   checked too: the API with SQLite and nowhere to write stops with its message.
 - Not done here: publishing, one tag for both architectures (K-05).
+
+**K-05** (`1b9cc25`): the release workflow publishes the images (§3, as built).
+- CI #145: every job green, and GitHub accepted the changed `release.yml` (no workflow-file error).
+- **Not checked yet:** the push, the joined tag and the pull only run on a version tag. The check in §7 (a pre-release
+  tag publishes images that pull and start) needs the owner's OK to push one, e.g. `v2.4.0-beta.1`, which also makes
+  a GitHub pre-release. After it, the owner makes the two ghcr.io packages public once.
