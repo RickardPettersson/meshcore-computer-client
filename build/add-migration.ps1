@@ -30,7 +30,7 @@ Set-StrictMode -Version Latest
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 # One project per database. Each is its own startup project: its design-time factory sets the provider.
-$projects = @("src/MeshCore.Data.Sqlite")
+$projects = @("src/MeshCore.Data.Sqlite", "src/MeshCore.Data.MySql")
 
 dotnet tool restore | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "dotnet tool restore failed." }

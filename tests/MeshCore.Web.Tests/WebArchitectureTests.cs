@@ -22,7 +22,7 @@ public sealed class WebArchitectureTests
     /// </summary>
     private static readonly string[] ForbiddenAssemblies =
     [
-        "MeshCore.Api", "MeshCore.Client", "MeshCore.Simulator", "MeshCore.Data", "MeshCore.Data.Sqlite", "Microsoft.Data.Sqlite", "SkiaSharp",
+        "MeshCore.Api", "MeshCore.Client", "MeshCore.Simulator", "MeshCore.Data", "MeshCore.Data.Sqlite", "MeshCore.Data.MySql", "Microsoft.Data.Sqlite", "MySql.Data", "SkiaSharp",
     ];
 
     private static readonly string[] ForbiddenAssemblyPrefixes = ["Microsoft.EntityFrameworkCore"];

@@ -47,7 +47,7 @@ public sealed class DatabaseSettingsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("MySql")]
+    [InlineData("MariaDB")]
     [InlineData("SqlServer")]
     [InlineData("Postgres")]
     [InlineData("0")]
@@ -69,6 +69,35 @@ public sealed class DatabaseSettingsTests : IDisposable
         Assert.Contains("has a password in it", ex.Message, StringComparison.Ordinal);
         Assert.Contains("Database:Password", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("hunter2", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Mysql_keeps_the_password_apart_and_out_of_every_description()
+    {
+        var s = Read(provider: "mysql", connection: "Server=db;Database=meshcore;User=meshcore", password: "hunter2-secret");
+
+        Assert.Equal(DatabaseProvider.MySql, s.Provider);
+        Assert.Equal("Server=db;Database=meshcore;User=meshcore", s.ConnectionString);
+        Assert.Equal("hunter2-secret", s.Password);
+        Assert.Equal("MySQL (db:3306, database meshcore, user meshcore)", s.Describe());
+        Assert.DoesNotContain("hunter2", s.ToString(), StringComparison.Ordinal);
+
+        var connecting = MeshCore.Data.MySql.MySqlMeshDatabase.WithPassword(s.ConnectionString, s.Password);
+        var parsed = new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(connecting);
+        Assert.Equal("hunter2-secret", parsed.Password);
+        Assert.Equal("utf8mb4", parsed.CharacterSet);
+        Assert.False(parsed.PersistSecurityInfo);
+    }
+
+    [Fact]
+    public void Mysql_needs_a_server_a_database_and_a_user_and_ignores_the_old_sqlite_setting()
+    {
+        Assert.Contains("MySQL needs Database:ConnectionString", Assert.Throws<DatabaseSettingsException>(() => Read(provider: "MySql")).Message, StringComparison.Ordinal);
+        Assert.Contains("MySQL needs Database:ConnectionString",
+            Assert.Throws<DatabaseSettingsException>(() => Read(provider: "MySql", legacy: "Data Source=old.db")).Message, StringComparison.Ordinal);
+        Assert.Contains("has no Database", Assert.Throws<DatabaseSettingsException>(() => Read(provider: "MySql", connection: "Server=db;User=u")).Message, StringComparison.Ordinal);
+        Assert.Contains("has no User", Assert.Throws<DatabaseSettingsException>(() => Read(provider: "MySql", connection: "Server=db;Database=d")).Message, StringComparison.Ordinal);
+        Assert.Contains("can't be read", Assert.Throws<DatabaseSettingsException>(() => Read(provider: "MySql", connection: "Nonsense=1")).Message, StringComparison.Ordinal);
     }
 
     [Fact]

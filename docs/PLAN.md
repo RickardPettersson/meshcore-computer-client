@@ -78,6 +78,7 @@ meshcore-computer-client/
 │  ├─ MeshCore.Data/          # EF Core model and store, no database provider: messages, contacts cache, channels,
 │  │                          # ACK state, battery history, routes
 │  ├─ MeshCore.Data.Sqlite/   # SQLite (the default): the provider setup and SQLite's migrations (Phase 12)
+│  ├─ MeshCore.Data.MySql/    # MySQL 8.0/8.4 (Oracle's provider): the provider setup and MySQL's migrations
 │  ├─ MeshCore.Bridge/        # the radio bridge (Phase 11): holds the radio connection, dials out to the API over a
 │  │                          # WebSocket; refuses factory reset and private key export/import unless allowed
 │  ├─ MeshCore.Api/           # the API program: radio, database, users, images, live-update hub

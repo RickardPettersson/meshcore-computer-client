@@ -4,10 +4,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace MeshCore.Data;
 
-/// <summary>The databases the app can store its data in (docs/DATABASE-PLAN.md). MySQL comes in D-03.</summary>
+/// <summary>The databases the app can store its data in (docs/DATABASE-PLAN.md).</summary>
 public enum DatabaseProvider
 {
     Sqlite,
+    MySql,
 }
 
 /// <summary>A database setting that can't work. The message says what to change.</summary>
@@ -79,7 +80,7 @@ public sealed record DatabaseSettings(DatabaseProvider Provider, string Connecti
         var chosen = provider is null ? DatabaseProvider.Sqlite
             : Enum.TryParse<DatabaseProvider>(provider, ignoreCase: true, out var p) && Enum.IsDefined(p) && !int.TryParse(provider, out _) ? p
             : throw new DatabaseSettingsException(
-                $"{ProviderKey} \"{provider}\" isn't a database this version supports. Use \"Sqlite\" (the default); MySQL comes in a later version.");
+                $"{ProviderKey} \"{provider}\" isn't a database this version supports. Use \"Sqlite\" (the default) or \"MySql\".");
 
         foreach (var (key, value) in new[] { (ConnectionStringKey, connectionString), (LegacyConnectionStringKey, legacyConnectionString) })
         {

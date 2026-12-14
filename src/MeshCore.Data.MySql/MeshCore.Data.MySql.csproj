@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>MeshCore.Data.MySql</RootNamespace>
+    <Description>MySQL for MeshCore.Data: the provider setup and MySQL's migrations.</Description>
+    <!-- EF migrations are generated code. -->
+    <NoWarn>$(NoWarn);CA1861</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MeshCore.Data\MeshCore.Data.csproj" />
+    <!-- Oracle's provider: the one with an EF Core 10 release (Pomelo has none; docs/DATABASE-PLAN.md §3). -->
+    <PackageReference Include="MySql.EntityFrameworkCore" />
+    <!-- dotnet ef uses this project as its own startup project (build/add-migration.ps1). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

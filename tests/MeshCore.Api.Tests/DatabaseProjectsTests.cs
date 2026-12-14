@@ -1,5 +1,6 @@
 using MeshCore.Api.Hosting;
 using MeshCore.Data;
+using MeshCore.Data.MySql;
 using MeshCore.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -38,6 +39,19 @@ public sealed class DatabaseProjectsTests
         Assert.Equal(SqliteMigrations, ctx.Database.GetMigrations());
         Assert.Equal(SqliteMigrations, await ctx.Database.GetAppliedMigrationsAsync());
         Assert.False(ctx.Database.HasPendingModelChanges(), "The model changed without a SQLite migration: run ./build/add-migration.ps1 <Name>.");
+    }
+
+    [Fact]
+    public async Task Mysql_has_its_own_migrations_and_they_match_the_model()
+    {
+        // No server needed: the migrations and the model are compared in memory.
+        await using var ctx = new MeshDbContext(new DbContextOptionsBuilder<MeshDbContext>().UseMeshMySql("Server=localhost;Database=none;User=none").Options);
+
+        var migrations = ctx.Database.GetMigrations().ToList();
+        Assert.NotEmpty(migrations);
+        Assert.EndsWith("_Initial", migrations[0], StringComparison.Ordinal);
+        Assert.False(ctx.Database.HasPendingModelChanges(), "The model changed without a MySQL migration: run ./build/add-migration.ps1 <Name>.");
+        Assert.Contains(typeof(MySqlMeshDatabase).Assembly.GetTypes(), t => t.Name.EndsWith("_Initial", StringComparison.Ordinal) || t.Name == "Initial");
     }
 
     [Fact]
