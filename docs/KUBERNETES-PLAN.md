@@ -1,0 +1,208 @@
+# Plan: the API and website in Kubernetes (Phase 13)
+
+*Approved by the owner, 2026-12-14. Decisions in §8. Earlier notes: [BRIDGE-PLAN.md](BRIDGE-PLAN.md) §8 and
+[DATABASE-PLAN.md](DATABASE-PLAN.md) §7.*
+
+**Goal:** the API and the website run in a Kubernetes cluster, deployed with Argo CD, while the radio stays at home with
+the radio bridge. Three parts, in this order:
+
+1. **No local files:** what the API keeps in files today moves into the database, with an automatic move for existing
+   installs and a guide for moving an install from a computer into a cluster.
+2. **Container images** for the API and the website, built and published with every release.
+3. **Argo CD example files** and a full deployment guide: every setting, every secret, every `kubectl` command.
+
+## 1. Where we are
+
+What the two programs keep in their data folders today (`api/data`, `web/data`):
+
+| File or folder | Program | What it is | In the cluster |
+|---|---|---|---|
+| `meshcore.db` | API | Messages, contacts, channels, routes (SQLite) | MySQL since Phase 12 |
+| `appsettings.auth.json` | API | Users, password hashes, roles, refresh tokens | **Into the database (K-01)** |
+| `keys/` | API | Data Protection keys: sign-in tokens, encrypted settings, the internal certificate's key | **Into the database (K-02)** |
+| `internal-https/internal.pfx` | API | The API's own certificate that the website pins (S-15) | Not used: plain HTTP inside the cluster (§8); kept in the database for computer installs (K-02) |
+| `keys/` | Website | The website's own keys: sign-in cookies, encrypted settings | **Into the database through the API (K-02)** |
+| `https/` | Website | The LAN certificate and its authority, for phones on the home network | Not used: the ingress has the certificate |
+| `logs/` (`meshcore-*.log`, `audit-*.log`) | Both | Daily log files and the security audit log | Off: logs go to the console, `kubectl logs` reads them |
+| `appsettings.json`, `appsettings.Local.json` | Both | Settings, passwords as `enc:v1:` | Environment variables from a ConfigMap and Secrets |
+
+The bridge's files (`status.json`, its logs) stay at home with the bridge.
+
+Already in place: `/healthz` on the API, the database waiting and retrying when MySQL starts later (D-04), MySQL with its
+password from a setting (Phase 12), the bridge dialling out to the API over a WebSocket (Phase 11).
+
+## 2. Part A: the files into the database
+
+### Users (K-01)
+
+- A new table set for the users, in both databases (SQLite and MySQL migrations): users, their roles, password hashes and
+  refresh tokens, the same content as `appsettings.auth.json`. The `IUserStore` interface stays; a database store
+  replaces `JsonUserStore`.
+- **For every install, not only containers:** one way of storing users is less to test and keeps a computer install and a
+  cluster install the same. SQLite installs get the users in `meshcore.db`.
+- **The automatic move:** on the first start of the new version, if `appsettings.auth.json` exists and the users table is
+  empty, the API copies the users in, checks the count, and renames the file `appsettings.auth.json.moved-to-database`
+  (kept as a backup, never read again). The log says how many users moved. If the table already has users, the file
+  is left alone and the log warns.
+- `migrate-database` (D-03) copies the users along with the rest, so SQLite → MySQL moves them too.
+- Everything that changes users today (the setup page, the admin's user page, `change-password`) works against the
+  database.
+
+### The API's keys and internal certificate (K-02)
+
+- The Data Protection keys go into a table (`DataProtectionKeys`, with Microsoft's
+  `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore`), the same in both databases.
+- **Keys at rest:** on Windows they stay encrypted with DPAPI before they are stored, as today. On Linux and in
+  containers they are stored as they are today in the `keys` folder: readable by whoever can read the database. A new
+  optional setting protects them with a certificate (`MeshCore:KeyCertificate`, a mounted Kubernetes Secret). The
+  guide says what that protects and when it's worth it.
+- The internal certificate is kept in the database too, encrypted with the key ring.
+- **The website's keys go through the API:** the website reads and stores its key ring with an internal endpoint on the
+  API (behind the website password), in its own table. The website then keeps no files at all, and more than one
+  website replica shares one key ring. Its keys are encrypted the same way as the API's before they leave the website.
+- **The automatic move:** as for users, on the first start; the `keys` folder is renamed `keys.moved-to-database`.
+- **Keys don't move between computers.** On Windows they are tied to the service account, and what they protect can be
+  made again: sign-ins (everyone signs in again), the internal certificate (made again; the website's pin is updated),
+  encrypted settings (in a cluster they come from Secrets). So `migrate-database` doesn't copy them, and a cluster starts
+  with new keys. The guide says this.
+
+### Containers: settings, logs, health (K-03)
+
+- A container mode, set in the images (`MeshCore__Container=true`): logs only to the console, no log files, no Windows
+  service or systemd integration, no LAN certificate, listening on `0.0.0.0:8080` inside the pod.
+- **The audit log** goes to the console too, with its own marker (`AUDIT`), so a log collector can keep it apart.
+- **Passwords as plain environment variables** are accepted in container mode (they come from Secrets) and are never
+  written back to a file.
+- The website gets `/healthz` (the API has it). Both answer the probes without signing in.
+- **The first Admin account:** today the first visitor to the website creates it. On a public host name anyone could get
+  there first, so in container mode the setup page asks for a one-time setup code from a Secret
+  (`MeshCore__SetupCode`). Without the code set, the setup page stays closed.
+
+## 3. Part B: container images
+
+### The images (K-04)
+
+- Two images, built from the same publish output as the packages:
+  - `ghcr.io/rickardpettersson/meshcore-computer-client-api`
+  - `ghcr.io/rickardpettersson/meshcore-computer-client-web`
+- Base: Microsoft's `mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled` (no shell, no package manager).
+  Run as a non-root user (uid 1654, the image's `app` user), read-only root file system, port 8080.
+- Two architectures in one tag: `linux/amd64` and `linux/arm64` (a Raspberry Pi cluster works).
+- `Dockerfile`s in `build/docker/`. They copy what `build/package.ps1` already publishes, so the images and the packages
+  hold the same programs.
+- CI builds both images on every push without publishing them, starts each one and checks `/healthz`.
+
+### Publishing with each release (K-05)
+
+- The release workflow gets an `images` job: after the packages are built, it builds both images for both architectures
+  and pushes them to GitHub's package registry (ghcr.io) with the workflow's own token (`packages: write`).
+- Tags: `2.4.0`, `2.4` and `latest`. A pre-release (`2.4.0-beta.1`) gets only its own tag.
+- The release text gets the two `docker pull` lines and a link to the Kubernetes guide.
+- The packages are made public once (a setting on GitHub, done by the owner), so a cluster can pull without a password.
+
+### The bridge and a real certificate (K-06)
+
+- The cluster's ingress has a public certificate (for example from Let's Encrypt through cert-manager), renewed every 90
+  days, so the pin changes. The bridge gets a second way to trust the API: **the system's certificate authorities plus the
+  host name check**, chosen when no thumbprint is set and the address is `wss://`. Pinning stays for the home setup.
+- The bridge's guide gets the cluster case: `ApiUrl` = `wss://meshcore.example.com/bridge/v1/link`.
+
+## 4. Part C: the Argo CD example files
+
+### The manifests (K-07)
+
+In `deploy/kubernetes/`, as a Kustomize base (Argo CD reads Kustomize directly):
+
+| File | What it is |
+|---|---|
+| `namespace.yaml` | The `meshcore` namespace |
+| `api.yaml` | StatefulSet with **one** replica (the radio link can only be held once), its Service, probes on `/healthz` |
+| `web.yaml` | Deployment and Service for the website, probes on `/healthz` |
+| `ingress.yaml` | One host: the website on `/`, the bridge link on `/bridge/v1/link` to the API |
+| `networkpolicy.yaml` | Only the website and the ingress reach the API; only the API reaches MySQL |
+| `config.yaml` | A ConfigMap with the settings that aren't secret (database provider and server, website address, radio name…) |
+| `kustomization.yaml` | Lists the above and the image tags, so an upgrade is one line |
+| `mysql/` (optional) | A MySQL 8.4 StatefulSet with a volume, for a cluster without a managed database |
+
+In `deploy/argocd/`:
+
+| File | What it is |
+|---|---|
+| `application.yaml` | An Argo CD `Application` that points at `deploy/kubernetes` in this repository at a release tag |
+| `application-mysql.yaml` | The same for the optional MySQL |
+| `README.md` | How to copy them into your own Git repository and change the host name and tags |
+
+**Secrets are never in Git.** The manifests name them (`meshcore-database`, `meshcore-passwords`,
+`meshcore-key-certificate`); they are made with `kubectl create secret`, and Argo CD leaves them alone.
+
+### The test in CI (K-08)
+
+A CI job starts a throwaway cluster (kind, Kubernetes in Docker), loads the images built in that run, makes the secrets
+with the same `kubectl` commands the guide shows, applies the manifests with MySQL, and checks:
+- both pods become ready, and the API reports MySQL up to date;
+- the Admin account is created with the setup code from the Secret, a wrong code is refused, and signing in works;
+- a bridge outside the cluster, with the simulator as its radio, connects through the ingress and the website shows the
+  simulated radio;
+- the API pod is deleted, comes back, and the user and messages are still there (nothing was on the pod's disk).
+
+## 5. Part D: the guide (K-09)
+
+`docs/KUBERNETES.md`, written for someone who has a cluster and Argo CD but has never seen this app:
+
+1. **What runs where:** a drawing of the cluster (ingress, website, API, MySQL) and the home (bridge, radio).
+2. **Before you start:** a cluster (amd64 or arm64), Argo CD, an ingress controller, cert-manager or another certificate,
+   a host name, MySQL (in the cluster with the example files, or managed).
+3. **Every setting:** a table of each environment variable (name, example, required or not, which program), for
+   example `Database__Provider`, `Database__ConnectionString`, `Api__Website__Password`, `Web__Api__Password`,
+   `Api__Bridge__Password`.
+4. **Every secret, with the commands:** `kubectl create namespace`, `kubectl create secret generic …` for each one, how to
+   make good passwords, how to check them (`kubectl get secret … -o jsonpath`) and how to change one later.
+5. **Deploying with Argo CD:** `kubectl apply -f deploy/argocd/application.yaml`, what Argo CD shows, how to sync.
+6. **The first user:** open the website and create the Admin account with the setup code from step 4.
+7. **The bridge at home:** its settings for the cluster, the password from step 4, and checking that it's linked.
+8. **Moving an existing install into the cluster:** update it to 2.4 first (its users move into `meshcore.db`), then
+   `kubectl port-forward` to MySQL and run `migrate-database` from the computer; then switch the bridge over. What
+   doesn't move (the keys) and what that means (everyone signs in again).
+9. **Upgrades** (change the tag, sync), **backups** (`mysqldump` through `kubectl exec`), **logs** (`kubectl logs`),
+   **the self-check** (`kubectl exec … self-check`), and what to do when a pod doesn't start.
+
+## 6. Testing
+
+- Unit and API tests for the database user store and key store, on SQLite and on MySQL (the `mysql` CI job).
+- Tests for the automatic move: users and keys moved once, files renamed, a second start changes nothing, an existing
+  table leaves the file alone, a broken file stops the start with a clear message.
+- The install tests (Windows, Linux, macOS) update from 2.3.0 to the new version and check that the users moved and that
+  signing in still works.
+- The image smoke test (K-04) and the cluster test (K-08).
+- This PC has no Docker, so images and the cluster are only tested in CI. The hands-on run in a real cluster is the
+  owner's (K-10).
+
+## 7. Tasks
+
+| Task | What | Done when |
+|---|---|---|
+| K-01 | Users in the database, with the automatic move and `migrate-database` copying them | Tests on SQLite and MySQL; install tests sign in after the update |
+| K-02 | The API's keys and internal certificate in the database, and the website's keys through the API; optional certificate protection | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
+| K-03 | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
+| K-04 | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
+| K-05 | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
+| K-06 | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
+| K-07 | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
+| K-08 | CI cluster test in kind | The checks in §4 pass |
+| K-09 | `docs/KUBERNETES.md` and the release notes | Every command in it was run by K-08 or by hand in kind |
+| K-10 | The owner's own cluster | **The owner, by hand**, as D-08 |
+
+Not in this phase (§8): picking up a bridge session after a short network drop (BRIDGE-PLAN §8),
+and more than one API replica (not possible with one radio link).
+
+## 8. Decisions (agreed with the owner, 2026-12-14)
+
+1. **The website's keys go through the API** into the database (a small internal endpoint behind the website password).
+   The website keeps no files and can run more than one replica.
+2. **Kustomize** for the example files: plain YAML that Argo CD reads directly.
+3. **The images are hosted on GitHub:** its package registry, ghcr.io, shown on the repository's page under
+   *Packages*. The release workflow publishes with its own token; no other account is needed.
+4. **Website → API inside the cluster: plain HTTP** on the cluster network, still with the website password, and a
+   NetworkPolicy that lets only the website in. Pinning stays for computer installs.
+
+5. **Bridge session resume** after a short network drop (BRIDGE-PLAN §8) comes **later**, not in this phase.
