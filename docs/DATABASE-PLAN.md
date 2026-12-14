@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 done · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 and D-02 done · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -154,7 +154,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 | # | Task | Done when |
 |---|---|---|
 | D-01 ✅ (`dee8ff6`) | `Database` settings and `DatabaseSetup`; `ConnectionStrings:Mesh` kept; `Database:Password` encrypted in place; a password inside the connection string refused; clear errors and retry when the database is down; `/healthz` shows the database state | The API starts as before on SQLite with no settings changed; an unknown provider and a refused connection give clear messages |
-| D-02 | Split into `MeshCore.Data` (provider-free), `MeshCore.Data.Sqlite` (today's migrations, IDs unchanged) and the design-time factories; `build/add-migration.ps1` | An existing 2.0 database (a copy of real data) starts with no migration applied; all tests pass |
+| D-02 ✅ (`e3ed7cf`) | Split into `MeshCore.Data` (provider-free), `MeshCore.Data.Sqlite` (today's migrations, IDs unchanged) and the design-time factories; `build/add-migration.ps1` | An existing 2.0 database (a copy of real data) starts with no migration applied; all tests pass |
 | D-03 | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
 | D-04 | Tests on both providers: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
 | D-05 | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
@@ -201,3 +201,19 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
   encrypted in the file). All 658 tests pass.
 - Checked on a scratchpad copy of the owner's database (deleted afterwards): the API started with no settings
   changed, logged "SQLite (…), up to date", applied no migration (still 7) and left the 1,733 messages as they were.
+
+**D-02** (`e3ed7cf`): one data model, one project per database.
+- `MeshCore.Data` has the model, the store and the settings, and references only EF Core's relational package: no
+  provider. A database is an `IMeshDatabase`: it checks its own settings, says where the data is, and configures the
+  context with its own migrations assembly. The API lists the ones it supports in `MeshDatabases.All`.
+- `MeshCore.Data.Sqlite` has `SqliteMeshDatabase`, `UseMeshSqlite` (SQLite with its migrations), the design-time
+  factory and the 7 migrations, moved with their IDs unchanged (only the namespace changed).
+- `build/add-migration.ps1 <Name>` adds the migration to every database project, each its own `dotnet ef` startup
+  project, then checks none is behind the model; `-Check` only checks. The API no longer references EF Design.
+- `DatabaseSettings.ToString()` prints the location, never the password. `ConnectionStrings:Mesh` is read for SQLite
+  only.
+- Tests: 4 new (the model project has no provider and no migrations; SQLite's migration IDs are unchanged, applied, and
+  match the model; every provider in the enum has a database; the settings never print the password), and the website
+  may not use `MeshCore.Data.Sqlite`. All 662 tests pass; CI #110 green.
+- Checked on a scratchpad copy of the owner's 2.2 database (deleted afterwards): the API started, logged "up to date",
+  applied no migration (still 7) and changed no counts (1,734 messages, 91 routes, 5,411 battery readings).
