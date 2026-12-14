@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-05 done · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-06 done · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -158,7 +158,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 | D-03 ✅ (`799fcfe`, no live run yet) | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
 | D-04 ✅ (`4158394`, `75ccc4f`) | Tests on both providers, and D-03's live check: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
 | D-05 ✅ (`be60cd1`) | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
-| D-06 | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
+| D-06 ✅ (`f657042`) | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
 | D-07 | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
 | D-08 | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
 | D-09 | Docs: `DATABASE.md`, SETUP settings, PLAN §2 and §7, STATUS | — |
@@ -278,4 +278,24 @@ development PC; the owner chose to skip it): that check moves to D-04's CI MySQL
 - Checked on a scratchpad copy of the owner's database (deleted afterwards): 7,375 rows copied to SQLite and checked in
   about 5 s, and no stored value is longer than the model allows (MySQL would refuse such a value). The copy into MySQL
   with real data is D-08's.
+
+**D-06** (`f657042`): the self-check tries the database; Admins see it on the Device page.
+- `MeshCore.Api --self-check` reads the API's settings as on start, but changes nothing: no data folder made, no
+  password encrypted, and a database that doesn't exist yet isn't made (that passes: the API makes it on start). The
+  release smoke test runs it in an empty package, so this case matters. It prints, for example,
+  `Database: MySQL 8.4.3 (db:3306, database meshcore, user meshcore): reached, up to date`, or how many schema changes
+  the API will make on start.
+- It fails with the reason when the database can't be reached (3 s for a refused MySQL port), a setting is wrong, the
+  password can't be decrypted by this user ("run the self-check as the user the API runs as"), or a newer version of
+  MeshCore has used the database (schema changes this version doesn't know).
+- `GET /api/v1/device` has a `database` section for Admins only (name, version, location; never the password); users
+  get none. The Device page shows it in the Connection card. The start's log line has the version:
+  `Database: SQLite 3.54.0 (…\meshcore.db), up to date`.
+- Each database adds `Name`, `Location` and `VersionQuery` (`select sqlite_version()`, `select version()`).
+- Tests (10): the self-check before the database exists (nothing made), up to date (file unchanged byte for byte), a
+  change to make, a newer version's database, MySQL unreachable, a password this user can't decrypt, a wrong provider,
+  MySQL reached (in the CI MySQL job); the device answer for an Admin and a user; the Device page for both. All 690
+  tests pass; CI #120 green (`mysql` included).
+- Checked in the simulator (scratch folders, loopback ports, deleted afterwards): the Device page shows
+  "SQLite 3.54.0 (…\api-data\meshcore.db)" to the Admin.
 
