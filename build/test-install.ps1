@@ -140,6 +140,30 @@ function Test-Windows {
     }
     Write-Host "    The update kept the settings, the website password and the data"
 
+    # Phase 12 (D-07): -MigrateDatabase copies the data to another database and back. SQLite to SQLite here; the move to
+    # MySQL is the Linux test's (Docker).
+    $lastDatabase = {
+        $line = Get-ChildItem "$folder\api\data\logs\meshcore-*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime |
+            Select-String -Pattern "Database: SQLite \S+ \((.+)\), up to date" | Select-Object -Last 1
+        if ($line) { $line.Matches[0].Groups[1].Value } else { $null }
+    }
+    $moved = Join-Path $folder "api\data\moved.db"
+    Invoke-Step "install-windows-service.ps1 -MigrateDatabase Sqlite -DatabaseConnection `"Data Source=...\moved.db`"" {
+        & $installer -MigrateDatabase Sqlite -DatabaseConnection "Data Source=$moved"
+    }
+    if (-not (Test-Path $moved)) { throw "Install test failed: -MigrateDatabase made no $moved" }
+    Assert-Services
+    Wait-Until "the API uses moved.db" 60 { (& $lastDatabase) -eq $moved }
+    Test-Running "Sign in" $logs
+    Invoke-Step "install-windows-service.ps1 -MigrateDatabase Sqlite -ReplaceDatabase (back to meshcore.db)" {
+        & $installer -MigrateDatabase Sqlite -ReplaceDatabase
+    }
+    if (-not (Get-ChildItem "$folder\api\data\meshcore.db.before-copy-*" -ErrorAction SilentlyContinue)) { throw "Install test failed: the replaced meshcore.db wasn't kept" }
+    Assert-Services
+    Wait-Until "the API uses meshcore.db again" 60 { (& $lastDatabase) -eq (Join-Path $folder "api\data\meshcore.db") }
+    Test-Running "Sign in" $logs
+    Write-Host "    -MigrateDatabase moved the data to another database and back, checked, with the services stopped and started"
+
     Invoke-Step "install-windows-service.ps1 -Uninstall" { & $installer -Uninstall }
     if (Get-Service meshcore-api, meshcore-web -ErrorAction SilentlyContinue) { throw "Install test failed: a service is left after -Uninstall" }
     if (Get-NetFirewallRule -Group "MeshCore website" -ErrorAction SilentlyContinue) { throw "Install test failed: the firewall rule is left" }
@@ -260,6 +284,83 @@ $linuxLogs = {
     sudo journalctl -u meshcore-api.service -u meshcore-web.service --no-pager -n 80 | Out-Host
 }
 
+# Phase 12 (D-07): the API service moved to MySQL 8.4 (a throwaway container) with configure-services.sh, checked, and
+# moved back to SQLite. On linux-x64, where the runner has Docker.
+function Get-DatabaseSettings([string] $package) {
+    $text = Get-RootText "/etc/$package/api/appsettings.Local.json"
+    $match = [regex]::Match($text, '(?s)"Database"\s*:\s*\{([^{}]*)\}')
+    if (-not $match.Success) { throw "Install test failed: no Database section in the API's appsettings.Local.json" }
+    return $match.Groups[1].Value
+}
+
+# Since $since (Unix seconds): the start after a move, not an earlier one.
+function Assert-ApiLog([long] $since, [string] $pattern, [string] $what) {
+    Wait-Until "the API's log says $what" 60 {
+        "$((sudo journalctl -u meshcore-api.service --no-pager --since "@$since") -join "`n")" -match $pattern
+    }
+}
+
+function Test-LinuxDatabase([string] $package) {
+    if ($Runtime -ne "linux-x64" -or -not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        Write-Host "    (Moving the service to MySQL is tested on linux-x64, with Docker.)"
+        return
+    }
+    $container = "mcc-install-mysql"
+    $dbPassword = "Db-" + [guid]::NewGuid().ToString("n") # this container's only, never shown
+    $rootPassword = "Root-" + [guid]::NewGuid().ToString("n")
+    try {
+        Invoke-Step "MySQL 8.4 in a container (127.0.0.1:3307, database and user meshcore)" {
+            docker run -d --name $container -p 127.0.0.1:3307:3306 -e "MYSQL_ROOT_PASSWORD=$rootPassword" -e MYSQL_DATABASE=meshcore `
+                -e MYSQL_USER=meshcore -e "MYSQL_PASSWORD=$dbPassword" mysql:8.4 | Out-Null
+        }
+        # Over TCP: the image's first, set-up server listens on its socket only.
+        Wait-Until "MySQL takes the meshcore user's connections" 180 {
+            docker exec $container mysql -h127.0.0.1 -umeshcore "-p$dbPassword" -e "SELECT 1" meshcore 2>$nowhere | Out-Null
+            $LASTEXITCODE -eq 0
+        }
+        $global:LASTEXITCODE = 0
+
+        $connection = "Server=127.0.0.1;Port=3307;Database=meshcore;User=meshcore"
+        $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $shown = ($dbPassword | sudo /opt/$package/configure-services.sh migrate-database --to MySql --connection $connection --password-stdin) -join "`n"
+        if ($LASTEXITCODE -ne 0) { Write-Host $shown; & $linuxLogs; throw "Install test failed: configure-services.sh migrate-database --to MySql (exit $LASTEXITCODE)" }
+        if ($shown -notmatch 'Checked: every table has the same rows') { Write-Host $shown; throw "Install test failed: the copy to MySQL wasn't checked" }
+        $settings = Get-DatabaseSettings $package
+        if ($settings -notmatch '"Provider"\s*:\s*"MySql"' -or $settings -notmatch '"Password"\s*:\s*"enc:v1:') {
+            throw "Install test failed: the API isn't pointed at MySQL with an encrypted password"
+        }
+        if ((Get-RootText "/etc/$package/api/appsettings.Local.json").Contains($dbPassword)) { throw "Install test failed: the database password is in the settings unencrypted" }
+        $local = "/etc/$package/api/appsettings.Local.json"
+        if ((sudo stat -c "%U %a" $local) -ne "meshcore-api 600") { throw "Install test failed: $local isn't meshcore-api 600 after the copy" }
+        Assert-ApiLog $since 'Database: MySQL 8\.4\.\d+ \(127\.0\.0\.1:3307, database meshcore, user meshcore\), up to date' "it uses MySQL"
+        Assert-LinuxServices
+        Test-Running "Sign in" $linuxLogs
+        $tables = docker exec $container mysql -h127.0.0.1 -umeshcore "-p$dbPassword" -N -e "SELECT COUNT(*) FROM __EFMigrationsHistory" meshcore 2>$nowhere
+        if ([int]"$tables" -lt 1) { throw "Install test failed: MySQL has no schema after the copy" }
+        # The self-check, as the service's user (it decrypts the password with the service's keys).
+        $check = (sudo sh -c "cd /etc/$package/api && runuser -u meshcore-api -- env HOME=/var/lib/$package/api DOTNET_ENVIRONMENT=Production DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/$package/api/.net /opt/$package/api/MeshCore.Api --self-check --MeshCore:DataDirectory=/var/lib/$package/api") -join "`n"
+        if ($LASTEXITCODE -ne 0 -or $check -notmatch 'Database: MySQL 8\.4\.\d+ \(127\.0\.0\.1:3307, database meshcore, user meshcore\): reached, up to date') {
+            Write-Host $check; throw "Install test failed: the self-check as meshcore-api doesn't reach MySQL"
+        }
+        Write-Host "    configure-services.sh migrate-database moved the service to MySQL: copied, checked, password encrypted, self-check reaches it"
+
+        # And back: the old SQLite file is replaced (--force twice: no console to ask on), and kept under another name.
+        $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $back = (sudo /opt/$package/configure-services.sh migrate-database --to Sqlite --force --force) -join "`n"
+        if ($LASTEXITCODE -ne 0) { Write-Host $back; & $linuxLogs; throw "Install test failed: configure-services.sh migrate-database --to Sqlite (exit $LASTEXITCODE)" }
+        if ((Get-DatabaseSettings $package) -notmatch '"Provider"\s*:\s*"Sqlite"') { throw "Install test failed: the API isn't pointed back at SQLite" }
+        sudo sh -c "ls /var/lib/$package/api/meshcore.db.before-copy-*" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Install test failed: the replaced SQLite file wasn't kept" }
+        Assert-ApiLog $since 'Database: SQLite 3\.\d+\.\d+ \(/var/lib/meshcore-computer-client/api/meshcore\.db\), up to date' "it uses SQLite again"
+        Assert-LinuxServices
+        Test-Running "Sign in" $linuxLogs
+        Write-Host "    ... and back to SQLite, the old file kept"
+    } finally {
+        docker rm -f $container 2>$nowhere | Out-Null
+        $global:LASTEXITCODE = 0
+    }
+}
+
 function Test-Deb {
     $package = "meshcore-computer-client"
     $path = (Resolve-Path $Deb).Path # apt installs a local file only when given a path
@@ -287,6 +388,8 @@ function Test-Deb {
     Assert-LinuxServices
     Test-Running "Sign in" $linuxLogs
     Write-Host "    website-password and api-password (two computers) set a new password, one side each"
+
+    Test-LinuxDatabase $package
 
     # The radio bridge (B-09), layout B on this one computer. The API's radio now comes from its settings (the bridge),
     # not the test's simulator; the bridge has the simulator.

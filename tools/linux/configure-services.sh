@@ -19,6 +19,13 @@
 #                                                  --api-url wss://<the API>:5083 --thumbprint <x> (also --check); then
 #                                                  turns meshcore-bridge on and (re)starts it
 #
+#   configure-services.sh migrate-database --to <Sqlite|MySql> [--connection "..."] [--password-stdin] [...]
+#                                                  the API's data to another database (docs/DATABASE.md): stops
+#                                                  meshcore-api, copies and checks as its user, points it at the copy
+#                                                  (the password encrypted with its keys), starts it again. A password
+#                                                  is asked for, hidden, unless it comes on standard input. Other
+#                                                  options as MeshCore.Api migrate-database (--force, --dry-run, --from)
+#
 #   ... install --import-1x <1.x data folder> [<1.x appsettings.json>]
 #                                                  first, bring a 1.x install's data over (S-21): the database and users to
 #                                                  the API, the certificate authority phones trust to the website, the radio
@@ -39,7 +46,7 @@ OPT=/opt/$NAME
 ETC=/etc/$NAME
 VAR=/var/lib/$NAME
 mode=${1:-}
-case "$mode" in install|upgrade|new-website-password|website-password|api-password|bridge-password|bridge-api-password) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]] | website-password | api-password [--stdin] [--thumbprint <x>] [--check] | bridge-password [--endpoint <url>] | bridge-api-password [--stdin] --api-url <wss://the API:5083> --thumbprint <x> [--check]" >&2; exit 2 ;; esac
+case "$mode" in install|upgrade|new-website-password|website-password|api-password|bridge-password|bridge-api-password|migrate-database) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]] | website-password | api-password [--stdin] [--thumbprint <x>] [--check] | bridge-password [--endpoint <url>] | bridge-api-password [--stdin] --api-url <wss://the API:5083> --thumbprint <x> [--check] | migrate-database --to <Sqlite|MySql> [--connection \"...\"] [--password-stdin] [--force] [--dry-run]" >&2; exit 2 ;; esac
 import_from=""; import_settings=""
 if [ "${2:-}" = "--import-1x" ]; then
     import_from=${3:?--import-1x needs the 1.x data folder}
@@ -144,6 +151,56 @@ as_bridge() {
     (cd "$ETC/bridge" && runuser -u meshcore-bridge -- env HOME="$VAR/bridge" DOTNET_ENVIRONMENT=Production \
         DOTNET_BUNDLE_EXTRACT_BASE_DIR="$VAR/bridge/.net" "$OPT/bridge/MeshCore.Bridge" "$@" "--Bridge:DataDirectory=$VAR/bridge")
 }
+
+# The database (Phase 12): the copy runs as the API's user, so it reads the API's database with the API's keys and
+# encrypts the new password with them (the running service can't write its settings). The API is stopped for the copy
+# and started again afterwards if it was running: on the copy, or on its old database when the copy didn't work.
+if [ "$mode" = migrate-database ]; then
+    shift
+    target_pw=""; from_pw=""; asked=0
+    case " $* " in *" --password-stdin "* | *" --from-password-stdin "*)
+        if [ -t 0 ]; then # asked for here, hidden; then handed on through a pipe, never on a command line
+            asked=1
+            ask_hidden() {
+                printf '%s' "$1" >&2
+                stty -echo 2>/dev/null || true
+                IFS= read -r answer || answer=""
+                stty echo 2>/dev/null || true
+                printf '\n' >&2
+            }
+            case " $* " in *" --password-stdin "*) ask_hidden "The new database's password: "; target_pw=$answer ;; esac
+            case " $* " in *" --from-password-stdin "*) ask_hidden "The database's password to copy from: "; from_pw=$answer ;; esac
+            answer=""
+        fi ;;
+    esac
+    was_running=0
+    if [ -d /run/systemd/system ] && systemctl is-active --quiet meshcore-api.service; then
+        was_running=1
+        echo "Stopping meshcore-api for the copy."
+        systemctl stop meshcore-api.service
+    fi
+    copy_exit=0
+    if [ "$asked" = 1 ]; then
+        { case " $* " in *" --password-stdin "*) printf '%s\n' "$target_pw" ;; esac
+          case " $* " in *" --from-password-stdin "*) printf '%s\n' "$from_pw" ;; esac; } \
+            | as_api migrate-database "$@" --switch --settings "$ETC/api/appsettings.Local.json" || copy_exit=$?
+    else
+        as_api migrate-database "$@" --switch --settings "$ETC/api/appsettings.Local.json" || copy_exit=$?
+    fi
+    target_pw=""; from_pw=""
+    if [ -f "$ETC/api/appsettings.Local.json" ]; then
+        chown meshcore-api:meshcore-api "$ETC/api/appsettings.Local.json"
+        chmod 600 "$ETC/api/appsettings.Local.json"
+    fi
+    if [ "$was_running" = 1 ]; then
+        systemctl start meshcore-api.service
+        echo "Started meshcore-api again."
+    fi
+    if [ "$copy_exit" != 0 ]; then
+        echo "The copy didn't finish (exit $copy_exit): the API keeps its database. See docs/DATABASE.md." >&2
+    fi
+    exit "$copy_exit"
+fi
 
 # The radio bridge, one side at a time, each as its service's user (docs/BRIDGE-PLAN.md).
 if [ "$mode" = bridge-password ] || [ "$mode" = bridge-api-password ]; then

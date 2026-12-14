@@ -19,6 +19,11 @@
     Administrators, SYSTEM and that service) and starts the services, which encrypt it there on their first start,
     within seconds. It is never shown and never on a command line. -NewWebsitePassword makes a new one.
 
+    Another database (docs\DATABASE.md): -MigrateDatabase MySql -DatabaseConnection "..." stops the API, copies its data
+    to that database and checks it row by row (MeshCore.Api migrate-database), points the API at it and starts it again.
+    The database password is asked for (hidden) and written for the service to encrypt with its own keys on its start,
+    as the website password. -MigrateDatabase Sqlite goes back. The old database is never changed.
+
     Running the programs as console apps (start-platform.ps1) stays fully supported; don't run both at once.
     See docs\install-windows.md.
 
@@ -54,6 +59,10 @@
 .EXAMPLE
     .\service\install-windows-service.ps1 -Only bridge -ApiUrl wss://192.168.1.20:5083 -ApiThumbprint 3F9A... -Radio COM11   # the bridge
 .EXAMPLE
+    .\service\install-windows-service.ps1 -MigrateDatabase MySql -DatabaseConnection "Server=db;Database=meshcore;User=meshcore"   # to MySQL
+.EXAMPLE
+    .\service\install-windows-service.ps1 -MigrateDatabase Sqlite -ReplaceDatabase   # back to SQLite (meshcore.db in the data folder)
+.EXAMPLE
     .\service\install-windows-service.ps1 -Uninstall                 # remove the services; settings and data stay
 #>
 [CmdletBinding()]
@@ -86,6 +95,16 @@ param(
     [switch] $NewBridgePassword,
     # -Only bridge: the bridge password the API computer's installer showed. Asked for (hidden) when not given.
     [securestring] $BridgePassword,
+    # The API's data to another database (docs\DATABASE.md): Sqlite or MySql. The copy is checked row by row; then the
+    # API uses it. With -DatabaseConnection (for MySQL: "Server=<host>;Database=meshcore;User=meshcore", no password).
+    [ValidateSet("Sqlite", "MySql")] [string] $MigrateDatabase,
+    [string] $DatabaseConnection,
+    # The new MySQL database's password. Asked for (hidden) when not given.
+    [securestring] $DatabasePassword,
+    # The password of the MySQL database the API uses now, when moving away from MySQL. Asked for (hidden) when not given.
+    [securestring] $CurrentDatabasePassword,
+    # The target database isn't empty: replace it (SQLite: the old file is kept, renamed; MySQL: the database is dropped).
+    [switch] $ReplaceDatabase,
     [switch] $Uninstall
 )
 
@@ -122,6 +141,42 @@ function Stop-MeshCoreServices([object[]] $which = $services) {
     }
 }
 
+# ---- Settings files ---------------------------------------------------------------------------------------------
+# One string value in a settings file, written in place (the rest of the file stays as it is): the first
+# "<name>": value inside the section "<section>": { ... } (or anywhere, without a section).
+function Set-SettingValue([string] $file, [string] $section, [string] $name, [string] $value) {
+    $text = [IO.File]::ReadAllText($file)
+    $literal = ConvertTo-Json $value
+    $pattern = if ($section) { "(?s)(`"$section`"\s*:\s*\{[^{}]*?`"$name`"\s*:\s*)(null|`"(?:[^`"\\]|\\.)*`")" }
+               else { "(?s)(`"$name`"\s*:\s*)(null|`"(?:[^`"\\]|\\.)*`")" }
+    $regex = [regex]::new($pattern)
+    if (-not $regex.IsMatch($text)) { throw "Can't find $section`:$name in $file. Set it by hand (docs\WEBSITE-PASSWORD.md)." }
+    $text = $regex.Replace($text, { param($m) $m.Groups[1].Value + $literal }, 1)
+    [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
+function Get-SettingValue([string] $file, [string] $section, [string] $name) {
+    try { $text = [IO.File]::ReadAllText($file) } catch [IO.IOException] { return $null } # the service swapping it in
+    $inSection = if ($section) { "`"$section`"\s*:\s*\{[^{}]*?" } else { "" }
+    $match = [regex]::Match($text, "(?s)$inSection`"$name`"\s*:\s*(null|`"((?:[^`"\\]|\\.)*)`")")
+    if ($match.Success -and $match.Groups[2].Success) { return $match.Groups[2].Value }
+    return $null
+}
+
+# Like Set-SettingValue, but adds "<name>": value at the start of the section when it isn't there yet.
+function Set-OrAddSettingValue([string] $file, [string] $section, [string] $name, [string] $value) {
+    if ([regex]::IsMatch([IO.File]::ReadAllText($file), "(?s)`"$section`"\s*:\s*\{[^{}]*?`"$name`"\s*:")) {
+        Set-SettingValue $file $section $name $value
+        return
+    }
+    $text = [IO.File]::ReadAllText($file)
+    $regex = [regex]::new("(`"$section`"\s*:\s*\{)")
+    if (-not $regex.IsMatch($text)) { throw "Can't find the $section section in $file. Set $section`:$name by hand." }
+    $literal = ConvertTo-Json $value
+    $text = $regex.Replace($text, { param($m) $m.Groups[1].Value + "`n      `"$name`": $literal," }, 1)
+    [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
+}
+
 if ($Uninstall) {
     Stop-MeshCoreServices
     foreach ($s in $services) {
@@ -132,6 +187,89 @@ if ($Uninstall) {
     }
     Get-NetFirewallRule -Group $firewallGroup, $apiFirewallGroup, $bridgeFirewallGroup -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     Write-Host "Firewall rules removed. The programs, settings and data are still in $InstallFolder (delete it yourself if you want)."
+    return
+}
+
+# ---- Another database (Phase 12) ----------------------------------------------------------------------------------
+# The copy runs here, as Administrator. The password of the database in use is the service's, encrypted with keys only
+# the service can read: it's asked for instead, and the copy is told where the data is (--from). The new password is
+# written plain, readable by Administrators, SYSTEM and the service only, and the service encrypts it on its start.
+if ($MigrateDatabase) {
+    $apiFolder = Join-Path $InstallFolder "api"
+    $apiExe = Join-Path $apiFolder "MeshCore.Api.exe"
+    $apiFile = Join-Path $apiFolder "appsettings.json"
+    if (-not (Test-Path $apiExe)) { throw "The API isn't installed in $InstallFolder (api\MeshCore.Api.exe). Install it first, or give -InstallFolder." }
+    if ($MigrateDatabase -eq "MySql" -and -not $DatabaseConnection) {
+        throw '-MigrateDatabase MySql needs -DatabaseConnection "Server=<host>;Database=meshcore;User=meshcore" (without the password: it is asked for).'
+    }
+    $unescape = { param($v) if ($v) { ConvertFrom-Json "`"$v`"" } else { $null } } # a JSON string's content, as the program reads it
+    $fromProvider = & $unescape (Get-SettingValue $apiFile "Database" "Provider")
+    if (-not $fromProvider) { $fromProvider = "Sqlite" }
+    $fromConnection = & $unescape (Get-SettingValue $apiFile "Database" "ConnectionString")
+    if (-not $fromConnection -and $fromProvider -eq "Sqlite") { $fromConnection = & $unescape (Get-SettingValue $apiFile "ConnectionStrings" "Mesh") }
+
+    $copyArgs = @("migrate-database", "--from", $fromProvider)
+    if ($fromConnection) { $copyArgs += @("--from-connection", $fromConnection) }
+    $copyArgs += @("--to", $MigrateDatabase)
+    if ($DatabaseConnection) { $copyArgs += @("--connection", $DatabaseConnection) }
+    if ($ReplaceDatabase) { $copyArgs += @("--force", "--force") }
+    $plain = { param($secure) [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)) }
+    $lines = @() # the passwords, on the copy's standard input: never on a command line
+    $newPassword = $null
+    if ($MigrateDatabase -eq "MySql") {
+        if (-not $DatabasePassword) { $DatabasePassword = Read-Host "Password of the MySQL user in -DatabaseConnection" -AsSecureString }
+        $newPassword = & $plain $DatabasePassword
+        $copyArgs += "--password-stdin"
+        $lines += $newPassword
+    }
+    if ($fromProvider -eq "MySql") {
+        if (-not $CurrentDatabasePassword) { $CurrentDatabasePassword = Read-Host "Password of the MySQL database the API uses now" -AsSecureString }
+        $copyArgs += "--from-password-stdin"
+        $lines += (& $plain $CurrentDatabasePassword)
+    }
+
+    $wasRunning = @($services | Where-Object { (Get-Service -Name $_.Name -ErrorAction SilentlyContinue).Status -eq "Running" })
+    Stop-MeshCoreServices # the website too: it depends on the API
+    Push-Location $apiFolder
+    try {
+        if ($lines) {
+            $saved = $OutputEncoding
+            $OutputEncoding = New-Object System.Text.UTF8Encoding $false
+            try { $lines | & $apiExe @copyArgs } finally { $OutputEncoding = $saved }
+        } else {
+            & $apiExe @copyArgs
+        }
+        $copyExit = $LASTEXITCODE
+    } finally {
+        Pop-Location
+        $lines = $null
+    }
+    if ($copyExit -eq 0) {
+        icacls $apiFile /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "NT SERVICE\meshcore-api:M" | Out-Null
+        if (-not [regex]::IsMatch([IO.File]::ReadAllText($apiFile), '"Database"\s*:\s*\{')) {
+            $text = [IO.File]::ReadAllText($apiFile)
+            $text = ([regex]'^\s*\{').Replace($text, "{`n  `"Database`": { `"Provider`": `"Sqlite`", `"ConnectionString`": `"`", `"Password`": `"`" },", 1)
+            [IO.File]::WriteAllText($apiFile, $text, (New-Object System.Text.UTF8Encoding $false))
+        }
+        Set-OrAddSettingValue $apiFile "Database" "Provider" $MigrateDatabase
+        Set-OrAddSettingValue $apiFile "Database" "ConnectionString" "$DatabaseConnection" # empty: SQLite's meshcore.db in the data folder
+        Set-OrAddSettingValue $apiFile "Database" "Password" "$newPassword"
+        if (Get-SettingValue $apiFile "ConnectionStrings" "Mesh") { Set-SettingValue $apiFile "ConnectionStrings" "Mesh" "" } # the old setting
+        Write-Host "The API now uses that database."
+    }
+    $newPassword = $null
+    foreach ($s in $services | Where-Object { $_.Name -in @($wasRunning | ForEach-Object { $_.Name }) }) { Start-Service -Name $s.Name }
+    if ($copyExit -ne 0) { throw "The copy didn't finish (exit $copyExit): the API keeps its database. See docs\DATABASE.md." }
+    if ($MigrateDatabase -eq "MySql" -and ($wasRunning | Where-Object { $_.Part -eq "api" })) {
+        $until = (Get-Date).AddSeconds(60)
+        while ((Get-Date) -lt $until -and -not "$(Get-SettingValue $apiFile "Database" "Password")".StartsWith("enc:v1:")) { Start-Sleep -Milliseconds 500 }
+        if (-not "$(Get-SettingValue $apiFile "Database" "Password")".StartsWith("enc:v1:")) {
+            throw "meshcore-api didn't encrypt the database password in $apiFile within 60 seconds. Its log ($apiFolder\data\logs) says why."
+        }
+        Write-Host "The service encrypted the database password with its own keys."
+    } elseif ($MigrateDatabase -eq "MySql") {
+        Write-Warning "meshcore-api isn't running: the database password is unencrypted in $apiFile until it starts (Start-Service meshcore-api)."
+    }
     return
 }
 
@@ -188,28 +326,6 @@ if (-not $sameFolder) {
     }
 }
 
-# ---- Settings ---------------------------------------------------------------------------------------------------
-# One string value in a settings file, written in place (the rest of the file stays as it is): the first
-# "<name>": value inside the section "<section>": { ... } (or anywhere, without a section).
-function Set-SettingValue([string] $file, [string] $section, [string] $name, [string] $value) {
-    $text = [IO.File]::ReadAllText($file)
-    $literal = ConvertTo-Json $value
-    $pattern = if ($section) { "(?s)(`"$section`"\s*:\s*\{[^{}]*?`"$name`"\s*:\s*)(null|`"(?:[^`"\\]|\\.)*`")" }
-               else { "(?s)(`"$name`"\s*:\s*)(null|`"(?:[^`"\\]|\\.)*`")" }
-    $regex = [regex]::new($pattern)
-    if (-not $regex.IsMatch($text)) { throw "Can't find $section`:$name in $file. Set it by hand (docs\WEBSITE-PASSWORD.md)." }
-    $text = $regex.Replace($text, { param($m) $m.Groups[1].Value + $literal }, 1)
-    [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
-}
-
-function Get-SettingValue([string] $file, [string] $section, [string] $name) {
-    try { $text = [IO.File]::ReadAllText($file) } catch [IO.IOException] { return $null } # the service swapping it in
-    $inSection = if ($section) { "`"$section`"\s*:\s*\{[^{}]*?" } else { "" }
-    $match = [regex]::Match($text, "(?s)$inSection`"$name`"\s*:\s*(null|`"((?:[^`"\\]|\\.)*)`")")
-    if ($match.Success -and $match.Groups[2].Success) { return $match.Groups[2].Value }
-    return $null
-}
-
 # ---- MeshCore 1.x (S-21) ------------------------------------------------------------------------------------------
 # The 1.x service, or the folder given with -Import1x: where its data is, and which account can read its keys.
 $legacy = $null
@@ -238,20 +354,6 @@ if ($legacyService -or $Import1x) {
     } elseif (Get-Process -Name MeshCore.Host -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($legacyFolder, [StringComparison]::OrdinalIgnoreCase) }) {
         throw "MeshCore 1.x is running from $legacyFolder. Close it (Ctrl+C in its window), then run this again."
     }
-}
-
-# Like Set-SettingValue, but adds "<name>": value at the start of the section when it isn't there yet.
-function Set-OrAddSettingValue([string] $file, [string] $section, [string] $name, [string] $value) {
-    if ([regex]::IsMatch([IO.File]::ReadAllText($file), "(?s)`"$section`"\s*:\s*\{[^{}]*?`"$name`"\s*:")) {
-        Set-SettingValue $file $section $name $value
-        return
-    }
-    $text = [IO.File]::ReadAllText($file)
-    $regex = [regex]::new("(`"$section`"\s*:\s*\{)")
-    if (-not $regex.IsMatch($text)) { throw "Can't find the $section section in $file. Set $section`:$name by hand." }
-    $literal = ConvertTo-Json $value
-    $text = $regex.Replace($text, { param($m) $m.Groups[1].Value + "`n      `"$name`": $literal," }, 1)
-    [IO.File]::WriteAllText($file, $text, (New-Object System.Text.UTF8Encoding $false))
 }
 
 # Like Set-OrAddSettingValue one level down: "<parent>": { "<section>": { "<name>": value } }, adding the section when

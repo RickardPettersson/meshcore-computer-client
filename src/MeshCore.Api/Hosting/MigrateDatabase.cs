@@ -43,7 +43,8 @@ public static class MigrateDatabaseCommand
           --dry-run                 check both sides and count the rows; copy nothing
           --force                   the target isn't empty: replace it (SQLite: the old file is kept, renamed;
                                     MySQL: the database is dropped). Asks first; give it twice not to ask.
-          --switch                  afterwards, point the API at the target (its appsettings.json)
+          --switch                  afterwards, point the API at the target (its appsettings.json), the password
+                                    encrypted with this user's keys: run it as the user the API runs as
           --settings <file>         the settings file --switch changes (default: this program's appsettings.json)
 
         Exit codes: 0 copied and checked; 1 failed; 2 wrong use; 5 the target isn't empty (see --force).
@@ -130,7 +131,12 @@ public static class MigrateDatabaseCommand
         DatabaseSettings source, target;
         try
         {
-            builder.UseEncryptedSettings(dataDirectory, DatabaseSettings.PasswordKey);
+            if (from is null)
+            {
+                // The API's own database: its password decrypted. With --from the settings' password isn't needed, and
+                // isn't touched (it may be another account's, e.g. a Windows service's).
+                builder.UseEncryptedSettings(dataDirectory, DatabaseSettings.PasswordKey);
+            }
             var password = passwordStdin ? await ReadLineAsync(input, "--password-stdin") : null;
             var fromPassword = fromPasswordStdin ? await ReadLineAsync(input, "--from-password-stdin") : null;
             source = from is null
@@ -229,8 +235,12 @@ public static class MigrateDatabaseCommand
         {
             JsonSettingsFile.SetString(settingsFile, DatabaseSettings.ProviderKey, target.Provider.ToString());
             JsonSettingsFile.SetString(settingsFile, DatabaseSettings.ConnectionStringKey, target.ConnectionString);
-            JsonSettingsFile.SetString(settingsFile, DatabaseSettings.PasswordKey, target.Password ?? ""); // plain: the API encrypts it on start
-            if (HasLegacySetting(settingsFile))
+            // Encrypted with this user's keys, which are the API's when this runs as the API's user (a Linux service
+            // can't write its settings itself).
+            JsonSettingsFile.SetString(settingsFile, DatabaseSettings.PasswordKey,
+                target.Password is null ? "" : SettingsProtector.ForDataDirectory(dataDirectory).Protect(target.Password));
+            // The old setting, wherever it is, would point elsewhere: blanked in the file that wins.
+            if (HasLegacySetting(settingsFile) || !string.IsNullOrEmpty(builder.Configuration[DatabaseSettings.LegacyConnectionStringKey]))
             {
                 JsonSettingsFile.SetString(settingsFile, DatabaseSettings.LegacyConnectionStringKey, "");
             }

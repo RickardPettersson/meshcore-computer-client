@@ -62,6 +62,7 @@ Restart `meshcore-api` after changing `api\appsettings.json`, and `meshcore-web`
 | Task | Command (Administrator PowerShell, in the unpacked folder) |
 |---|---|
 | A new website password for both | `.\service\install-windows-service.ps1 -NewWebsitePassword` |
+| Move the data to MySQL (asks for the password; stops and starts the services) | `.\service\install-windows-service.ps1 -MigrateDatabase MySql -DatabaseConnection "Server=db;Database=meshcore;User=meshcore"` (back: `-MigrateDatabase Sqlite -ReplaceDatabase`) |
 | Remove the services (settings and data stay) | `.\service\install-windows-service.ps1 -Uninstall` |
 
 Don't run `start-platform.ps1` while the services run: they would compete for the radio and the ports.

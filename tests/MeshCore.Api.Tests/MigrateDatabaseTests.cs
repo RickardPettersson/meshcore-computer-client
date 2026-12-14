@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using MeshCore.Api.Hosting;
 using MeshCore.Data;
 using MeshCore.Data.Sqlite;
+using MeshCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
@@ -231,9 +232,47 @@ public sealed class MigrateDatabaseTests : IDisposable
         var json = JsonNode.Parse(await File.ReadAllTextAsync(settings))!;
         Assert.Equal(target.Settings.Provider.ToString(), (string?)json["Database"]!["Provider"]);
         Assert.Equal(target.Settings.ConnectionString, (string?)json["Database"]!["ConnectionString"]);
-        Assert.Equal(target.Settings.Password ?? "", (string?)json["Database"]!["Password"]); // plain until the API encrypts it
+        var password = (string?)json["Database"]!["Password"];
+        if (target.Settings.Password is null)
+        {
+            Assert.Equal("", password);
+        }
+        else
+        {
+            // Encrypted with this user's keys: the API, run as the same user, reads it.
+            Assert.True(SettingsProtector.IsEncrypted(password));
+            Assert.Equal(target.Settings.Password, SettingsProtector.ForDataDirectory(Data).Unprotect(password!));
+        }
         Assert.Equal("", (string?)json["ConnectionStrings"]!["Mesh"]); // the old setting can't point elsewhere any more
         Assert.Equal("simulator", (string?)json["MeshCore"]!["Connection"]);
+    }
+
+    [Fact]
+    public async Task Switch_blanks_the_old_setting_from_another_file_in_the_one_it_writes()
+    {
+        await MakeSourceAsync();
+        var target = Target();
+        var local = Path.Combine(_folder, "appsettings.Local.json"); // as the Linux services: the API can't write appsettings.json
+
+        var (exit, _, error) = await RunAsync(target.Input, interactive: false,
+            [.. target.Args, "--switch", "--settings", local, "--ConnectionStrings:Mesh=Data Source=old.db"]);
+
+        Assert.True(exit == 0, error);
+        var json = JsonNode.Parse(await File.ReadAllTextAsync(local))!;
+        Assert.Equal(target.Settings.Provider.ToString(), (string?)json["Database"]!["Provider"]);
+        Assert.Equal("", (string?)json["ConnectionStrings"]!["Mesh"]);
+    }
+
+    [Fact]
+    public async Task With_from_a_password_this_user_cant_decrypt_in_the_settings_is_left_alone()
+    {
+        // The Windows installer runs the copy as Administrator; the service's password is the service's.
+        await MakeSourceAsync();
+        var target = Target();
+
+        var (exit, _, error) = await RunAsync(target.Input, interactive: false, [.. target.Args, "--Database:Password=enc:v1:the-services-own"]);
+
+        Assert.True(exit == 0, error);
     }
 
     [Theory]
