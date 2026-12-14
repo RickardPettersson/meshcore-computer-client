@@ -319,7 +319,7 @@ development PC; the owner chose to skip it): that check moves to D-04's CI MySQL
     encrypted and not in the file in plain text, the API's log, the self-check as `meshcore-api`, the website. Then it
     moves back to SQLite (`--force --force`, the old file kept).
   - On Windows, the services move to another SQLite file and back.
-  - Green in CI #125 (macOS wasn't run: GitHub had no macOS runner free; it passed in #123 and #124 with these changes).
+  - Green in CI #125 (macOS wasn't run there: GitHub had no macOS runner free) and in CI #126, every job.
 - **Fixes along the way:**
   - A service that isn't installed (the bridge) was read under strict mode.
   - PowerShell splits an unquoted `-h127.0.0.1` at the dot, so the `mysql` client in the test got wrong arguments.
