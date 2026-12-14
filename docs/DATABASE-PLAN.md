@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 and D-02 done · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-03 done (D-03 without a live server yet) · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -155,8 +155,8 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 |---|---|---|
 | D-01 ✅ (`dee8ff6`) | `Database` settings and `DatabaseSetup`; `ConnectionStrings:Mesh` kept; `Database:Password` encrypted in place; a password inside the connection string refused; clear errors and retry when the database is down; `/healthz` shows the database state | The API starts as before on SQLite with no settings changed; an unknown provider and a refused connection give clear messages |
 | D-02 ✅ (`e3ed7cf`) | Split into `MeshCore.Data` (provider-free), `MeshCore.Data.Sqlite` (today's migrations, IDs unchanged) and the design-time factories; `build/add-migration.ps1` | An existing 2.0 database (a copy of real data) starts with no migration applied; all tests pass |
-| D-03 | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
-| D-04 | Tests on both providers: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
+| D-03 ✅ (`799fcfe`, no live run yet) | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
+| D-04 | Tests on both providers, and D-03's live check: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
 | D-05 | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
 | D-06 | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
 | D-07 | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
@@ -217,3 +217,21 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
   may not use `MeshCore.Data.Sqlite`. All 662 tests pass; CI #110 green.
 - Checked on a scratchpad copy of the owner's 2.2 database (deleted afterwards): the API started, logged "up to date",
   applied no migration (still 7) and changed no counts (1,734 messages, 91 routes, 5,411 battery readings).
+
+**D-03** (`799fcfe`): MySQL as a second database. **Not yet run against a live MySQL server** (none on the
+development PC; the owner chose to skip it): that check moves to D-04's CI MySQL job.
+- Provider: Oracle's `MySql.EntityFrameworkCore` 10.0.12. Checked again on 2026-12-14: Pomelo still has no EF Core 10
+  release (its upgrade pull request is open, and its README points EF Core 10 users to the Microting fork).
+- `MeshCore.Data.MySql`: `MySqlMeshDatabase`, `UseMeshMySql` (its own migrations; retries: 5 tries up to 10 s apart),
+  the design-time factory, and one Initial migration with the whole schema: `AUTO_INCREMENT` IDs, `int unsigned` ACK
+  codes, `bigint` dates, `longblob` paths.
+- Oracle's provider ignores character sets and collations set in the model, so the Initial migration has one line added
+  by hand: `ALTER DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`, before the tables, which take it as default.
+  Its generated code also names a class without a `using` when the model has MySQL annotations; there are none now.
+- Settings: `Database:Provider` `MySql` needs `Database:ConnectionString` with server, database and user, and never
+  reads `ConnectionStrings:Mesh`. The password is added only when connecting (`PersistSecurityInfo` off); logs say
+  "MySQL (server:port, database x, user y)".
+- `build/add-migration.ps1` covers both databases; both match the model.
+- Tests: 3 new (MySQL settings and refusals, the password kept out of every description and added when connecting,
+  MySQL's migrations matching the model without a server); the website may not use `MeshCore.Data.MySql` or
+  `MySql.Data`. All 665 tests pass; CI #112 green.
