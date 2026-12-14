@@ -270,3 +270,27 @@ public sealed class AuthValueEntity
 
     public required string Value { get; set; }
 }
+
+/// <summary>
+/// One Data Protection key (or revocation) as ASP.NET Core writes it, an XML element (KUBERNETES-PLAN K-02). Each program
+/// has its own key ring: <see cref="KeyRingNames.Api"/> and <see cref="KeyRingNames.Website"/>. On Windows the secret part
+/// is encrypted with DPAPI, with <c>MeshCore:KeyCertificate</c> with that certificate, before it is stored.
+/// </summary>
+public sealed class KeyRingEntity
+{
+    public required string Ring { get; set; }
+
+    public required string Name { get; set; }
+
+    public required string Xml { get; set; }
+
+    public DateTimeOffset CreatedUtc { get; set; }
+}
+
+/// <summary>The key rings in the <c>KeyRings</c> table.</summary>
+public static class KeyRingNames
+{
+    public const string Api = "api";
+
+    public const string Website = "web";
+}

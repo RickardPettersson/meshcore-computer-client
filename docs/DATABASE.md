@@ -26,8 +26,11 @@ How it was built and tested: [DATABASE-PLAN.md](DATABASE-PLAN.md).
 
 - **Versions:** MySQL 8.0 and 8.4 LTS (tested on 8.4). MariaDB isn't supported (the provider is Oracle's, which doesn't
   support it), and neither is MySQL 5.7.
-- **The users are in the database** since 2.4, so they move to MySQL with the rest. The encryption keys stay files in
-  the API's data folder (`keys/`): keep backing up the data folder.
+- **The users are in the database** since 2.4, so they move to MySQL with the rest. So are the encryption keys behind
+  sign-ins, the API's and the website's. They are **not** copied by `migrate-database`: on Windows they only work for
+  the account that made them, so the API makes new ones on the new database and everyone signs in once. The `keys/`
+  folder in the API's data folder stays: it encrypts the passwords in the settings files, this database's among them,
+  which are needed before the database can be reached. Keep backing up the data folder.
 - **Both behave the same**: text is stored as `utf8mb4` (emoji included) and compared byte for byte, as in SQLite. The
   whole test suite runs on both in CI.
 

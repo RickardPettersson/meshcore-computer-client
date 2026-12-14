@@ -47,7 +47,8 @@ public sealed partial class ApiProgram
         try
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
-            builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey, Bridge.BridgeLinkOptions.PasswordKey, DatabaseSettings.PasswordKey);
+            builder.UseEncryptedSettings(dataDirectory, WebsiteOptions.PasswordKey, Bridge.BridgeLinkOptions.PasswordKey, DatabaseSettings.PasswordKey,
+                KeyCertificate.PasswordKey);
             try
             {
                 _ = builder.Configuration.DatabaseSettings(dataDirectory); // checked here, so a wrong one stops the start with its message
@@ -57,6 +58,7 @@ public sealed partial class ApiProgram
                 throw new SettingsException(ex.Message);
             }
             _ = Auth.UsersFile.Read(dataDirectory); // a users file from before 2.4 that can't be read stops the start here
+            KeyCertificate.Load(builder.Configuration)?.Dispose(); // a key certificate that can't be used stops it too (K-02)
             if ((WebsitePassword.Problem(builder.Configuration) ?? Bridge.BridgePassword.Problem(builder.Configuration)) is { } problem)
             {
                 throw new SettingsException(problem);
@@ -86,6 +88,7 @@ public sealed partial class ApiProgram
             : default((System.Security.Cryptography.X509Certificates.X509Certificate2, bool)?);
         builder.TagKestrelEndpoints(internalCertificate?.Item1); // which port a request came in on: Local (scripts) or Internal (the website)
         builder.AddApiLimits(); // request size, header and timeout limits (S-14)
+        builder.Services.WithoutKeyPreload(); // the keys are read when first needed, once the database is there (K-02)
 
         var app = builder.Build();
         app.LogEncryptedSettings();

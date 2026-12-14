@@ -16,6 +16,9 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
 {
     private readonly string _dataDir = Path.Combine(Path.GetTempPath(), "mcc-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>The website's data folder (deleted with the factory).</summary>
+    internal string DataDirectory => _dataDir;
+
     /// <summary>The API program the website talks to; null means it's down.</summary>
     internal ApiFactory? Api { get; set; } = api;
 
@@ -47,6 +50,7 @@ public sealed class WebOnlyFactory(ApiFactory api) : WebApplicationFactory<WebPr
         {
             services.AddHttpClient<MeshApiClient>().ConfigurePrimaryHttpMessageHandler(() => new ToCurrentApi(this));
             services.AddHttpClient(ApiHubRelay.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new ToCurrentApi(this));
+            services.AddHttpClient(ApiKeyRepository.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => new ToCurrentApi(this));
             services.PostConfigure<RelayOptions>(o =>
             {
                 o.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;

@@ -68,7 +68,7 @@ public static class ApiServer
         }
 
         // ---- Auth, REST API, images, live updates ---------------------------------------
-        builder.Services.AddMeshCoreAuth(builder.Configuration, dataDirectory);
+        builder.Services.AddMeshCoreAuth(builder.Configuration);
         builder.Services.AddMeshCoreApi();
         builder.Services.AddMeshCoreImages(builder.Configuration);
         builder.Services.AddMeshCoreRealtime();
@@ -87,7 +87,7 @@ public static class ApiServer
     }
 
     /// <summary>
-    /// Brings the database up to date, moves the users in from their old file, and loads the token signing key. Call after <c>Build()</c>. A database that can't be
+    /// Brings the database up to date, moves the users and keys in from their old files, and loads the token signing key. Call after <c>Build()</c>. A database that can't be
     /// reached doesn't stop the start: the attempts go on in the background (<see cref="DatabaseStartup"/>).
     /// </summary>
     public static async Task PrepareMeshCoreApiServerAsync(this WebApplication app, string dataDirectory)
@@ -97,7 +97,9 @@ public static class ApiServer
             app.Services.GetRequiredService<DatabaseSettings>(), app.Logger, app.Lifetime.ApplicationStopping,
             whenUpToDate: async stopping =>
             {
-                // The users file from before 2.4 moves into the database once (K-01).
+                // The users file and the keys from before 2.4 move into the database once (K-01, K-02); the keys first, as
+                // they encrypt the token-signing key that comes with the users.
+                await KeyRingFiles.MoveAsync(dataDirectory, app.Services.GetRequiredService<KeyRingTables>(), app.Logger, stopping);
                 await UsersFile.MoveAsync(dataDirectory, app.Services.GetRequiredService<DatabaseUserStore>(), app.Logger, stopping);
                 var keys = app.Services.GetRequiredService<JwtKeyProvider>();
                 await keys.InitializeAsync(stopping);
@@ -118,6 +120,7 @@ public static class ApiServer
         ArgumentNullException.ThrowIfNull(app);
         var controllers = app.MapControllers();
         var hub = app.MapHub<MeshHub>(MeshHub.ApiPath);
+        app.MapWebsiteKeyRing(); // the website's keys (K-02): the website password only, so the internal endpoint only
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Api:EnableDocs"))
         {
             app.MapMeshCoreApiDocs();

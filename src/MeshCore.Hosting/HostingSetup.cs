@@ -92,22 +92,65 @@ public static class HostingSetup
     }
 
     /// <summary>
-    /// The program's key ring outside the host (commands, startup): the same keys and application name as
-    /// <see cref="AddMeshCoreDataProtection"/>, so values protected here can be read there and the other way round.
+    /// The settings key ring in the data folder's <c>keys</c> folder: it encrypts the passwords in the settings files
+    /// (<c>enc:v1:</c>) and the certificate files. It stays a folder because those are needed before the database can be
+    /// reached (the database's own password is one of them). The keys behind sign-ins are in the database
+    /// (<see cref="AddMeshCoreDataProtection"/>).
     /// </summary>
     public static Microsoft.AspNetCore.DataProtection.IDataProtectionProvider KeyRing(string dataDirectory) => SettingsKeyRing.Create(dataDirectory);
 
-    /// <summary>Data Protection keys in the data folder (encrypted with DPAPI on Windows).</summary>
-    public static IServiceCollection AddMeshCoreDataProtection(this IServiceCollection services, string dataDirectory)
+    /// <summary>
+    /// The host's Data Protection keys (sign-in cookies and tokens, the token-signing key) in <paramref name="repository"/>:
+    /// the API's database, or for the website the API (KUBERNETES-PLAN K-02). Before they are stored, the keys are encrypted
+    /// with <c>MeshCore:KeyCertificate</c> when it's set, otherwise with DPAPI on Windows.
+    /// </summary>
+    public static IServiceCollection AddMeshCoreDataProtection(this IServiceCollection services, IConfiguration configuration,
+        Func<IServiceProvider, Microsoft.AspNetCore.DataProtection.Repositories.IXmlRepository> repository)
     {
-        var dataProtection = services.AddDataProtection()
-            .SetApplicationName(DataProtectionApplicationName)
-            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
-        if (OperatingSystem.IsWindows())
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(repository);
+        var dataProtection = services.AddDataProtection().SetApplicationName(DataProtectionApplicationName);
+        services.AddSingleton<Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>>(sp =>
+            new Microsoft.Extensions.Options.ConfigureOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>(o => o.XmlRepository = repository(sp)));
+        if (KeyCertificate.Load(configuration) is { } certificate)
+        {
+            dataProtection.ProtectKeysWithCertificate(certificate).UnprotectKeysWithAnyCertificate(certificate);
+        }
+        else if (OperatingSystem.IsWindows())
         {
             dataProtection.ProtectKeysWithDpapi();
         }
         return services;
+    }
+
+    /// <summary>Data Protection's own service that reads the keys as the program starts (see <see cref="WithoutKeyPreload"/>).</summary>
+    public const string KeyPreloadService = "Microsoft.AspNetCore.DataProtection.Internal.DataProtectionHostedService";
+
+    /// <summary>
+    /// No reading of the keys while the program starts: the database or the API is often not there yet, and that read
+    /// only logs a long error. The first real use reads them (and the website's pages say so while the API can't be
+    /// reached). Call last, just before <c>Build()</c>: cookies, form tokens and the rest add the service back.
+    /// </summary>
+    public static IServiceCollection WithoutKeyPreload(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        foreach (var preload in services.Where(s => s.ServiceType == typeof(IHostedService) && s.ImplementationType?.FullName == KeyPreloadService).ToList())
+        {
+            services.Remove(preload);
+        }
+        return services;
+    }
+
+    /// <summary>The key files of a <c>keys</c> folder from before 2.4, for the move into the database (K-02).</summary>
+    public static IReadOnlyList<(string Name, string Xml)> KeyFiles(string dataDirectory)
+    {
+        var folder = Path.Combine(dataDirectory, "keys");
+        if (!Directory.Exists(folder))
+        {
+            return [];
+        }
+        return [.. Directory.EnumerateFiles(folder, "*.xml").Order(StringComparer.Ordinal)
+            .Select(f => (Path.GetFileNameWithoutExtension(f), File.ReadAllText(f)))];
     }
 
     /// <summary>Service support, log files, and (for the website) HTTPS on the LAN.</summary>

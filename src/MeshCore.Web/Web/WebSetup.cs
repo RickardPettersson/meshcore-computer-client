@@ -107,11 +107,22 @@ public static partial class WebSetup
 
     /// <summary>
     /// Sign-in for the website on its own: the auth cookie (set up in <see cref="AddMeshCoreWeb"/>), the shared policies,
-    /// Data Protection keys for the cookie, and the sign-in rate limit per browser.
+    /// Data Protection keys for the cookie (kept by the API, K-02), and the sign-in rate limit per browser.
     /// </summary>
-    public static IServiceCollection AddMeshCoreWebAuth(this IServiceCollection services, string dataDirectory)
+    public static IServiceCollection AddMeshCoreWebAuth(this IServiceCollection services, IConfiguration configuration, string dataDirectory)
     {
-        services.AddMeshCoreDataProtection(dataDirectory);
+        // Its own client: the website password and the pinned certificate, but no user's token and no browser address,
+        // so reading a sign-in cookie never needs the cookie it is reading.
+        services.AddHttpClient(ApiKeyRepository.HttpClientName, c =>
+            {
+                c.BaseAddress = new Uri(ApiBaseUrl(configuration).TrimEnd('/') + "/api/v1/");
+                c.Timeout = TimeSpan.FromSeconds(30);
+            })
+            .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ApiCertificatePin>().CreateHandler()) // pinned HTTPS (S-15)
+            .AddHttpMessageHandler<ApiCertificateHandler>()
+            .AddHttpMessageHandler<WebsitePasswordHandler>();
+        services.AddMeshCoreDataProtection(configuration, sp => new ApiKeyRepository(sp.GetRequiredService<IHttpClientFactory>(), dataDirectory,
+            sp.GetRequiredService<ILogger<ApiKeyRepository>>()));
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie();
         services.AddMeshCorePolicies();
         services.AddRateLimiter(o =>

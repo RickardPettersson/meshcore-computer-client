@@ -31,7 +31,8 @@ public sealed class WebProgram
         try
         {
             // Secrets in appsettings.json are kept encrypted (enc:v1:...); a plain one is encrypted there on start.
-            builder.UseEncryptedSettings(dataDirectory, WebApiOptions.PasswordKey, "Web:Https:CertificatePassword");
+            builder.UseEncryptedSettings(dataDirectory, WebApiOptions.PasswordKey, "Web:Https:CertificatePassword", KeyCertificate.PasswordKey);
+            KeyCertificate.Load(builder.Configuration)?.Dispose(); // a key certificate that can't be used stops the start (K-02)
             if (WebSetup.ApiLinkProblem(builder.Configuration) is { } link)
             {
                 throw new SettingsException(link);
@@ -44,8 +45,9 @@ public sealed class WebProgram
         }
         var https = builder.AddMeshCoreHosting(dataDirectory); // service support, log files, HTTPS on the LAN
         builder.Services.AddMeshCoreWeb(builder.Configuration);
-        builder.Services.AddMeshCoreWebAuth(dataDirectory);
+        builder.Services.AddMeshCoreWebAuth(builder.Configuration, dataDirectory);
         builder.Services.AddMeshCoreLiveUpdates(builder.Configuration); // /hubs/mesh, fed by the relay from the API's hub
+        builder.Services.WithoutKeyPreload(); // the keys are read from the API when first needed, not while it may be starting (K-02)
 
         var app = builder.Build();
         app.LogEncryptedSettings();

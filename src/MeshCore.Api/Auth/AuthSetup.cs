@@ -7,11 +7,12 @@ namespace MeshCore.Api.Auth;
 public static partial class AuthSetup
 {
     /// <summary>Registers users, password hashing, JWT bearer auth, policies and the auth rate limit.</summary>
-    public static IServiceCollection AddMeshCoreAuth(this IServiceCollection services, IConfiguration configuration, string dataDirectory)
+    public static IServiceCollection AddMeshCoreAuth(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
 
-        services.AddMeshCoreDataProtection(dataDirectory);
+        // The keys behind the token-signing key, in the database (K-02); the old keys folder is copied in on start.
+        services.AddMeshCoreDataProtection(configuration, sp => new DatabaseKeyRepository(sp.GetRequiredService<MeshCore.Data.KeyRingTables>()));
         services.AddSingleton<DatabaseUserStore>(); // the users in the database (K-01); the old file moves in on start
         services.AddSingleton<IUserStore>(sp => sp.GetRequiredService<DatabaseUserStore>());
         services.AddSingleton<UserService>();

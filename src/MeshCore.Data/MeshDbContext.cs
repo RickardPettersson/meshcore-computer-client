@@ -23,6 +23,8 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
 
     public DbSet<AuthValueEntity> AuthValues => Set<AuthValueEntity>();
 
+    public DbSet<KeyRingEntity> KeyRings => Set<KeyRingEntity>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite can't compare or sort DateTimeOffset; store as Unix milliseconds (UTC) so it can.
@@ -109,6 +111,15 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
             e.HasKey(v => v.Name);
             e.Property(v => v.Name).HasMaxLength(64);
             e.Property(v => v.Value).HasMaxLength(4096);
+        });
+
+        modelBuilder.Entity<KeyRingEntity>(e =>
+        {
+            e.ToTable("KeyRings");
+            e.HasKey(k => new { k.Ring, k.Name });
+            e.Property(k => k.Ring).HasMaxLength(16);
+            e.Property(k => k.Name).HasMaxLength(128);
+            e.Property(k => k.Xml); // text: no fixed length (a MySQL row holds at most 64 KB); KeyRingTables checks it
         });
 
         modelBuilder.Entity<ReadMarkerEntity>(e =>

@@ -682,7 +682,8 @@ function Test-DebUpgrade {
     Invoke-Step "apt purge" { sudo apt-get purge -y $package }
 }
 
-# An update from the last release before the users moved into the database (K-01): its Admin signs in afterwards.
+# An update from the last release before the users and keys moved into the database (K-01, K-02): its Admin signs in
+# afterwards, and a token it had still works.
 $v2 = "2.3.0"
 
 function Test-DebUpgrade2x {
@@ -698,7 +699,7 @@ function Test-DebUpgrade2x {
     Assert-LinuxServices
     $user = @{ username = "updater"; password = "Pw-" + [guid]::NewGuid().ToString("n") } | ConvertTo-Json
     Wait-Until "$v2's API answers" 120 { "$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).state)" -eq "Connected" }
-    Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/setup" -Method Post -ContentType "application/json" -Body $user -TimeoutSec 10 | Out-Null
+    $before = (Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/setup" -Method Post -ContentType "application/json" -Body $user -TimeoutSec 10).accessToken
     sudo test -f "/var/lib/$package/api/appsettings.auth.json"
     if ($LASTEXITCODE -ne 0) { throw "Install test failed: $v2 didn't keep its users in appsettings.auth.json" }
     Write-Host "    $v2 runs, with its Admin in appsettings.auth.json"
@@ -708,16 +709,20 @@ function Test-DebUpgrade2x {
     Invoke-Step "apt install the new .deb (an update from $v2)" { sudo apt-get install -y --no-install-recommends $path }
     try {
         Assert-LinuxServices
+        Assert-ApiLog $since "Copied the encryption keys from the keys folder into the database \(keys: \d+\)" "the keys were copied into the database"
         Assert-ApiLog $since "Moved the users from the users file into the database \(users: 1\)" "the users moved into the database"
         Wait-Until "the updated API answers" 120 { "$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).database)" -eq "Ready" }
         $token = (Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/token" -Method Post -ContentType "application/json" -Body $user -TimeoutSec 10).accessToken
         if (-not $token) { throw "Install test failed: the $v2 Admin can't sign in after the update" }
+        # K-02: the keys came along, so the token-signing key did too: a token from before the update still works.
+        $me = Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/me" -Headers @{ Authorization = "Bearer $before" } -TimeoutSec 10
+        if ($me.username -ne "updater") { throw "Install test failed: a token $v2 gave out isn't accepted after the update" }
         Assert-UsersMoved "/var/lib/$package/api" -Sudo
     } catch {
         & $linuxLogs
         throw
     }
-    Write-Host "    Updated from ${v2}: the Admin signs in with the same password"
+    Write-Host "    Updated from ${v2}: the Admin signs in with the same password, and a token from $v2 still works (the keys moved too)"
     Invoke-Step "apt purge" { sudo apt-get purge -y $package }
 }
 

@@ -197,6 +197,28 @@ namespace MeshCore.Data.MySql.Migrations
                     b.ToTable("HeardNodes", (string)null);
                 });
 
+            modelBuilder.Entity("MeshCore.Data.KeyRingEntity", b =>
+                {
+                    b.Property<string>("Ring")
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<long>("CreatedUtc")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.HasKey("Ring", "Name");
+
+                    b.ToTable("KeyRings", (string)null);
+                });
+
             modelBuilder.Entity("MeshCore.Data.MessageEntity", b =>
                 {
                     b.Property<long>("Id")

@@ -19,9 +19,9 @@ What the two programs keep in their data folders today (`api/data`, `web/data`):
 |---|---|---|---|
 | `meshcore.db` | API | Messages, contacts, channels, routes (SQLite) | MySQL since Phase 12 |
 | `appsettings.auth.json` | API | Users, password hashes, roles, refresh tokens | **Into the database (K-01)** |
-| `keys/` | API | Data Protection keys: sign-in tokens, encrypted settings, the internal certificate's key | **Into the database (K-02)** |
-| `internal-https/internal.pfx` | API | The API's own certificate that the website pins (S-15) | Not used: plain HTTP inside the cluster (§8); kept in the database for computer installs (K-02) |
-| `keys/` | Website | The website's own keys: sign-in cookies, encrypted settings | **Into the database through the API (K-02)** |
+| `keys/` | API | Data Protection keys: sign-in tokens, encrypted settings, the internal certificate's key | **The sign-in keys into the database (K-02)**; the folder stays for the settings' passwords (§2) |
+| `internal-https/internal.pfx` | API | The API's own certificate that the website pins (S-15) | Not used: plain HTTP inside the cluster (§8); stays a file on computer installs (§2) |
+| `keys/` | Website | The website's own keys: sign-in cookies, encrypted settings | **The sign-in keys into the database through the API (K-02)**; the folder stays for the settings' passwords |
 | `https/` | Website | The LAN certificate and its authority, for phones on the home network | Not used: the ingress has the certificate |
 | `logs/` (`meshcore-*.log`, `audit-*.log`) | Both | Daily log files and the security audit log | Off: logs go to the console, `kubectl logs` reads them |
 | `appsettings.json`, `appsettings.Local.json` | Both | Settings, passwords as `enc:v1:` | Environment variables from a ConfigMap and Secrets |
@@ -48,19 +48,29 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
 - Everything that changes users today (the setup page, the admin's user page, `change-password`) works against the
   database.
 
-### The API's keys and internal certificate (K-02)
+### The sign-in keys (K-02)
 
-- The Data Protection keys go into a table (`DataProtectionKeys`, with Microsoft's
-  `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore`), the same in both databases.
+- The **sign-in keys** (the Data Protection key ring behind the token-signing key and the website's cookies) go into a
+  `KeyRings` table, one ring per program (`api`, `web`), the same in both databases. A small repository of our own
+  rather than Microsoft's EF Core package: it keeps the two rings apart and needs no second `DbContext`.
 - **Keys at rest:** on Windows they stay encrypted with DPAPI before they are stored, as today. On Linux and in
   containers they are stored as they are today in the `keys` folder: readable by whoever can read the database. A new
-  optional setting protects them with a certificate (`MeshCore:KeyCertificate`, a mounted Kubernetes Secret). The
-  guide says what that protects and when it's worth it.
-- The internal certificate is kept in the database too, encrypted with the key ring.
-- **The website's keys go through the API:** the website reads and stores its key ring with an internal endpoint on the
-  API (behind the website password), in its own table. The website then keeps no files at all, and more than one
-  website replica shares one key ring. Its keys are encrypted the same way as the API's before they leave the website.
-- **The automatic move:** as for users, on the first start; the `keys` folder is renamed `keys.moved-to-database`.
+  optional setting encrypts them with an RSA certificate (`MeshCore:KeyCertificate`: `Path` and `Password` for a
+  `.pfx`, or `Path` and `KeyPath` for PEM files as in a Kubernetes TLS Secret). The guide says what that protects and
+  when it's worth it.
+- **What stays a folder (changed while building K-02):** the passwords in the settings files (`enc:v1:`) are
+  decrypted when a program starts, before the database can be reached, and the database's own password is one of them.
+  So the `keys` folder stays for those, and for the files encrypted with it: the internal certificate
+  (`internal-https/`, needed when Kestrel starts) and the website's LAN certificate (`https/`). In a cluster none of
+  them is used (passwords come from Secrets, plain HTTP inside, the ingress has the certificate), so nothing is
+  written there.
+- **The website's keys go through the API:** the website reads and stores its key ring with an endpoint on the API
+  (`/api/v1/website/keys`, the website password only), in its own ring. Its own HTTP client, without the user's token,
+  so reading a cookie never needs that cookie. More than one website replica shares one key ring. Its keys are
+  encrypted the same way as the API's before they leave the website.
+- **The automatic move:** on the first start, when the API's ring in the database is empty, the key files in its `keys`
+  folder are copied in (before the users move, as they encrypt the token-signing key), so tokens and sign-ins carry
+  on. The website sends its key files the first time it needs a key and the API has none for it. The folders stay.
 - **Keys don't move between computers.** On Windows they are tied to the service account, and what they protect can be
   made again: sign-ins (everyone signs in again), the internal certificate (made again; the website's pin is updated),
   encrypted settings (in a cluster they come from Secrets). So `migrate-database` doesn't copy them, and a cluster starts
@@ -182,7 +192,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 | Task | What | Done when |
 |---|---|---|
 | K-01 ✅ (`c0bf14d`) | Users in the database, with the automatic move and `migrate-database` copying them | Tests on SQLite and MySQL; install tests sign in after the update |
-| K-02 | The API's keys and internal certificate in the database, and the website's keys through the API; optional certificate protection | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
+| K-02 | The sign-in keys in the database, and the website's through the API; optional certificate protection (the settings' keys and the internal certificate stay files, §2) | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
 | K-03 | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
 | K-04 | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
 | K-05 | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |

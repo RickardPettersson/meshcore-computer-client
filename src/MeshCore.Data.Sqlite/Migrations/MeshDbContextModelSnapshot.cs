@@ -195,6 +195,28 @@ namespace MeshCore.Data.Sqlite.Migrations
                     b.ToTable("HeardNodes", (string)null);
                 });
 
+            modelBuilder.Entity("MeshCore.Data.KeyRingEntity", b =>
+                {
+                    b.Property<string>("Ring")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Ring", "Name");
+
+                    b.ToTable("KeyRings", (string)null);
+                });
+
             modelBuilder.Entity("MeshCore.Data.MessageEntity", b =>
                 {
                     b.Property<long>("Id")
