@@ -321,10 +321,10 @@ function Test-LinuxDatabase([string] $package) {
                 $LASTEXITCODE -eq 0
             }
         } catch {
-            Write-Host "    Last try: $($script:lastTry)"
-            docker ps -a | Out-Host
-            docker logs --tail 40 $container 2>&1 | Out-Host
-            throw
+            $state = (docker ps -a --filter "name=$container" --format "{{.Status}}") -join " "
+            $log = ((docker logs --tail 6 $container 2>&1) -join " | ")
+            $tail = { param($t) if ($t.Length -gt 400) { $t.Substring($t.Length - 400) } else { $t } }
+            throw "Install test failed: MySQL doesn't take the meshcore user's connections (180 s). Container: $state. Last try: $(& $tail $script:lastTry). Log: $(& $tail $log)"
         }
         $global:LASTEXITCODE = 0
 
