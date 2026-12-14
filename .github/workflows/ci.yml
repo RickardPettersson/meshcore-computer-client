@@ -140,3 +140,36 @@ jobs:
             Write-Host "::error title=${{ matrix.runtime }} install test failed::$($_.Exception.Message) [$where]"
             throw
           }
+
+  # K-04: the two container images, built from the Linux package's programs on each platform's own runner (no emulation),
+  # then run as a pod would (read-only, only /tmp writable, no capabilities) and checked (build/docker/build-images.ps1).
+  # Not published: the release workflow does that.
+  images:
+    name: images ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runtime: linux-x64, os: ubuntu-latest }
+          - { arch: arm64, runtime: linux-arm64, os: ubuntu-24.04-arm }
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build and test the images
+        shell: pwsh
+        run: |
+          try {
+            ./build/docker/build-images.ps1 -Version "2.4.0-ci.${{ github.run_number }}" -Runtime ${{ matrix.runtime }} -Test
+          } catch {
+            $where = ($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join ' <- '
+            Write-Host "::error title=${{ matrix.arch }} image test failed::$($_.Exception.Message) [$where]"
+            throw
+          }

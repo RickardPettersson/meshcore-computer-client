@@ -114,6 +114,21 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
 - `Dockerfile`s in `build/docker/`. They copy what `build/package.ps1` already publishes, so the images and the packages
   hold the same programs.
 - CI builds both images on every push without publishing them, starts each one and checks `/healthz`.
+- **As built:**
+  - Base `mcr.microsoft.com/dotnet/runtime-deps:10.0-noble-chiseled-extra`, not `aspnet`: the programs are already
+    self-contained, so the image needs only what .NET needs from the system; `-extra` adds ICU and time zone data, which
+    the programs use. Still no shell or package manager.
+  - The programs unpack their native libraries (SQLite, SkiaSharp) on start, to `/tmp/.net`
+    (`DOTNET_BUNDLE_EXTRACT_BASE_DIR`): a pod with a read-only root file system needs a writable `/tmp` (an `emptyDir`,
+    K-07).
+  - `build/docker/build-images.ps1 -Version … -Runtime linux-x64|linux-arm64 [-Test]` packages, copies the package's
+    `api` and `web` folders to `artifacts/docker/<arch>/`, and builds both images there; the Dockerfiles only copy, so
+    either architecture builds on any machine (K-05 builds both into one tag).
+  - The CI job `images` runs on a PC and an ARM runner. With `-Test` it runs the images read-only, with only `/tmp`
+    writable, no capabilities: the API with SQLite and nowhere to write stops and says why; the API (SQLite on a tmpfs,
+    the simulator) and the website on one network answer `/healthz`, the website reaches the API over plain HTTP, its
+    setup page asks for the code, a wrong code is refused and the right one makes the Admin, the website's keys are in
+    the API's database, both run as uid 1654, and neither logs an error.
 
 ### Publishing with each release (K-05)
 
