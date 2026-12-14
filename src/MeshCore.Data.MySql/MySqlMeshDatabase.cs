@@ -67,6 +67,53 @@ public sealed class MySqlMeshDatabase : IMeshDatabase
         options.UseMeshMySql(WithPassword(settings.ConnectionString, settings.Password));
     }
 
+    /// <summary>
+    /// Without retries, so a failure stops the copy at once. MySQL has no lock that shows the API is still running:
+    /// stop it first (the command says so).
+    /// </summary>
+    public Task<CopyEndpoint> OpenForCopyAsync(DatabaseSettings settings, bool asSource, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var options = new DbContextOptionsBuilder<MeshDbContext>()
+            .UseMySQL(WithPassword(settings.ConnectionString, settings.Password), o => o.MigrationsAssembly(MySqlOptions.MigrationsAssembly)).Options;
+        return Task.FromResult(new CopyEndpoint(settings, options));
+    }
+
+    /// <summary>Drops the database; the copy then creates it again (the user needs <c>DROP</c> and <c>CREATE</c> on it).</summary>
+    public async Task<string> ClearForCopyAsync(DatabaseSettings settings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var builder = new MySqlConnectionStringBuilder(WithPassword(settings.ConnectionString, settings.Password));
+        var name = builder.Database;
+        builder.Database = "";
+        await using var connection = new MySqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DROP DATABASE IF EXISTS `" + name.Replace("`", "``", StringComparison.Ordinal) + "`";
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        MySqlConnection.ClearAllPools();
+        return $"The database {name} was dropped and is made again.";
+    }
+
+    /// <summary>
+    /// Sets each table's <c>AUTO_INCREMENT</c> past the highest copied ID. InnoDB already does this after explicit IDs;
+    /// this makes it certain.
+    /// </summary>
+    public async Task SetNextIdsAsync(MeshDbContext db, IReadOnlyDictionary<string, long> highestIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(highestIds);
+        foreach (var (table, highest) in highestIds)
+        {
+            if (!DatabaseCopy.Tables.Contains(table))
+            {
+                throw new ArgumentException($"Not one of the app's tables: {table}", nameof(highestIds));
+            }
+            var sql = "ALTER TABLE `" + table + "` AUTO_INCREMENT = " + (highest + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            await db.Database.ExecuteSqlRawAsync(sql, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>The connection string with the password added, for connecting only: never log or store it.</summary>
     public static string WithPassword(string connectionString, string? password)
     {

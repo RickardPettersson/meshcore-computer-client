@@ -42,6 +42,19 @@ public sealed class DatabaseParityTests
     {
         var time = new FakeTimeProvider(T0);
         var store = new MeshStore(db, time);
+        var ids = await FillAsync(store, time);
+        return await CompareAsync(db, store, time, ids);
+    }
+
+    /// <summary>
+    /// The scripted work: something in every table, with the cases that differ between databases (case, accents, emoji,
+    /// long text, unsigned ACK codes, ties). Also the test data for the copy (migrate-database). Returns the incoming
+    /// messages' IDs.
+    /// </summary>
+    internal static async Task<List<long>> FillAsync(MeshStore store, FakeTimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(time);
 
         // Contacts: names that sort differently by case, accents and emoji; one removed later.
         await store.SaveContactsAsync([Frame<Contact>(Contact(10, "alice")), Frame<Contact>(Contact(20, "Bob")),
@@ -106,6 +119,11 @@ public sealed class DatabaseParityTests
         await store.SaveHeardNodeAsync(Frame<Contact>(Contact(70, "Valley 🏔")), time.GetUtcNow());
         await store.SaveHeardNodeAsync(Frame<Contact>(Contact(60, "Hilltop RPT v2")), time.GetUtcNow());
 
+        return ids;
+    }
+
+    private static async Task<Dictionary<string, string>> CompareAsync(TestDb db, MeshStore store, FakeTimeProvider time, List<long> ids)
+    {
         var direct10 = new PublicKey(Key(10)).Prefix.Hex;
         var now = time.GetUtcNow();
         var results = new Dictionary<string, object?>

@@ -33,6 +33,19 @@ public interface IMeshDatabase
 
     /// <summary>Points the context at this database, with this project's migrations.</summary>
     void Configure(DbContextOptionsBuilder options, DatabaseSettings settings);
+
+    /// <summary>
+    /// Opens the database for <c>migrate-database</c>, without retries. As the source it's held so nothing else writes
+    /// while it's read; a database that's in use (the API still running) is refused where that can be seen.
+    /// </summary>
+    /// <exception cref="DatabaseCopyException">The source is missing or in use.</exception>
+    Task<CopyEndpoint> OpenForCopyAsync(DatabaseSettings settings, bool asSource, CancellationToken cancellationToken);
+
+    /// <summary>Empties a target that isn't empty (<c>--force</c>). Returns what happened to the old data, for the console.</summary>
+    Task<string> ClearForCopyAsync(DatabaseSettings settings, CancellationToken cancellationToken);
+
+    /// <summary>After a copy with explicit IDs: new rows must get IDs past the highest copied one.</summary>
+    Task SetNextIdsAsync(MeshDbContext db, IReadOnlyDictionary<string, long> highestIds, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -42,6 +42,90 @@ public sealed class SqliteMeshDatabase : IMeshDatabase
         ArgumentNullException.ThrowIfNull(settings);
         options.UseMeshSqlite(settings.ConnectionString);
     }
+
+    /// <summary>
+    /// As the source the file is taken exclusively for the whole copy (<c>locking_mode = EXCLUSIVE</c> and an exclusive
+    /// transaction, rolled back at the end): refused while the API has it open, and nothing can write to it meanwhile.
+    /// </summary>
+    public async Task<CopyEndpoint> OpenForCopyAsync(DatabaseSettings settings, bool asSource, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var builder = new SqliteConnectionStringBuilder(settings.ConnectionString) { Pooling = false };
+        if (!asSource)
+        {
+            return new CopyEndpoint(settings, new DbContextOptionsBuilder<MeshDbContext>().UseMeshSqlite(builder.ToString()).Options);
+        }
+        if (!File.Exists(builder.DataSource))
+        {
+            throw new DatabaseCopyException($"{settings.Describe()} doesn't exist.");
+        }
+        builder.Mode = SqliteOpenMode.ReadWrite; // never create it
+        builder.DefaultTimeout = 1;
+        var connection = new SqliteConnection(builder.ToString());
+        try
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            // One statement per command, each run to the end. The read at the end takes the lock (in WAL mode only then),
+            // and fails while another connection has the file open.
+            foreach (var sql in new[] { "PRAGMA locking_mode = EXCLUSIVE;", "BEGIN EXCLUSIVE;", "SELECT count(*) FROM sqlite_master WHERE type = 'table';" })
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6) // SQLITE_BUSY, SQLITE_LOCKED
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw new DatabaseCopyException($"{settings.Describe()} is in use. Stop the API first (and anything else that has the file open), then copy.");
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+        var options = new DbContextOptionsBuilder<MeshDbContext>()
+            .UseSqlite(connection, o => o.MigrationsAssembly(SqliteOptions.MigrationsAssembly)).Options;
+        return new CopyEndpoint(settings, options, new Hold(connection));
+    }
+
+    /// <summary>Keeps the old file (and its journal files) beside it, renamed: nothing is deleted.</summary>
+    public Task<string> ClearForCopyAsync(DatabaseSettings settings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var path = new SqliteConnectionStringBuilder(settings.ConnectionString).DataSource;
+        var suffix = ".before-copy-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        SqliteConnection.ClearAllPools();
+        foreach (var file in new[] { path, path + "-wal", path + "-shm", path + "-journal" })
+        {
+            if (File.Exists(file))
+            {
+                File.Move(file, file + suffix);
+            }
+        }
+        return Task.FromResult($"The old file is kept as {path + suffix}.");
+    }
+
+    /// <summary>Nothing to do: SQLite's <c>AUTOINCREMENT</c> remembers the highest ID inserted, explicit ones too.</summary>
+    public Task SetNextIdsAsync(MeshDbContext db, IReadOnlyDictionary<string, long> highestIds, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private sealed class Hold(SqliteConnection connection) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = "ROLLBACK;"; // the source is only read
+                await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+            }
+            catch (SqliteException)
+            {
+                // closing ends the transaction anyway
+            }
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 }
 
 public static class SqliteOptions
