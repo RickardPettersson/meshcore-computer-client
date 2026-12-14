@@ -23,7 +23,7 @@ public sealed partial class ApiProgram
         HostingSetup.UseInvariantCulture();
         if (args.Contains(SelfCheck.Argument))
         {
-            return SelfCheck.Run(); // used by the release build: do the native libraries load on this platform?
+            return await SelfCheck.RunAsync(args); // the release build and installs: do the native libraries load, can the database be reached?
         }
         if (args.Length > 0 && args[0] == WebsitePasswordCommand.Name)
         {

@@ -51,7 +51,13 @@ public sealed record HardwareResponse(
 /// <param name="Bridge">With <c>MeshCore:Connection = bridge</c>: the radio bridge; null otherwise.</param>
 public sealed record DeviceResponse(
     RadioState State, string Endpoint, DateTimeOffset? ConnectedSince, string? LastError, DateTimeOffset? NextAttempt,
-    NodeResponse? Node, HardwareResponse? Hardware, BridgeResponse? Bridge = null);
+    NodeResponse? Node, HardwareResponse? Hardware, BridgeResponse? Bridge = null, DatabaseResponse? Database = null);
+
+/// <summary>The API's database (Phase 12), for Admins only: the location names the server and user.</summary>
+/// <param name="Name"><c>SQLite</c> or <c>MySQL</c>.</param>
+/// <param name="Version">The database software's version, e.g. <c>8.4.3</c>; null until the database is ready.</param>
+/// <param name="Location">The file, or the server, database and user; never the password.</param>
+public sealed record DatabaseResponse(string Name, string? Version, string Location);
 
 /// <summary>The radio bridge the API reaches the radio through (Phase 11).</summary>
 /// <param name="Linked">False while no bridge is connected; the other fields are then empty.</param>

@@ -24,6 +24,11 @@
                     <dt class="col-5">State</dt><dd class="col-7">@d.State</dd>
                     <dt class="col-5">Address</dt><dd class="col-7 app-mono">@d.Endpoint</dd>
                     <dt class="col-5">Connected since</dt><dd class="col-7"><partial name="_Time" model="d.ConnectedSince" /></dd>
+                    @if (isAdmin && d.Database is { } database)
+                    {
+                        <dt class="col-5">Database</dt>
+                        <dd class="col-7" data-database="@database.Name">@database.Name @database.Version <span class="text-body-secondary small">(<span class="app-mono">@database.Location</span>)</span></dd>
+                    }
                     @if (d.Bridge is { } bridge)
                     {
                         <dt class="col-5">Radio bridge</dt>

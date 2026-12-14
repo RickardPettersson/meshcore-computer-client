@@ -35,7 +35,13 @@ public sealed class SqliteMeshDatabase : IMeshDatabase
         return sqlite;
     }
 
-    public string Describe(string connectionString) => $"SQLite ({new SqliteConnectionStringBuilder(connectionString).DataSource})";
+    public string Name => "SQLite";
+
+    public string Location(string connectionString) => new SqliteConnectionStringBuilder(connectionString).DataSource;
+
+    public string Describe(string connectionString) => $"{Name} ({Location(connectionString)})";
+
+    public string VersionQuery => "select sqlite_version()";
 
     public void Configure(DbContextOptionsBuilder options, DatabaseSettings settings)
     {

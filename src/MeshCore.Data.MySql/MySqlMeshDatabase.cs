@@ -55,11 +55,17 @@ public sealed class MySqlMeshDatabase : IMeshDatabase
         return connectionString;
     }
 
-    public string Describe(string connectionString)
+    public string Name => "MySQL";
+
+    public string Location(string connectionString)
     {
         var parsed = new MySqlConnectionStringBuilder(connectionString);
-        return $"MySQL ({parsed.Server}:{parsed.Port}, database {parsed.Database}, user {parsed.UserID})";
+        return $"{parsed.Server}:{parsed.Port}, database {parsed.Database}, user {parsed.UserID}";
     }
+
+    public string Describe(string connectionString) => $"{Name} ({Location(connectionString)})";
+
+    public string VersionQuery => "select version()";
 
     public void Configure(DbContextOptionsBuilder options, DatabaseSettings settings)
     {

@@ -27,9 +27,7 @@ public static partial class DatabaseStartup
         ArgumentNullException.ThrowIfNull(logger);
         var delays = retryDelays is { Length: > 0 } d ? d : DefaultRetryDelays;
         time ??= TimeProvider.System;
-        var where = settings.Describe();
-
-        if (await TryAsync(store, state, where, logger, attempt: 1, stopping).ConfigureAwait(false))
+        if (await TryAsync(store, state, settings, logger, attempt: 1, stopping).ConfigureAwait(false))
         {
             return true;
         }
@@ -45,7 +43,7 @@ public static partial class DatabaseStartup
                 {
                     return;
                 }
-                if (await TryAsync(store, state, where, logger, attempt, stopping).ConfigureAwait(false))
+                if (await TryAsync(store, state, settings, logger, attempt, stopping).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -54,11 +52,14 @@ public static partial class DatabaseStartup
         return false;
     }
 
-    private static async Task<bool> TryAsync(MeshStore store, DatabaseState state, string where, ILogger logger, int attempt, CancellationToken stopping)
+    private static async Task<bool> TryAsync(MeshStore store, DatabaseState state, DatabaseSettings settings, ILogger logger, int attempt, CancellationToken stopping)
     {
+        var where = settings.Describe();
         try
         {
             await store.MigrateAsync(stopping).ConfigureAwait(false);
+            var version = await VersionAsync(store, settings, stopping).ConfigureAwait(false);
+            where = $"{settings.Database.Name}{(version is null ? "" : " " + version)} ({settings.Database.Location(settings.ConnectionString)})";
             if (attempt == 1)
             {
                 LogReady(logger, where);
@@ -67,7 +68,7 @@ public static partial class DatabaseStartup
             {
                 LogReachedAfter(logger, where, attempt);
             }
-            state.SetReady(); // after the log line, so the log reads in order
+            state.SetReady(version); // after the log line, so the log reads in order
             return true;
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -89,6 +90,19 @@ public static partial class DatabaseStartup
                 LogStillUnavailable(logger, where, attempt, reason);
             }
             return false;
+        }
+    }
+
+    /// <summary>For the log and the Admin's Device page; not worth failing the start for.</summary>
+    private static async Task<string?> VersionAsync(MeshStore store, DatabaseSettings settings, CancellationToken stopping)
+    {
+        try
+        {
+            return await store.DatabaseVersionAsync(settings.Database.VersionQuery, stopping).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or InvalidOperationException)
+        {
+            return null;
         }
     }
 

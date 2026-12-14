@@ -20,6 +20,17 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         await db.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The database software's version, from <paramref name="versionQuery"/> (<see cref="IMeshDatabase.VersionQuery"/>).</summary>
+    public async Task<string?> DatabaseVersionAsync(string versionQuery, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var connection = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = versionQuery;
+        return Convert.ToString(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     // ---- Contacts -----------------------------------------------------------
 
     /// <summary>

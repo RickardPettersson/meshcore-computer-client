@@ -28,8 +28,17 @@ public interface IMeshDatabase
     /// <exception cref="DatabaseSettingsException">The settings can't work for this database.</exception>
     string ConnectionString(string? connectionString, string? password, string dataDirectory);
 
-    /// <summary>Where the data is, for logs and error messages: never the password.</summary>
+    /// <summary>The database's own name: <c>SQLite</c>, <c>MySQL</c>.</summary>
+    string Name { get; }
+
+    /// <summary>Where the data is (the file, or the server, database and user), for people: never the password.</summary>
+    string Location(string connectionString);
+
+    /// <summary><see cref="Name"/> and <see cref="Location"/>, for logs and error messages.</summary>
     string Describe(string connectionString);
+
+    /// <summary>The SQL that returns the database software's version, e.g. <c>8.4.3</c>.</summary>
+    string VersionQuery { get; }
 
     /// <summary>Points the context at this database, with this project's migrations.</summary>
     void Configure(DbContextOptionsBuilder options, DatabaseSettings settings);
@@ -179,9 +188,13 @@ public sealed class DatabaseState
     /// <summary>Why the last attempt failed (for the log; may name the server, so not for unauthenticated callers).</summary>
     public string? LastError { get; private set; }
 
-    public void SetReady()
+    /// <summary>The database software's version once ready, e.g. <c>8.4.3</c>; null before, or when it couldn't be read.</summary>
+    public string? Version { get; private set; }
+
+    public void SetReady(string? version = null)
     {
         LastError = null;
+        Version = version;
         _ready.TrySetResult();
     }
 
