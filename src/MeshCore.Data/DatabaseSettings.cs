@@ -159,6 +159,7 @@ public static class DatabaseSetup
         services.AddSingleton<DatabaseState>();
         services.AddDbContextFactory<MeshDbContext>(o => settings.Database.Configure(o, settings));
         services.AddSingleton<MeshStore>();
+        services.AddSingleton<AuthTables>();
         return services;
     }
 }

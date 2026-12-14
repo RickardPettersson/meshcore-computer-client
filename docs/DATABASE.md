@@ -26,8 +26,8 @@ How it was built and tested: [DATABASE-PLAN.md](DATABASE-PLAN.md).
 
 - **Versions:** MySQL 8.0 and 8.4 LTS (tested on 8.4). MariaDB isn't supported (the provider is Oracle's, which doesn't
   support it), and neither is MySQL 5.7.
-- **The users and the keys stay files** in the API's data folder either way (`appsettings.auth.json`, `keys/`): only
-  the mesh data moves to MySQL. Keep backing up the data folder.
+- **The users are in the database** since 2.4, so they move to MySQL with the rest. The encryption keys stay files in
+  the API's data folder (`keys/`): keep backing up the data folder.
 - **Both behave the same**: text is stored as `utf8mb4` (emoji included) and compared byte for byte, as in SQLite. The
   whole test suite runs on both in CI.
 
@@ -183,8 +183,8 @@ Stop nothing for MySQL; back up both:
    ```
 
    To restore: make an empty database as above, then `mysql -h db -u meshcore -p meshcore < meshcore-2026-12-14.sql`.
-2. **The API's data folder**: the users, the keys (which decrypt `Database:Password` and the website password) and
-   the certificates. See [SETUP.md](SETUP.md#back-up-and-move).
+2. **The API's data folder**: the keys (which decrypt `Database:Password`, the website password and the users'
+   sign-in key) and the certificates. See [SETUP.md](SETUP.md#back-up-and-move).
 
 A SQLite copy is a backup too, readable without MySQL: stop the API, then
 `MeshCore.Api migrate-database --to Sqlite --connection "Data Source=backup-2026-12-14.db"` (no `--switch`).

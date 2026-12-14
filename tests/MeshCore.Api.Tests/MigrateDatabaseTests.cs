@@ -50,6 +50,14 @@ public sealed class MigrateDatabaseTests : IDisposable
             await ctx.Database.MigrateAsync();
         }
         await DatabaseParityTests.FillAsync(new MeshStore(db, new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1_762_000_000))), new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(1_762_000_000)));
+        // The users and the token key are in the database since 2.4 (K-01), so they're copied too.
+        await new AuthTables(db).SaveAsync(new AuthRows(
+        [
+            new UserEntity { Id = "u1", Username = "anna", NormalizedUsername = "ANNA", PasswordHash = "AQAAAA-1", Role = Contracts.UserRole.Admin, Enabled = true,
+                SecurityStamp = "s1", CreatedUtc = DateTimeOffset.FromUnixTimeSeconds(1_762_000_000), LastLoginUtc = DateTimeOffset.FromUnixTimeSeconds(1_762_000_100) },
+            new UserEntity { Id = "u2", Username = "bert", NormalizedUsername = "BERT", PasswordHash = "AQAAAA-2", MustChangePassword = true,
+                SecurityStamp = "s2", CreatedUtc = DateTimeOffset.FromUnixTimeSeconds(1_762_000_200), FailedLogins = 3 },
+        ], new Dictionary<string, string> { ["JwtSigningKey"] = "CfDJ8-key" }));
         return db;
     }
 
@@ -96,6 +104,7 @@ public sealed class MigrateDatabaseTests : IDisposable
 
         Assert.True(exit == 0, error);
         Assert.Contains("Messages: 9 / 9", output, StringComparison.Ordinal);
+        Assert.Contains("Users: 2 / 2", output, StringComparison.Ordinal);
         Assert.Contains("Checked: every table has the same rows", output, StringComparison.Ordinal);
         Assert.Contains("Database:Provider = " + target.Settings.Provider, output, StringComparison.Ordinal);
         Assert.Equal(await SummarizeAsync(source), await SummarizeAsync(target.Settings));

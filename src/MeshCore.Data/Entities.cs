@@ -226,3 +226,47 @@ public sealed class MessageEntity
 
     public string? Error { get; set; }
 }
+
+/// <summary>
+/// A login to the website and the API (KUBERNETES-PLAN K-01; before 2.4 in <c>appsettings.auth.json</c>). The password
+/// is only an ASP.NET Identity hash.
+/// </summary>
+public sealed class UserEntity
+{
+    public required string Id { get; set; }
+
+    public required string Username { get; set; }
+
+    /// <summary><see cref="Username"/> upper-cased (invariant): unique, so two users can't differ only in case.</summary>
+    public required string NormalizedUsername { get; set; }
+
+    public required string PasswordHash { get; set; }
+
+    public MeshCore.Contracts.UserRole Role { get; set; }
+
+    public bool Enabled { get; set; }
+
+    public bool MustChangePassword { get; set; }
+
+    /// <summary>Changes whenever access should be revoked; access tokens carry it.</summary>
+    public required string SecurityStamp { get; set; }
+
+    public DateTimeOffset CreatedUtc { get; set; }
+
+    public DateTimeOffset? LastLoginUtc { get; set; }
+
+    public int FailedLogins { get; set; }
+
+    public DateTimeOffset? LockoutEndUtc { get; set; }
+}
+
+/// <summary>
+/// A named value the sign-in system keeps (KUBERNETES-PLAN K-01), such as the access-token signing key, which is stored
+/// encrypted with the API's Data Protection keys.
+/// </summary>
+public sealed class AuthValueEntity
+{
+    public required string Name { get; set; }
+
+    public required string Value { get; set; }
+}

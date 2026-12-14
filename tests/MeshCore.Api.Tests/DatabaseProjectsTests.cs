@@ -17,7 +17,7 @@ public sealed class DatabaseProjectsTests
     [
         "20261104203230_Initial", "20261104212409_ReadMarkers", "20261107104848_BatteryHistory",
         "20261109131036_BatteryTemperature", "20261112110654_ChatMute", "20261212192126_HeardNodes",
-        "20261212193335_MessageRoutes",
+        "20261212193335_MessageRoutes", "20261214152948_UsersInDatabase",
     ];
 
     [Fact]

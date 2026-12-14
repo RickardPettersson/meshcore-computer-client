@@ -602,7 +602,23 @@ function New-V1Data {
     Write-Host "    1.4.0 runs: made an Admin and a channel message, and noted the CA phones trust"
 }
 
-function Assert-Upgraded([scriptblock] $showLogs) {
+# K-01: since 2.4 the users are in the database; the users file an update finds is moved in once and kept renamed.
+function Assert-UsersMoved([string] $apiData, [switch] $Sudo) {
+    $file = "$apiData/appsettings.auth.json"
+    if ($Sudo) {
+        sudo test -e $file; $there = $LASTEXITCODE -eq 0
+        sudo test -f "$file.moved-to-database"; $kept = $LASTEXITCODE -eq 0
+        $global:LASTEXITCODE = 0
+    } else {
+        $there = Test-Path $file
+        $kept = Test-Path "$file.moved-to-database"
+    }
+    if ($there) { throw "Install test failed: $file is still there after the update (the users should be in the database)" }
+    if (-not $kept) { throw "Install test failed: $file.moved-to-database wasn't kept" }
+    Write-Host "    The users moved into the database; the old users file is kept as appsettings.auth.json.moved-to-database"
+}
+
+function Assert-Upgraded([scriptblock] $showLogs, [string] $apiData, [switch] $Sudo) {
     try {
         Wait-Until "2.0's API reports the simulated radio (the 1.x radio setting came over)" 120 {
             "$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).state)" -eq "Connected"
@@ -612,6 +628,7 @@ function Assert-Upgraded([scriptblock] $showLogs) {
         $messages = Invoke-RestMethod "http://127.0.0.1:5081/api/v1/messages?channel=0&take=200" -Headers @{ Authorization = "Bearer $token" } -TimeoutSec 10
         if (-not (@($messages) | Where-Object { $_.text -eq $script:v1Text })) { throw "Install test failed: the 1.x message isn't in 2.0" }
         Wait-Until "2.0's website serves the same certificate authority as 1.4.0" 90 { (Get-CaBytes) -eq $script:v1Ca }
+        Assert-UsersMoved $apiData -Sudo:$Sudo
     } catch {
         & $showLogs
         throw
@@ -639,7 +656,7 @@ function Test-WindowsUpgrade {
     }
     Invoke-Step "2.0 install-windows-service.ps1 over the 1.4.0 service" { & $installer }
     if (Get-Service MeshCoreComputerClient -ErrorAction SilentlyContinue) { throw "Install test failed: the 1.x service is still there" }
-    Assert-Upgraded $logs
+    Assert-Upgraded $logs (Join-Path $folder "api\data")
 
     Invoke-Step "install-windows-service.ps1 -Uninstall" { & $installer -Uninstall }
     Remove-Item $folder, $old -Recurse -Force
@@ -658,10 +675,49 @@ function Test-DebUpgrade {
     Invoke-Step "apt install the 2.0 .deb (an upgrade from 1.4.0)" { sudo apt-get install -y --no-install-recommends $path }
     if ((systemctl is-active "$package.service") -eq "active") { throw "Install test failed: the 1.x service still runs" }
     Assert-LinuxServices
-    Assert-Upgraded $linuxLogs
+    Assert-Upgraded $linuxLogs "/var/lib/$package/api" -Sudo
     sudo test -f /var/lib/$package/1.x/meshcore.db
     if ($LASTEXITCODE -ne 0) { throw "Install test failed: the 1.x data wasn't kept in /var/lib/$package/1.x" }
     Write-Host "    The 1.x data is kept in /var/lib/$package/1.x"
+    Invoke-Step "apt purge" { sudo apt-get purge -y $package }
+}
+
+# An update from the last release before the users moved into the database (K-01): its Admin signs in afterwards.
+$v2 = "2.3.0"
+
+function Test-DebUpgrade2x {
+    $package = "meshcore-computer-client"
+    $arch = dpkg --print-architecture
+    $asset = "${package}_${v2}_$arch.deb"
+    $old = Join-Path ([IO.Path]::GetTempPath()) $asset
+    if (-not (Test-Path $old)) {
+        Invoke-Step "download $asset" { & $curl -sSfL -o $old "https://github.com/RickardPettersson/meshcore-computer-client/releases/download/v$v2/$asset" }
+    }
+    Invoke-Step "apt install the $v2 .deb" { sudo apt-get install -y --no-install-recommends $old }
+    Set-LinuxSimulator
+    Assert-LinuxServices
+    $user = @{ username = "updater"; password = "Pw-" + [guid]::NewGuid().ToString("n") } | ConvertTo-Json
+    Wait-Until "$v2's API answers" 120 { "$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).state)" -eq "Connected" }
+    Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/setup" -Method Post -ContentType "application/json" -Body $user -TimeoutSec 10 | Out-Null
+    sudo test -f "/var/lib/$package/api/appsettings.auth.json"
+    if ($LASTEXITCODE -ne 0) { throw "Install test failed: $v2 didn't keep its users in appsettings.auth.json" }
+    Write-Host "    $v2 runs, with its Admin in appsettings.auth.json"
+
+    $since = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $path = (Resolve-Path $Deb).Path
+    Invoke-Step "apt install the new .deb (an update from $v2)" { sudo apt-get install -y --no-install-recommends $path }
+    try {
+        Assert-LinuxServices
+        Assert-ApiLog $since "Moved the users from the users file into the database \(users: 1\)" "the users moved into the database"
+        Wait-Until "the updated API answers" 120 { "$((Invoke-RestMethod 'http://127.0.0.1:5081/healthz' -TimeoutSec 5).database)" -eq "Ready" }
+        $token = (Invoke-RestMethod "http://127.0.0.1:5081/api/v1/auth/token" -Method Post -ContentType "application/json" -Body $user -TimeoutSec 10).accessToken
+        if (-not $token) { throw "Install test failed: the $v2 Admin can't sign in after the update" }
+        Assert-UsersMoved "/var/lib/$package/api" -Sudo
+    } catch {
+        & $linuxLogs
+        throw
+    }
+    Write-Host "    Updated from ${v2}: the Admin signs in with the same password"
     Invoke-Step "apt purge" { sudo apt-get purge -y $package }
 }
 
@@ -687,7 +743,7 @@ function Test-MacUpgrade {
         launchctl print "gui/$uid/meshcore-computer-client" 2>$null | Out-Null
         if ($LASTEXITCODE -eq 0) { throw "Install test failed: the 1.x LaunchAgent is still loaded" }
         $global:LASTEXITCODE = 0
-        Assert-Upgraded $logs
+        Assert-Upgraded $logs (Join-Path $folder "api/data")
     } finally {
         bash $installer --uninstall 2>$null | Out-Null
         launchctl bootout "gui/$uid/meshcore-computer-client" 2>$null
@@ -702,6 +758,7 @@ elseif ($Runtime.StartsWith("osx-")) { Test-MacUpgrade; Test-Mac; Test-MacBridge
 else {
     if (-not $Deb) { throw "-TestInstall on Linux needs the .deb (built where dpkg-deb exists)" }
     Test-DebUpgrade
+    Test-DebUpgrade2x
     Test-Deb
     Test-LinuxTarball
 }

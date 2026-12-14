@@ -56,6 +56,7 @@ public sealed partial class ApiProgram
             {
                 throw new SettingsException(ex.Message);
             }
+            _ = Auth.UsersFile.Read(dataDirectory); // a users file from before 2.4 that can't be read stops the start here
             if ((WebsitePassword.Problem(builder.Configuration) ?? Bridge.BridgePassword.Problem(builder.Configuration)) is { } problem)
             {
                 throw new SettingsException(problem);
@@ -93,7 +94,7 @@ public sealed partial class ApiProgram
             var thumbprint = InternalCertificate.Thumbprint(certificate);
             LogInternalCertificate(app.Logger, thumbprint, created ? " (new: give it to the website as Web:Api:CertificateThumbprint)" : "");
         }
-        await app.PrepareMeshCoreApiServerAsync();
+        await app.PrepareMeshCoreApiServerAsync(dataDirectory);
 
         app.UseMeshCoreBridgeEndpoint(); // the radio bridge's port: its WebSocket only, with the bridge password
         app.UseNoStoreForAuth();
@@ -111,7 +112,6 @@ public sealed partial class ApiProgram
         app.UseRateLimiter();
         app.MapMeshCoreApiServer();
 
-        await app.WarnIfNoUsersAsync();
         await app.RunAsync();
         return 0;
     }

@@ -19,6 +19,10 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
 
     public DbSet<MessageRouteEntity> MessageRoutes => Set<MessageRouteEntity>();
 
+    public DbSet<UserEntity> Users => Set<UserEntity>();
+
+    public DbSet<AuthValueEntity> AuthValues => Set<AuthValueEntity>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite can't compare or sort DateTimeOffset; store as Unix milliseconds (UTC) so it can.
@@ -85,6 +89,26 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
             e.Property(b => b.Note).HasMaxLength(64);
             e.HasIndex(b => new { b.Node, b.At });
             e.HasIndex(b => b.At);
+        });
+
+        modelBuilder.Entity<UserEntity>(e =>
+        {
+            e.ToTable("Users");
+            e.HasKey(u => u.Id);
+            e.Property(u => u.Id).HasMaxLength(64);
+            e.Property(u => u.Username).HasMaxLength(64);
+            e.Property(u => u.NormalizedUsername).HasMaxLength(64);
+            e.Property(u => u.PasswordHash).HasMaxLength(512);
+            e.Property(u => u.SecurityStamp).HasMaxLength(64);
+            e.HasIndex(u => u.NormalizedUsername).IsUnique();
+        });
+
+        modelBuilder.Entity<AuthValueEntity>(e =>
+        {
+            e.ToTable("AuthValues");
+            e.HasKey(v => v.Name);
+            e.Property(v => v.Name).HasMaxLength(64);
+            e.Property(v => v.Value).HasMaxLength(4096);
         });
 
         modelBuilder.Entity<ReadMarkerEntity>(e =>

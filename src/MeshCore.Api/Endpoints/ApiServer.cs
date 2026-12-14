@@ -87,15 +87,29 @@ public static class ApiServer
     }
 
     /// <summary>
-    /// Brings the database up to date and loads the token signing key. Call after <c>Build()</c>. A database that can't be
+    /// Brings the database up to date, moves the users in from their old file, and loads the token signing key. Call after <c>Build()</c>. A database that can't be
     /// reached doesn't stop the start: the attempts go on in the background (<see cref="DatabaseStartup"/>).
     /// </summary>
-    public static async Task PrepareMeshCoreApiServerAsync(this WebApplication app)
+    public static async Task PrepareMeshCoreApiServerAsync(this WebApplication app, string dataDirectory)
     {
         ArgumentNullException.ThrowIfNull(app);
         await DatabaseStartup.StartAsync(app.Services.GetRequiredService<MeshStore>(), app.Services.GetRequiredService<DatabaseState>(),
-            app.Services.GetRequiredService<DatabaseSettings>(), app.Logger, app.Lifetime.ApplicationStopping);
-        await app.Services.GetRequiredService<JwtKeyProvider>().InitializeAsync();
+            app.Services.GetRequiredService<DatabaseSettings>(), app.Logger, app.Lifetime.ApplicationStopping,
+            whenUpToDate: async stopping =>
+            {
+                // The users file from before 2.4 moves into the database once (K-01).
+                await UsersFile.MoveAsync(dataDirectory, app.Services.GetRequiredService<DatabaseUserStore>(), app.Logger, stopping);
+                var keys = app.Services.GetRequiredService<JwtKeyProvider>();
+                await keys.InitializeAsync(stopping);
+                if (keys.Replaced)
+                {
+                    ApiServerLog.TokenKeyReplaced(app.Logger);
+                }
+                if (await app.Services.GetRequiredService<UserService>().IsSetupRequiredAsync(stopping))
+                {
+                    ApiServerLog.NoUsers(app.Logger);
+                }
+            });
     }
 
     /// <summary>The REST controllers, the API hub (<c>/api/v1/hub</c>), the API docs when enabled, and <c>/healthz</c>.</summary>
@@ -120,20 +134,13 @@ public static class ApiServer
             .ExcludeFromDescription();
         return new ApiEndpoints(controllers, hub, health);
     }
-
-    /// <summary>Logs how to create the first Admin when there are no users yet.</summary>
-    public static async Task WarnIfNoUsersAsync(this WebApplication app)
-    {
-        ArgumentNullException.ThrowIfNull(app);
-        if (await app.Services.GetRequiredService<UserService>().IsSetupRequiredAsync())
-        {
-            ApiServerLog.NoUsers(app.Logger);
-        }
-    }
 }
 
 internal static partial class ApiServerLog
 {
     [LoggerMessage(Level = LogLevel.Warning, Message = "No users yet. Create the first Admin on the website, or with POST /api/v1/auth/setup.")]
     public static partial void NoUsers(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The stored token-signing key was made with other encryption keys (a database copied from another computer) and was replaced: everyone signs in again.")]
+    public static partial void TokenKeyReplaced(ILogger logger);
 }

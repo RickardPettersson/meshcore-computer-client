@@ -12,7 +12,8 @@ public static partial class AuthSetup
         services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
 
         services.AddMeshCoreDataProtection(dataDirectory);
-        services.AddSingleton<IUserStore>(new JsonUserStore(Path.Combine(dataDirectory, "appsettings.auth.json")));
+        services.AddSingleton<DatabaseUserStore>(); // the users in the database (K-01); the old file moves in on start
+        services.AddSingleton<IUserStore>(sp => sp.GetRequiredService<DatabaseUserStore>());
         services.AddSingleton<UserService>();
         services.AddSingleton<JwtKeyProvider>();
         services.AddSingleton<TokenService>();

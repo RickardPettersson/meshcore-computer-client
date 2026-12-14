@@ -8,8 +8,9 @@ using Microsoft.IdentityModel.Tokens;
 namespace MeshCore.Api.Auth;
 
 /// <summary>
-/// The HMAC key that signs access tokens. Generated on first run, stored in the user file encrypted
-/// with Data Protection (DPAPI-protected keys on Windows), and kept in memory after that.
+/// The HMAC key that signs access tokens. Generated on first run, stored in the database encrypted
+/// with Data Protection (DPAPI-protected keys on Windows), and kept in memory after that. One that can't be read here
+/// (made on another computer) is replaced.
 /// </summary>
 public sealed class JwtKeyProvider(IUserStore store, IDataProtectionProvider dataProtection)
 {
@@ -30,8 +31,24 @@ public sealed class JwtKeyProvider(IUserStore store, IDataProtectionProvider dat
             var created = _protector.Protect(Convert.ToBase64String(RandomNumberGenerator.GetBytes(KeySizeBytes)));
             return (doc with { JwtKeyProtected = created }, created);
         }, cancellationToken);
-        _key =new SymmetricSecurityKey(Convert.FromBase64String(_protector.Unprotect(protectedKey))) { KeyId = "meshcore-1" };
+        string key;
+        try
+        {
+            key = _protector.Unprotect(protectedKey);
+        }
+        catch (CryptographicException)
+        {
+            // Stored with other keys (a database copied from another computer): a new key, so everyone signs in again.
+            key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(KeySizeBytes));
+            var replaced = _protector.Protect(key);
+            await store.UpdateAsync(doc => (doc with { JwtKeyProtected = replaced }, true), cancellationToken);
+            Replaced = true;
+        }
+        _key = new SymmetricSecurityKey(Convert.FromBase64String(key)) { KeyId = "meshcore-1" };
     }
+
+    /// <summary>The stored key couldn't be read with this API's keys and was replaced: earlier sign-ins have ended.</summary>
+    public bool Replaced { get; private set; }
 }
 
 public sealed record IssuedToken(string AccessToken, DateTimeOffset ExpiresAt);

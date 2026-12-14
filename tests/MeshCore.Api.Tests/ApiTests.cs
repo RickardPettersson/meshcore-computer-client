@@ -171,13 +171,16 @@ public class AuthApiTests
     {
         using var app = new ApiFactory();
         await app.AdminClientAsync(password: "correct horse battery");
-        var store = (Auth.JsonUserStore)app.Services.GetService(typeof(Auth.IUserStore))!;
+        var tables = (MeshCore.Data.AuthTables)app.Services.GetService(typeof(MeshCore.Data.AuthTables))!;
 
-        var file = await File.ReadAllTextAsync(store.FilePath);
+        var stored = await tables.ReadAsync();
 
-        Assert.DoesNotContain("correct horse battery", file, StringComparison.Ordinal);
-        Assert.Contains("\"passwordHash\": \"AQAAAA", file, StringComparison.Ordinal); // Identity v3 hash format
-        Assert.Contains("\"jwtKeyProtected\": \"CfDJ8", file, StringComparison.Ordinal);  // Data Protection payload
+        var user = Assert.Single(stored.Users);
+        Assert.Equal("admin", user.Username);
+        Assert.StartsWith("AQAAAA", user.PasswordHash, StringComparison.Ordinal); // Identity v3 hash format
+        Assert.DoesNotContain("correct horse battery", user.PasswordHash, StringComparison.Ordinal);
+        Assert.StartsWith("CfDJ8", stored.Values[Auth.DatabaseUserStore.JwtKeyName], StringComparison.Ordinal); // Data Protection payload
+        Assert.False(File.Exists(Path.Combine(app.DataDirectory, Auth.UsersFile.FileName))); // no users file any more (K-01)
     }
 }
 

@@ -612,11 +612,13 @@ The thumbprint changes in the same cases as for the website (see [Names and the 
 - **Back up both data folders** (`api/data` and `web/data` next to the programs, or `/var/lib/meshcore-computer-client/api`
   and `/web` with the `.deb`). Stop both programs first so the database is consistent.
   With MySQL, back the database up with `mysqldump` too ([DATABASE.md](DATABASE.md#back-up)).
-  - The API's holds messages (`meshcore.db`), users (`appsettings.auth.json`), its encryption keys (`keys/`), the
-    certificate for its website endpoint (`internal-https/`) and the logs.
+  - The API's holds the database (`meshcore.db`: messages and, since 2.4, the users), its encryption keys (`keys/`),
+    the certificate for its website endpoint (`internal-https/`) and the logs. An install updated from 2.3 or older
+    also has `appsettings.auth.json.moved-to-database`: the old users file, kept after its users moved into the
+    database. It isn't read again; delete it once you've signed in.
   - The website's holds its own keys (`keys/`), the certificates phones trust (`https/`) and its logs.
   - Back up both `appsettings.json` files too: they hold the encrypted website password and your changes.
-- **Each `keys/` folder belongs to the files encrypted with it**: the users file and the API's website password, or the
+- **Each `keys/` folder belongs to what was encrypted with it**: the users' sign-in key and the API's website password, or the
   website's certificates and its copy of the password. On Windows they're protected with DPAPI for the account that runs
   the program (for the services, `NT SERVICE\meshcore-api` and `NT SERVICE\meshcore-web`). On Linux and macOS they're
   plain files: keep the data folders readable only by the account that runs each program.

@@ -17,9 +17,11 @@ public static partial class DatabaseStartup
     /// Tries once now. True when the database is ready; otherwise the attempts go on in the background until it is, or
     /// until <paramref name="stopping"/>.
     /// </summary>
+    /// <param name="whenUpToDate">Runs once the database is up to date and before it counts as ready (the users moved in
+    /// from their old file, the token key read). If it fails, the attempt counts as failed and is tried again.</param>
     public static async Task<bool> StartAsync(
         MeshStore store, DatabaseState state, DatabaseSettings settings, ILogger logger, CancellationToken stopping, TimeSpan[]? retryDelays = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null, Func<CancellationToken, Task>? whenUpToDate = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(state);
@@ -27,7 +29,7 @@ public static partial class DatabaseStartup
         ArgumentNullException.ThrowIfNull(logger);
         var delays = retryDelays is { Length: > 0 } d ? d : DefaultRetryDelays;
         time ??= TimeProvider.System;
-        if (await TryAsync(store, state, settings, logger, attempt: 1, stopping).ConfigureAwait(false))
+        if (await TryAsync(store, state, settings, logger, attempt: 1, whenUpToDate, stopping).ConfigureAwait(false))
         {
             return true;
         }
@@ -43,7 +45,7 @@ public static partial class DatabaseStartup
                 {
                     return;
                 }
-                if (await TryAsync(store, state, settings, logger, attempt, stopping).ConfigureAwait(false))
+                if (await TryAsync(store, state, settings, logger, attempt, whenUpToDate, stopping).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -52,7 +54,8 @@ public static partial class DatabaseStartup
         return false;
     }
 
-    private static async Task<bool> TryAsync(MeshStore store, DatabaseState state, DatabaseSettings settings, ILogger logger, int attempt, CancellationToken stopping)
+    private static async Task<bool> TryAsync(MeshStore store, DatabaseState state, DatabaseSettings settings, ILogger logger, int attempt,
+        Func<CancellationToken, Task>? whenUpToDate, CancellationToken stopping)
     {
         var where = settings.Describe();
         try
@@ -67,6 +70,10 @@ public static partial class DatabaseStartup
             else
             {
                 LogReachedAfter(logger, where, attempt);
+            }
+            if (whenUpToDate is not null)
+            {
+                await whenUpToDate(stopping).ConfigureAwait(false);
             }
             state.SetReady(version); // after the log line, so the log reads in order
             return true;

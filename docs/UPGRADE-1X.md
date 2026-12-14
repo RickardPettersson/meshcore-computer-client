@@ -6,7 +6,7 @@ website). Your 1.x data comes over:
 | What | Where it goes |
 |---|---|
 | Messages, contacts, channels, battery history, read and mute settings (`meshcore.db`) | the API's data folder |
-| Users and their passwords (`appsettings.auth.json`) | the API's data folder |
+| Users and their passwords (`appsettings.auth.json`) | the API's database (2.4 and later move them in on the first start) |
 | The certificate authority phones trust (`https/meshcore-ca.pfx`) | the website's data folder: phones keep trusting the site, no new certificate to install |
 | The radio (`MeshCore:Connection` in `appsettings.json`) | the API's `appsettings.json` |
 
