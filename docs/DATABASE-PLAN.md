@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-04 done · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-05 done · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -157,7 +157,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 | D-02 ✅ (`e3ed7cf`) | Split into `MeshCore.Data` (provider-free), `MeshCore.Data.Sqlite` (today's migrations, IDs unchanged) and the design-time factories; `build/add-migration.ps1` | An existing 2.0 database (a copy of real data) starts with no migration applied; all tests pass |
 | D-03 ✅ (`799fcfe`, no live run yet) | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
 | D-04 ✅ (`4158394`, `75ccc4f`) | Tests on both providers, and D-03's live check: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
-| D-05 | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
+| D-05 ✅ (`be60cd1`) | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
 | D-06 | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
 | D-07 | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
 | D-08 | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
@@ -255,4 +255,27 @@ development PC; the owner chose to skip it): that check moves to D-04's CI MySQL
 - **A model change with only one database's migration fails the tests:** checked by adding a property to an entity
   without a migration; the SQLite and the MySQL model checks both failed (reverted).
 - CI #115 green in every job, `mysql` included (258 API tests on MySQL 8.4). All 667 tests pass on SQLite.
+
+**D-05** (`be60cd1`): `MeshCore.Api migrate-database`, copying the data between databases.
+- As planned in section 4, in either direction. The source is the API's own database, or `--from` and
+  `--from-connection`; passwords come from standard input (`--password-stdin`, `--from-password-stdin`), never the
+  command line. `--settings` says which file `--switch` changes.
+- The engine (`DatabaseCopy`, in `MeshCore.Data`) has no provider code. Each database adds its own part: how it's opened
+  for the copy, how a non-empty target is replaced, and the next IDs.
+  - **SQLite:** the source file is taken exclusively for the whole copy (`locking_mode = EXCLUSIVE`, an exclusive
+    transaction rolled back at the end), so a running API is refused ("is in use. Stop the API first"). A replaced
+    target's old file is kept, renamed `*.before-copy-<time>`.
+  - **MySQL:** a replaced database is dropped and made again; `AUTO_INCREMENT` is set past the highest copied ID. There's
+    no lock that shows a running API, so the usage says to stop it first.
+- Copy order: Channels, Contacts, HeardNodes, Messages, MessageRoutes, ReadMarkers, BatteryReadings. Tables with an ID go
+  in batches of 1,000 in ID order; the others (small) are read whole and sorted in code, so the order never depends on
+  a database's collation. The check compares rows, highest IDs and a SHA-256 over every row's values per table.
+- Tests (13), copying to MySQL in the CI MySQL job and to SQLite otherwise, with the parity test's work as data: copy and
+  check, the source unchanged byte for byte, new IDs after the copied ones, a round trip back to SQLite identical,
+  non-empty target, `--force` (asked, refused without a console, twice without asking), dry run, a source the API
+  holds, a changed row caught by the checksum, `--switch` (and `ConnectionStrings:Mesh` cleared), wrong use without
+  echoing a password. All 680 tests pass; CI #118 green (`mysql` included).
+- Checked on a scratchpad copy of the owner's database (deleted afterwards): 7,375 rows copied to SQLite and checked in
+  about 5 s, and no stored value is longer than the model allows (MySQL would refuse such a value). The copy into MySQL
+  with real data is D-08's.
 
