@@ -173,7 +173,8 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
     public async Task WaitForRadioAsync()
     {
         var radio = Services.GetRequiredService<MeshRadio>();
-        var until = DateTime.UtcNow.AddSeconds(5);
+        // Usually well under a second; a busy CI runner has taken over 5 s (CI #116), so allow 20.
+        var until = DateTime.UtcNow.AddSeconds(20);
         // Connected is reported before the queued messages are fetched, so wait for the sync too.
         while (!radio.IsSynced)
         {
