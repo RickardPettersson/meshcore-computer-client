@@ -120,8 +120,7 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
     the programs use. Still no shell or package manager.
   - The programs unpack their native libraries (SQLite, SkiaSharp) on start, to `/tmp/.net`
     (`DOTNET_BUNDLE_EXTRACT_BASE_DIR`): a pod with a read-only root file system needs a writable `/tmp` that isn't
-    `noexec` (an `emptyDir` is fine; Docker's `--tmpfs` needs `:exec`, as CI #142 showed) (`emptyDir`,
-    K-07).
+    `noexec`: an `emptyDir` (K-07) is fine; Docker's `--tmpfs` needs `:exec`, as CI #142 showed.
   - `build/docker/build-images.ps1 -Version … -Runtime linux-x64|linux-arm64 [-Test]` packages, copies the package's
     `api` and `web` folders to `artifacts/docker/<arch>/`, and builds both images there; the Dockerfiles only copy, so
     either architecture builds on any machine (K-05 builds both into one tag).
@@ -223,7 +222,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 | K-01 ✅ (`c0bf14d`) | Users in the database, with the automatic move and `migrate-database` copying them | Tests on SQLite and MySQL; install tests sign in after the update |
 | K-02 ✅ (`39a1634`) | The sign-in keys in the database, and the website's through the API; optional certificate protection (the settings' keys and the internal certificate stay files, §2) | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
 | K-03 ✅ (`104ac60`) | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
-| K-04 | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
+| K-04 ✅ (`5e4f5ff`) | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
 | K-05 | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
 | K-06 | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
 | K-07 | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
@@ -321,3 +320,16 @@ and more than one API replica (not possible with one radio link).
   both probes answered, setup asked for the code, a wrong code got 403 and an `AUDIT` line, no log or key folders.
 - Not yet checked: a truly read-only file system. That comes with the image smoke test (K-04), which runs the images
   as they will run in a pod.
+
+**K-04** (`5e4f5ff`, fixes `b8d6d91`, `fcd2dda`, `5cce475`): the container images.
+- `build/docker/api.Dockerfile` and `web.Dockerfile` on `runtime-deps:10.0-noble-chiseled-extra` (§3, as built), the
+  package's programs copied in, container mode on, uid 1654, native libraries unpacked to `/tmp/.net`, the base
+  image's `ASPNETCORE_HTTP_PORTS` cleared (Kestrel warned that it overrides it).
+- `build/docker/build-images.ps1` packages, stages `artifacts/docker/<arch>/` and builds both images; `-Test` runs them
+  as a pod would and checks them (§3). On a failed test it puts each container's state and last log lines in CI
+  annotations, readable without signing in.
+- The CI job `images` on a PC and an ARM runner. It took four runs: a PowerShell parse error (`"$stage:"`, CI #140);
+  then the API couldn't load SQLite's native library from Docker's `noexec` tmpfs (CI #141, #142, found through the
+  new annotations). CI #143: every job green, both images included, so the read-only file system from K-03 is now
+  checked too: the API with SQLite and nowhere to write stops with its message.
+- Not done here: publishing, one tag for both architectures (K-05).
