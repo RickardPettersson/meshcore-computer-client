@@ -206,7 +206,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 |---|---|---|
 | K-01 ✅ (`c0bf14d`) | Users in the database, with the automatic move and `migrate-database` copying them | Tests on SQLite and MySQL; install tests sign in after the update |
 | K-02 ✅ (`39a1634`) | The sign-in keys in the database, and the website's through the API; optional certificate protection (the settings' keys and the internal certificate stay files, §2) | Tests; a restarted API keeps sign-ins; keys stay DPAPI-protected on Windows |
-| K-03 | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
+| K-03 ✅ (`104ac60`) | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
 | K-04 | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
 | K-05 | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
 | K-06 | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
@@ -283,3 +283,25 @@ and more than one API replica (not possible with one radio link).
   older copies left in the scratch folder), the API copied 1 key and moved 1 user with no token-key warning, so the
   old token key still opened. A website started first with an empty data folder logged only its usual "retrying",
   then served the sign-in page with its key in the API's database and no `keys` folder of its own.
+
+**K-03** (`104ac60`): container mode and the setup code.
+- `MeshCore:Container = true`: the API's website endpoint on `0.0.0.0:8080`, its bridge endpoint on `8083` with the
+  bridge, plain HTTP (only container mode allows it off loopback); the scripts' endpoint stays on `127.0.0.1:5081`.
+  The website on `8080`, HTTPS off. These sit right after the settings files, so the environment overrides them.
+- Console only, ISO 8601 times; audit events marked `AUDIT` instead of the audit file; no Windows service or systemd
+  hooks; no settings file written (plain passwords used as they are); `X-Forwarded-For`/`-Proto` from the ingress used,
+  so limits work per browser and cookies are secure. The data folder is made only when it can be; SQLite with nowhere
+  to write stops the start with a message.
+- The website's `/healthz`: anonymous, before the setup redirect, and answers while the API is down (a restart
+  wouldn't help).
+- `MeshCore:SetupCode`: setup asks for it whenever it's set; wrong codes are a 403 and an audit event; container mode
+  without one keeps setup closed, and the setup page and the start-up warning say how to set it.
+  `setup-required` reports both, and `POST /auth/setup` takes an optional `setupCode`.
+- Tests: 11 new (binding rules, defaults under the environment, the code on the API and the page, setup closed,
+  setup unchanged without a code, no log files, plain values not written back, the website's probe with the API down,
+  secure cookies behind the ingress). 726 tests pass. CI #138: every job green, macOS included this time, so the
+  macOS update check from K-01 has run too.
+- By hand (Release builds, container mode, fresh data, ports overridden to loopback 25080–25082 by environment):
+  both probes answered, setup asked for the code, a wrong code got 403 and an `AUDIT` line, no log or key folders.
+- Not yet checked: a truly read-only file system. That comes with the image smoke test (K-04), which runs the images
+  as they will run in a pod.
