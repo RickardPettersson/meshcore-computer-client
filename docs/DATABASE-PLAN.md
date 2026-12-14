@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-07 done · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-07 and D-09 done, D-08 left to the owner · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -160,8 +160,8 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 | D-05 ✅ (`be60cd1`) | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
 | D-06 ✅ (`f657042`) | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
 | D-07 ✅ (`f9738e6`) | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
-| D-08 | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
-| D-09 | Docs: `DATABASE.md`, SETUP settings, PLAN §2 and §7, STATUS | — |
+| D-08 (the owner, by hand) | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
+| D-09 ✅ (`8681eb9`) | Docs: `DATABASE.md`, SETUP settings, PLAN §2 and §7, STATUS | — |
 | D-10 *(later)* | SQL Server: `MeshCore.Data.SqlServer`, `IDENTITY_INSERT` in the copy, `uint` mapped to `bigint` | Same tests as D-04 against SQL Server |
 
 ## 7. What changes in the Kubernetes step (Phase 13)
@@ -324,4 +324,22 @@ development PC; the owner chose to skip it): that check moves to D-04's CI MySQL
   - A service that isn't installed (the bridge) was read under strict mode.
   - PowerShell splits an unquoted `-h127.0.0.1` at the dot, so the `mysql` client in the test got wrong arguments.
 - **Tests:** 2 new ones (`--switch` blanks `ConnectionStrings:Mesh` set in another file; `--from` leaves alone a password this user can't decrypt), and the `--switch` test now checks the password is encrypted. All 692 tests pass.
+
+**D-08:** the owner moves their own data to MySQL by hand, when ready, following `docs/DATABASE.md`; the radio part is
+skipped for now (decided 2026-12-14). Question 4 (which MySQL server) stays open until then.
+
+**D-09** (`8681eb9`): the guide, `docs/DATABASE.md`.
+- **Which one:** when SQLite fits and when MySQL does; MySQL 8.0 and 8.4 only (no MariaDB, no 5.7); the users and keys
+  stay files in the data folder.
+- **Making the MySQL database and user:** the SQL, with `utf8mb4_bin` and privileges on that database only, and what
+  the API does with them.
+- **Moving the data:** for a console install, the Linux service and the Windows services, with every option and exit
+  code. Then checking it: the copy's own check, the API's log line, the Device page, the self-check (also as the Linux
+  service's user) and MySQL itself.
+- **The settings,** environment variables for containers included; **backups** with `mysqldump` plus the data folder,
+  or a SQLite copy; **going back** to SQLite with everything since the move, or to the untouched old file.
+- **Problems:** a table of the program's own messages and what to do about each.
+- SETUP's `Database` row is shorter and links the guide; its backups mention `mysqldump`. PLAN §2 (the commands) and
+  §7 (the `Database` section) are updated, and README and the install guides link the guide. Every relative link and
+  anchor in these files was checked.
 
