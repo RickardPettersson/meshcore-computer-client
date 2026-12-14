@@ -44,7 +44,7 @@ if (-not $SkipPackage) {
     Invoke-Step "Package $Runtime" { & (Join-Path $root "build/package.ps1") -Version $Version -Runtime $Runtime -SkipTests -SkipSmokeTest }
 }
 $stage = Join-Path $root "artifacts/stage/MeshCoreComputerClient-$Version-$Runtime"
-if (-not (Test-Path "$stage/api/MeshCore.Api")) { throw "No staged package at $stage: run without -SkipPackage" }
+if (-not (Test-Path "$stage/api/MeshCore.Api")) { throw "No staged package at ${stage}: run without -SkipPackage" }
 
 $context = Join-Path $root "artifacts/docker"
 foreach ($part in "api", "web") {
