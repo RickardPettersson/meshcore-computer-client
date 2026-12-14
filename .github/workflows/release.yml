@@ -1,8 +1,9 @@
 # Builds the release for Windows, Linux and macOS (single-file, self-contained: no .NET install needed to run it).
 #
-#   Push a tag like v1.0.0  →  tests, a build per platform, and a GitHub Release with all packages attached.
+#   Push a tag like v1.0.0  →  tests, a build per platform, the container images on ghcr.io, and a GitHub Release
+#   with all packages attached.
 #   Run it manually (Actions tab → "Release" → Run workflow)  →  same builds, packages kept as workflow
-#   artifacts for 14 days, no release created. Use that to try a change to the packaging before tagging.
+#   artifacts for 14 days, images built and tested but not pushed, no release created. Use that to try a change to the packaging before tagging.
 #
 # Each package has the programs (api/, web/ and the radio bridge in bridge/, single-file each), the start scripts (start-platform.ps1, and
 # start-platform.sh on Linux and macOS), meshcore-cli and the docs. Each platform is built on its own kind of runner,
@@ -93,10 +94,104 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  # K-05: the two container images (build/docker/), built on each architecture's own runner from the Linux package's
+  # programs and tested there as a pod would run them (build-images.ps1 -Test). On a tag they're pushed to ghcr.io as
+  # <version>-amd64 / <version>-arm64; images-publish then joins them into one multi-architecture tag per version.
+  # A manual run builds and tests them only.
+  images:
+    name: images ${{ matrix.arch }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io with the workflow's own token
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runtime: linux-x64, os: ubuntu-latest }
+          - { arch: arm64, runtime: linux-arm64, os: ubuntu-24.04-arm }
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build and test the images
+        id: build
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { $env:INPUT_VERSION }
+          $v = $v.Trim() -replace '^v', ''
+          "version=$v" >> $env:GITHUB_OUTPUT
+          try {
+            ./build/docker/build-images.ps1 -Version $v -Runtime ${{ matrix.runtime }} -Test
+          } catch {
+            $where = ($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join ' <- '
+            Write-Host "::error title=${{ matrix.arch }} image failed::$($_.Exception.Message) [$where]"
+            throw
+          }
+
+      - name: Push this architecture's images
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.build.outputs.version }}"
+          $registry = "ghcr.io/$($env:GITHUB_REPOSITORY_OWNER.ToLowerInvariant())"
+          $env:GH_TOKEN | docker login ghcr.io -u "$env:GITHUB_ACTOR" --password-stdin
+          if ($LASTEXITCODE) { throw "docker login failed" }
+          foreach ($part in "api", "web") {
+            $target = "$registry/meshcore-computer-client-${part}:$v-${{ matrix.arch }}"
+            docker tag "meshcore-computer-client-${part}:$v" $target
+            docker push $target
+            if ($LASTEXITCODE) { throw "docker push $target failed" }
+          }
+
+  images-publish:
+    name: images (one tag, both architectures)
+    if: github.ref_type == 'tag'
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Tag both architectures together, then check that it pulls
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          $registry = "ghcr.io/$($env:GITHUB_REPOSITORY_OWNER.ToLowerInvariant())"
+          # 2.4.0 -> 2.4.0, 2.4 and latest; a pre-release (2.4.0-beta.1) only its own tag.
+          $tags = @($v)
+          if ($v -notmatch '-') { $tags += ($v -replace '^(\d+\.\d+)\..*$', '$1'), "latest" }
+          $env:GH_TOKEN | docker login ghcr.io -u "$env:GITHUB_ACTOR" --password-stdin
+          if ($LASTEXITCODE) { throw "docker login failed" }
+          foreach ($part in "api", "web") {
+            $image = "$registry/meshcore-computer-client-$part"
+            $tagArgs = $tags | ForEach-Object { "-t"; "${image}:$_" }
+            docker buildx imagetools create @tagArgs "${image}:$v-amd64" "${image}:$v-arm64"
+            if ($LASTEXITCODE) { throw "Joining the $part images failed" }
+            docker buildx imagetools inspect "${image}:$v" | Out-Host
+            docker pull "${image}:$v"
+            if ($LASTEXITCODE) { throw "docker pull ${image}:$v failed" }
+            Write-Host "Published ${image}: $($tags -join ', ')"
+          }
+
   release:
     name: GitHub Release
     if: github.ref_type == 'tag'
-    needs: package
+    needs: [package, images-publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -120,6 +215,8 @@ jobs:
           $v = $tag -replace '^v', ''
           $dv = $v -replace '-', '~' # the .deb's version (Debian sorts 2.0.0~beta.1 before 2.0.0)
           $docs = "https://github.com/$env:GITHUB_REPOSITORY/blob/$tag/docs"
+          $owner = $env:GITHUB_REPOSITORY_OWNER.ToLowerInvariant()
+          $kubeGuide = if (Test-Path docs/KUBERNETES.md) { "; see the [Kubernetes guide]($docs/KUBERNETES.md)" } else { "" }
           $notes = @"
           ## Downloads
 
@@ -142,6 +239,9 @@ jobs:
 
           - **macOS:** the app is signed but not notarized by Apple: after a browser download, see the macOS guide (one command).
           - Settings, HTTPS for phones, battery history, photos: [setup guide]($docs/SETUP.md). Heltec V4 WiFi firmware: [guide]($docs/HELTEC-V4-WIFI.md).
+          - **Docker or Kubernetes** (PC and ARM in one tag$kubeGuide):
+            ``docker pull ghcr.io/$owner/meshcore-computer-client-api:$v`` and
+            ``docker pull ghcr.io/$owner/meshcore-computer-client-web:$v``
           - Check a download against its ``.sha256`` file: ``sha256sum -c <file>.sha256`` (Linux), ``shasum -a 256 -c <file>.sha256`` (macOS),
             ``Get-FileHash <file> -Algorithm SHA256`` (Windows).
           "@

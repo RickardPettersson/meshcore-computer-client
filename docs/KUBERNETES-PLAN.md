@@ -137,6 +137,18 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
 - Tags: `2.4.0`, `2.4` and `latest`. A pre-release (`2.4.0-beta.1`) gets only its own tag.
 - The release text gets the two `docker pull` lines and a link to the Kubernetes guide.
 - The packages are made public once (a setting on GitHub, done by the owner), so a cluster can pull without a password.
+- **As built:**
+  - `release.yml` job `images` (after `package`), on a PC and an ARM runner: `build/docker/build-images.ps1 -Test`, the
+    same test as CI; on a tag it pushes `<version>-amd64` / `<version>-arm64` with the workflow's token.
+  - Job `images-publish` (tags only) joins them with `docker buildx imagetools create` into one tag per version
+    (plus `2.4` and `latest` for a full release), then pulls it. The GitHub Release waits for it, so a release never
+    names images that aren't there. The `-amd64`/`-arm64` tags stay in the registry; they are what the joined tag points
+    to.
+  - A manual run builds and tests the images but pushes nothing.
+  - The release text gets the two `docker pull` lines; the link to the Kubernetes guide appears once
+    `docs/KUBERNETES.md` exists (K-09).
+  - Only a tag can check the push itself (the first one makes the two packages on ghcr.io, private until the owner
+    makes them public).
 
 ### The bridge and a real certificate (K-06)
 
