@@ -92,7 +92,8 @@ Not tested over the air yet: sending a real message and receiving its ACK. The t
 |---|---|---:|---:|
 | `src/MeshCore.Protocol` | Byte-level protocol, no I/O | 20 | 1,575 |
 | `src/MeshCore.Client` | Transports, client, port discovery | 13 | 1,473 |
-| `src/MeshCore.Data` | EF Core + SQLite storage | 3 | 729 |
+| `src/MeshCore.Data` | EF Core model and store, no database provider | 5 | 1,237 |
+| `src/MeshCore.Data.Sqlite` | SQLite: the provider setup (migrations not counted) | 1 | 69 |
 | `src/MeshCore.Contracts` | Request and response records, names shared by the two programs | 11 | 537 |
 | `src/MeshCore.Hosting` | Log files, services, settings encryption, HTTPS certificates, shared by the two programs | 9 | 1,042 |
 | `src/MeshCore.Api` | The API program: radio service, REST API, auth, website password, live hub, images, simulator, console chat, 1.x import | 34 | 4,896 |

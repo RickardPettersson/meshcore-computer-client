@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 #nullable disable
 
-namespace MeshCore.Data.Migrations
+namespace MeshCore.Data.Sqlite.Migrations
 {
     [DbContext(typeof(MeshDbContext))]
-    [Migration("20261212192126_HeardNodes")]
-    partial class HeardNodes
+    [Migration("20261212193335_MessageRoutes")]
+    partial class MessageRoutes
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -263,6 +263,51 @@ namespace MeshCore.Data.Migrations
                     b.ToTable("Messages", (string)null);
                 });
 
+            modelBuilder.Entity("MeshCore.Data.MessageRouteEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CopyNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Exact")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("MessageId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Path")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("BLOB");
+
+                    b.Property<byte>("PathLength")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ReceivedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte>("RouteType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Rssi")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("Snr")
+                        .HasColumnType("REAL");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReceivedAt");
+
+                    b.HasIndex("MessageId", "CopyNumber")
+                        .IsUnique();
+
+                    b.ToTable("MessageRoutes", (string)null);
+                });
+
             modelBuilder.Entity("MeshCore.Data.ReadMarkerEntity", b =>
                 {
                     b.Property<string>("UserId")
@@ -282,6 +327,15 @@ namespace MeshCore.Data.Migrations
                     b.HasKey("UserId", "ConversationKey");
 
                     b.ToTable("ReadMarkers", (string)null);
+                });
+
+            modelBuilder.Entity("MeshCore.Data.MessageRouteEntity", b =>
+                {
+                    b.HasOne("MeshCore.Data.MessageEntity", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

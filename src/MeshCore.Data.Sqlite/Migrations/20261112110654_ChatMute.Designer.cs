@@ -7,17 +7,50 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 #nullable disable
 
-namespace MeshCore.Data.Migrations
+namespace MeshCore.Data.Sqlite.Migrations
 {
     [DbContext(typeof(MeshDbContext))]
-    [Migration("20261104203230_Initial")]
-    partial class Initial
+    [Migration("20261112110654_ChatMute")]
+    partial class ChatMute
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+
+            modelBuilder.Entity("MeshCore.Data.BatteryReadingEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("At")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Millivolts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Node")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("TemperatureC")
+                        .HasColumnType("REAL");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("Node", "At");
+
+                    b.ToTable("BatteryReadings", (string)null);
+                });
 
             modelBuilder.Entity("MeshCore.Data.ChannelEntity", b =>
                 {
@@ -47,6 +80,9 @@ namespace MeshCore.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<byte>("Flags")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsMine")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsOnRadio")
@@ -176,6 +212,27 @@ namespace MeshCore.Data.Migrations
                     b.HasIndex("Kind", "ContactKeyPrefix", "ReceivedAt");
 
                     b.ToTable("Messages", (string)null);
+                });
+
+            modelBuilder.Entity("MeshCore.Data.ReadMarkerEntity", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConversationKey")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastReadMessageId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("UserId", "ConversationKey");
+
+                    b.ToTable("ReadMarkers", (string)null);
                 });
 #pragma warning restore 612, 618
         }

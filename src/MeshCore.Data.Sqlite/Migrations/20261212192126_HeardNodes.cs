@@ -2,7 +2,7 @@
 
 #nullable disable
 
-namespace MeshCore.Data.Migrations
+namespace MeshCore.Data.Sqlite.Migrations
 {
     /// <inheritdoc />
     public partial class HeardNodes : Migration

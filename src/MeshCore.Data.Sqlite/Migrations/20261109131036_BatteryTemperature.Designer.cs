@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 #nullable disable
 
-namespace MeshCore.Data.Migrations
+namespace MeshCore.Data.Sqlite.Migrations
 {
     [DbContext(typeof(MeshDbContext))]
     [Migration("20261109131036_BatteryTemperature")]

@@ -214,6 +214,11 @@ New screenshots for a later version: see [build/take-screenshots.cs](build/take-
 
 ```bash
 dotnet test MeshCore.slnx
-dotnet tool restore
-dotnet ef migrations add <Name> --project src/MeshCore.Data --startup-project src/MeshCore.Api --output-dir Migrations
+```
+
+After a change to the data model (`src/MeshCore.Data`), add a migration for every database, then check them:
+
+```powershell
+./build/add-migration.ps1 <Name>
+./build/add-migration.ps1 -Check
 ```

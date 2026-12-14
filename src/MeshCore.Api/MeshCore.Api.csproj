@@ -16,6 +16,7 @@
     <ProjectReference Include="..\MeshCore.Client\MeshCore.Client.csproj" />
     <ProjectReference Include="..\MeshCore.Contracts\MeshCore.Contracts.csproj" />
     <ProjectReference Include="..\MeshCore.Data\MeshCore.Data.csproj" />
+    <ProjectReference Include="..\MeshCore.Data.Sqlite\MeshCore.Data.Sqlite.csproj" />
     <ProjectReference Include="..\MeshCore.Hosting\MeshCore.Hosting.csproj" />
     <ProjectReference Include="..\MeshCore.Link\MeshCore.Link.csproj" />
     <ProjectReference Include="..\MeshCore.Simulator\MeshCore.Simulator.csproj" />
@@ -26,7 +27,6 @@
     <PackageReference Include="SkiaSharp" />
     <!-- Linux/Raspberry Pi builds; Windows' native library comes with SkiaSharp itself. -->
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <InternalsVisibleTo Include="MeshCore.Api.Tests" />
     <InternalsVisibleTo Include="MeshCore.Web.Tests" />
     <Using Include="MeshCore.Contracts" />

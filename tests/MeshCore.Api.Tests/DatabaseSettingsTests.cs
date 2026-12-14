@@ -22,7 +22,7 @@ public sealed class DatabaseSettingsTests : IDisposable
     }
 
     private static DatabaseSettings Read(string? provider = null, string? connection = null, string? legacy = null, string? password = null) =>
-        DatabaseSettings.Read(provider, connection, legacy, password, Path.Combine("C:", "data"));
+        DatabaseSettings.Read(provider, connection, legacy, password, Path.Combine("C:", "data"), MeshDatabases.All);
 
     [Fact]
     public void With_nothing_set_it_is_sqlite_in_the_data_folder_as_before()
@@ -83,7 +83,7 @@ public sealed class DatabaseSettingsTests : IDisposable
     public async Task A_database_that_cant_be_reached_is_retried_until_it_can()
     {
         var missing = Path.Combine(_folder, "not-yet"); // SQLite can't create a file in a folder that isn't there
-        var settings = DatabaseSettings.Read(null, $"Data Source={Path.Combine(missing, "meshcore.db")}", null, null, _folder);
+        var settings = DatabaseSettings.Read(null, $"Data Source={Path.Combine(missing, "meshcore.db")}", null, null, _folder, MeshDatabases.All);
         var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection().AddMeshDatabase(settings);
         await using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
         var store = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<MeshStore>(provider);

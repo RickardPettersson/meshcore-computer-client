@@ -83,7 +83,7 @@ public static class ApiServer
     {
         ArgumentNullException.ThrowIfNull(configuration);
         return Data.DatabaseSettings.Read(configuration[Data.DatabaseSettings.ProviderKey], configuration[Data.DatabaseSettings.ConnectionStringKey],
-            configuration[Data.DatabaseSettings.LegacyConnectionStringKey], configuration[Data.DatabaseSettings.PasswordKey], dataDirectory);
+            configuration[Data.DatabaseSettings.LegacyConnectionStringKey], configuration[Data.DatabaseSettings.PasswordKey], dataDirectory, MeshDatabases.All);
     }
 
     /// <summary>

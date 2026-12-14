@@ -2,27 +2,28 @@
 
 #nullable disable
 
-namespace MeshCore.Data.Migrations
+namespace MeshCore.Data.Sqlite.Migrations
 {
     /// <inheritdoc />
-    public partial class BatteryTemperature : Migration
+    public partial class ChatMute : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<double>(
-                name: "TemperatureC",
-                table: "BatteryReadings",
-                type: "REAL",
-                nullable: true);
+            migrationBuilder.AddColumn<bool>(
+                name: "IsMuted",
+                table: "ReadMarkers",
+                type: "INTEGER",
+                nullable: false,
+                defaultValue: false);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropColumn(
-                name: "TemperatureC",
-                table: "BatteryReadings");
+                name: "IsMuted",
+                table: "ReadMarkers");
         }
     }
 }

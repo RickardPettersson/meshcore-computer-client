@@ -1,4 +1,5 @@
 using MeshCore.Data;
+using MeshCore.Data.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,7 +21,7 @@ internal sealed class TestDb : IDbContextFactory<MeshDbContext>, IAsyncDisposabl
         // Pooled, as in the app: opening the file afresh for every context is slow on CI runners. The pool still gives
         // each open context a connection of its own.
         _connectionString = new SqliteConnectionStringBuilder { DataSource = _path }.ToString();
-        _options = new DbContextOptionsBuilder<MeshDbContext>().UseSqlite(_connectionString).Options;
+        _options = new DbContextOptionsBuilder<MeshDbContext>().UseMeshSqlite(_connectionString).Options;
     }
 
     public static async Task<TestDb> CreateAsync()

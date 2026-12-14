@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace MeshCore.Data;
@@ -100,11 +99,4 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
     private sealed class UnixMillisecondsConverter() : ValueConverter<DateTimeOffset, long>(
         v => v.ToUnixTimeMilliseconds(),
         v => DateTimeOffset.FromUnixTimeMilliseconds(v));
-}
-
-/// <summary>Lets <c>dotnet ef migrations add</c> build the context without starting the app.</summary>
-internal sealed class DesignTimeMeshDbContextFactory : IDesignTimeDbContextFactory<MeshDbContext>
-{
-    public MeshDbContext CreateDbContext(string[] args) =>
-        new(new DbContextOptionsBuilder<MeshDbContext>().UseSqlite("Data Source=design-time.db").Options);
 }

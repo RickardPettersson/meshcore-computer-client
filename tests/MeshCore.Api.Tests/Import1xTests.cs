@@ -2,6 +2,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json.Nodes;
 using MeshCore.Api.Hosting;
 using MeshCore.Data;
+using MeshCore.Data.Sqlite;
 using MeshCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +32,7 @@ public sealed class Import1xTests : IDisposable
     {
         Directory.CreateDirectory(V1);
         var options = new DbContextOptionsBuilder<MeshDbContext>()
-            .UseSqlite(new SqliteConnectionStringBuilder { DataSource = Path.Combine(V1, "meshcore.db"), Pooling = false }.ToString()).Options;
+            .UseMeshSqlite(new SqliteConnectionStringBuilder { DataSource = Path.Combine(V1, "meshcore.db"), Pooling = false }.ToString()).Options;
         await using (var db = new MeshDbContext(options))
         {
             await db.Database.MigrateAsync();
@@ -88,7 +89,7 @@ public sealed class Import1xTests : IDisposable
 
         // The database, whole (WAL included), and up to date for the API.
         var options = new DbContextOptionsBuilder<MeshDbContext>()
-            .UseSqlite(new SqliteConnectionStringBuilder { DataSource = Path.Combine(ApiData, "meshcore.db"), Pooling = false }.ToString()).Options;
+            .UseMeshSqlite(new SqliteConnectionStringBuilder { DataSource = Path.Combine(ApiData, "meshcore.db"), Pooling = false }.ToString()).Options;
         await using (var db = new MeshDbContext(options))
         {
             Assert.Empty(await db.Database.GetPendingMigrationsAsync());

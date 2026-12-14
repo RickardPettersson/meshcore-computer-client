@@ -75,7 +75,9 @@ meshcore-computer-client/
 │  ├─ MeshCore.Contracts/     # API request/response records and shared names (headers, roles, policies)
 │  ├─ MeshCore.Link/          # the radio bridge ↔ API link: message types, binary layout, version check (Phase 11)
 │  ├─ MeshCore.Hosting/       # shared by both programs: services, log files, settings encryption, HTTPS certificates
-│  ├─ MeshCore.Data/          # EF Core + SQLite: messages, contacts cache, channels, ACK state, battery history
+│  ├─ MeshCore.Data/          # EF Core model and store, no database provider: messages, contacts cache, channels,
+│  │                          # ACK state, battery history, routes
+│  ├─ MeshCore.Data.Sqlite/   # SQLite (the default): the provider setup and SQLite's migrations (Phase 12)
 │  ├─ MeshCore.Bridge/        # the radio bridge (Phase 11): holds the radio connection, dials out to the API over a
 │  │                          # WebSocket; refuses factory reset and private key export/import unless allowed
 │  ├─ MeshCore.Api/           # the API program: radio, database, users, images, live-update hub
@@ -87,7 +89,8 @@ meshcore-computer-client/
 ├─ tools/
 │  ├─ MeshCore.Cli/           # meshcore-cli: diagnostic console (ports, info, contacts, channels, listen, send)
 │  ├─ service/ linux/ deb/    # service installers for Windows, Linux and macOS; systemd units; .deb scripts
-├─ build/                     # package.ps1, test.ps1, test-install.ps1 (the installers' tests), screenshots
+├─ build/                     # package.ps1, test.ps1, test-install.ps1 (the installers' tests), screenshots,
+│                             # add-migration.ps1 (a migration for every database)
 ├─ start-platform.ps1 / .sh   # start both programs as console apps (-Bridge: all three)
 └─ tests/
    ├─ MeshCore.Protocol.Tests/   # golden byte-frame tests

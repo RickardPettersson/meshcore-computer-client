@@ -2,22 +2,52 @@
 using MeshCore.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 #nullable disable
 
-namespace MeshCore.Data.Migrations
+namespace MeshCore.Data.Sqlite.Migrations
 {
     [DbContext(typeof(MeshDbContext))]
-    [Migration("20261104212409_ReadMarkers")]
-    partial class ReadMarkers
+    partial class MeshDbContextModelSnapshot : ModelSnapshot
     {
-        /// <inheritdoc />
-        protected override void BuildTargetModel(ModelBuilder modelBuilder)
+        protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
+
+            modelBuilder.Entity("MeshCore.Data.BatteryReadingEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("At")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("Millivolts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Node")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("TemperatureC")
+                        .HasColumnType("REAL");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.HasIndex("Node", "At");
+
+                    b.ToTable("BatteryReadings", (string)null);
+                });
 
             modelBuilder.Entity("MeshCore.Data.ChannelEntity", b =>
                 {
@@ -47,6 +77,9 @@ namespace MeshCore.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<byte>("Flags")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsMine")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsOnRadio")
@@ -95,6 +128,55 @@ namespace MeshCore.Data.Migrations
                     b.HasIndex("KeyPrefix");
 
                     b.ToTable("Contacts", (string)null);
+                });
+
+            modelBuilder.Entity("MeshCore.Data.HeardNodeEntity", b =>
+                {
+                    b.Property<string>("PublicKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("FirstHeard")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte>("Flags")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastAdvert")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastHeard")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("LastModified")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("OutPath")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<byte>("OutPathLength")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte>("Type")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("PublicKey");
+
+                    b.HasIndex("LastHeard");
+
+                    b.ToTable("HeardNodes", (string)null);
                 });
 
             modelBuilder.Entity("MeshCore.Data.MessageEntity", b =>
@@ -178,6 +260,51 @@ namespace MeshCore.Data.Migrations
                     b.ToTable("Messages", (string)null);
                 });
 
+            modelBuilder.Entity("MeshCore.Data.MessageRouteEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("CopyNumber")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Exact")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("MessageId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Path")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("BLOB");
+
+                    b.Property<byte>("PathLength")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ReceivedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte>("RouteType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Rssi")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("Snr")
+                        .HasColumnType("REAL");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReceivedAt");
+
+                    b.HasIndex("MessageId", "CopyNumber")
+                        .IsUnique();
+
+                    b.ToTable("MessageRoutes", (string)null);
+                });
+
             modelBuilder.Entity("MeshCore.Data.ReadMarkerEntity", b =>
                 {
                     b.Property<string>("UserId")
@@ -188,12 +315,24 @@ namespace MeshCore.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsMuted")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("LastReadMessageId")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("UserId", "ConversationKey");
 
                     b.ToTable("ReadMarkers", (string)null);
+                });
+
+            modelBuilder.Entity("MeshCore.Data.MessageRouteEntity", b =>
+                {
+                    b.HasOne("MeshCore.Data.MessageEntity", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

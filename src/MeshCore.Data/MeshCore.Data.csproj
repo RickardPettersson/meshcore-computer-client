@@ -2,14 +2,12 @@
 
   <PropertyGroup>
     <RootNamespace>MeshCore.Data</RootNamespace>
-    <Description>SQLite storage for messages, contacts and channels (EF Core).</Description>
-    <!-- EF migrations are generated code. -->
-    <NoWarn>$(NoWarn);CA1861</NoWarn>
+    <Description>The data model and store for messages, contacts and channels (EF Core). No database provider: those are MeshCore.Data.Sqlite and the others.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\MeshCore.Contracts\MeshCore.Contracts.csproj" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 
 </Project>
