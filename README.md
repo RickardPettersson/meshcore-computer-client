@@ -222,3 +222,11 @@ After a change to the data model (`src/MeshCore.Data`), add a migration for ever
 ./build/add-migration.ps1 <Name>
 ./build/add-migration.ps1 -Check
 ```
+
+The data and API tests run on SQLite. To run them on MySQL too, set `MESHCORE_TEST_MYSQL` to a test server's
+connection string (its user creates and drops a database per test); CI does this in its `mysql` job:
+
+```powershell
+$env:MESHCORE_TEST_MYSQL = "Server=127.0.0.1;Port=3306;User=root;Password=<test server password>"
+./build/test.ps1 tests/MeshCore.Api.Tests
+```

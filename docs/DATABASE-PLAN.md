@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-03 done (D-03 without a live server yet) · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-04 done · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -156,7 +156,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 | D-01 ✅ (`dee8ff6`) | `Database` settings and `DatabaseSetup`; `ConnectionStrings:Mesh` kept; `Database:Password` encrypted in place; a password inside the connection string refused; clear errors and retry when the database is down; `/healthz` shows the database state | The API starts as before on SQLite with no settings changed; an unknown provider and a refused connection give clear messages |
 | D-02 ✅ (`e3ed7cf`) | Split into `MeshCore.Data` (provider-free), `MeshCore.Data.Sqlite` (today's migrations, IDs unchanged) and the design-time factories; `build/add-migration.ps1` | An existing 2.0 database (a copy of real data) starts with no migration applied; all tests pass |
 | D-03 ✅ (`799fcfe`, no live run yet) | `MeshCore.Data.MySql`: the provider (check Pomelo's EF Core 10 status first), the Initial migration, `utf8mb4_bin`, retries | The API runs against MySQL 8.4 with the simulator: messages, contacts, battery, read markers |
-| D-04 | Tests on both providers, and D-03's live check: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
+| D-04 ✅ (`4158394`, `75ccc4f`) | Tests on both providers, and D-03's live check: `MESHCORE_TEST_MYSQL`, the CI MySQL job, the parity test, `HasPendingModelChanges` per provider | CI green with both; a model change with only one provider's migration fails CI |
 | D-05 | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
 | D-06 | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
 | D-07 | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
@@ -235,3 +235,24 @@ development PC; the owner chose to skip it): that check moves to D-04's CI MySQL
 - Tests: 3 new (MySQL settings and refusals, the password kept out of every description and added when connecting,
   MySQL's migrations matching the model without a server); the website may not use `MeshCore.Data.MySql` or
   `MySql.Data`. All 665 tests pass; CI #112 green.
+
+**D-04** (`4158394`, fixes `75ccc4f`): the API tests on MySQL too, and D-03's live check.
+- `MESHCORE_TEST_MYSQL` holds a test server's connection string. When set, `TestDb` and the API test factory give each
+  test its own database (`mcc_test_<guid>`), dropped afterwards; tests that choose their database keep it.
+- CI's `mysql` job runs the API tests against a MySQL 8.4 service container. First run (CI #114): 254 of 257 passed,
+  and the 3 failures were real:
+  - **Heard nodes:** trimming to the newest 1000 used `DELETE … NOT IN (SELECT … LIMIT)`, which MySQL refuses. The keys
+    to drop are now read first.
+  - **Ties:** heard nodes heard at the same moment came back in different orders (found by the parity test). Ties now
+    sort by key (heard nodes, contacts) or ID (battery readings).
+  - **Stopping the API:** one test's stop failed with "Authentication to host failed" from a cancelled query. The test
+    helper cleared every MySQL connection pool when it dropped a database; it now clears only its own. A MySQL test
+    now checks that cancelling a running query doesn't throw from the cancel. It passed in CI #115, but one run doesn't
+    rule out a rare race: if it comes back, it's the Oracle driver's cancel (a second connection that runs `KILL QUERY`).
+- **Parity test:** the same work on SQLite and MySQL, then every row of every table and the result of every
+  `MeshStore` query compared (contacts with case, accents and emoji, channels, messages, ACKs, routes, read markers,
+  mutes, battery with pruning, heard nodes). Without MySQL it compares two SQLite runs.
+- **A model change with only one database's migration fails the tests:** checked by adding a property to an entity
+  without a migration; the SQLite and the MySQL model checks both failed (reverted).
+- CI #115 green in every job, `mysql` included (258 API tests on MySQL 8.4). All 667 tests pass on SQLite.
+
