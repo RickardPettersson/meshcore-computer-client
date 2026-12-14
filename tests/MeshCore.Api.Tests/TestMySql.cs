@@ -44,6 +44,8 @@ internal static class TestMySql
         command.CommandText = $"DROP DATABASE IF EXISTS `{name}`";
 #pragma warning restore CA2100
         command.ExecuteNonQuery();
-        MySqlConnection.ClearAllPools();
+        // Only this database's pool: clearing every pool would break other tests' connections mid-way.
+        using var pooled = new MySqlConnection(Connect(connectionString, password));
+        MySqlConnection.ClearPool(pooled);
     }
 }

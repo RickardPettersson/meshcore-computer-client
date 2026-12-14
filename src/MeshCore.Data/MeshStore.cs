@@ -73,7 +73,7 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         return await db.Contacts.AsNoTracking()
             .Where(c => includeRemoved || c.IsOnRadio)
-            .OrderBy(c => c.Name)
+            .OrderBy(c => c.Name).ThenBy(c => c.PublicKey) // ties in the same order on every database
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -195,11 +195,7 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         row.LastHeard = heardAt;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        if (await db.HeardNodes.CountAsync(cancellationToken).ConfigureAwait(false) > MaxHeardNodes)
-        {
-            var keep = db.HeardNodes.OrderByDescending(h => h.LastHeard).Take(MaxHeardNodes).Select(h => h.PublicKey);
-            await db.HeardNodes.Where(h => !keep.Contains(h.PublicKey)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await TrimHeardNodesAsync(db, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -237,12 +233,22 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         row.LastHeard = heardAt;
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        if (await db.HeardNodes.CountAsync(cancellationToken).ConfigureAwait(false) > MaxHeardNodes)
-        {
-            var keep = db.HeardNodes.OrderByDescending(h => h.LastHeard).Take(MaxHeardNodes).Select(h => h.PublicKey);
-            await db.HeardNodes.Where(h => !keep.Contains(h.PublicKey)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await TrimHeardNodesAsync(db, cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>Keeps the <see cref="MaxHeardNodes"/> most recently heard. The keys to drop are read first: MySQL can't
+    /// delete with a <c>LIMIT</c> subquery ("doesn't yet support 'LIMIT &amp; IN/ALL/ANY/SOME subquery'").</summary>
+    private static async Task TrimHeardNodesAsync(MeshDbContext db, CancellationToken cancellationToken)
+    {
+        if (await db.HeardNodes.CountAsync(cancellationToken).ConfigureAwait(false) <= MaxHeardNodes)
+        {
+            return;
+        }
+        var drop = await db.HeardNodes.OrderByDescending(h => h.LastHeard).ThenBy(h => h.PublicKey)
+            .Skip(MaxHeardNodes).Take(10_000).Select(h => h.PublicKey)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        await db.HeardNodes.Where(h => drop.Contains(h.PublicKey)).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Heard nodes that aren't contacts on the radio, most recently heard first.</summary>
@@ -252,7 +258,7 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         var contacts = db.Contacts.Where(c => c.IsOnRadio).Select(c => c.PublicKey);
         return await db.HeardNodes.AsNoTracking()
             .Where(h => !contacts.Contains(h.PublicKey))
-            .OrderByDescending(h => h.LastHeard)
+            .OrderByDescending(h => h.LastHeard).ThenBy(h => h.PublicKey) // ties in the same order on every database
             .Take(limit)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -313,7 +319,7 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         var key = node.ToLowerInvariant();
         return await db.BatteryReadings.AsNoTracking()
             .Where(b => b.Node == key && b.At >= since)
-            .OrderBy(b => b.At)
+            .OrderBy(b => b.At).ThenBy(b => b.Id)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
