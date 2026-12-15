@@ -264,7 +264,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 | K-04 ✅ (`5e4f5ff`) | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
 | K-05 ✅ (`1b9cc25`, fixes `6aa99c4`, `f677e63`) | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
 | K-06 ✅ (`06106b5`) | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
-| K-07 | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
+| K-07 ✅ (`c298e12`) | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
 | K-08 | CI cluster test in kind | The checks in §4 pass |
 | K-09 | `docs/KUBERNETES.md` and the release notes | Every command in it was run by K-08 or by hand in kind |
 | K-10 | The owner's own cluster | **The owner, by hand**, as D-08 |
@@ -394,3 +394,10 @@ and more than one API replica (not possible with one radio link).
   start). 730 tests pass. CI #150: every job green.
 - Not covered: the bridge tests run only in CI's Windows job, so the custom-authority chain hasn't run on Linux or
   macOS (.NET builds it with OpenSSL there); a real Let's Encrypt certificate comes with K-08/K-10.
+
+**K-07** (`c298e12`): the Kustomize manifests, the optional MySQL, the key-certificate component and the Argo CD
+Applications with their README (§4, as built).
+- CI #152: every job green, the new `manifests` job first time: the API server took the app, MySQL, the app with the
+  component and both Applications with no error or warning, so the pods meet the namespace's "restricted" rules.
+- Not checked yet: that it all runs (pods ready, MySQL up, the bridge through the ingress, a restart losing nothing);
+  that's K-08. The README's commands get run there too.
