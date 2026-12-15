@@ -25,6 +25,7 @@ public sealed class LinkChannel
     private readonly TaskCompletionSource<string> _endRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, long> _pingsSent = new();
     private WebSocketCloseStatus _closeStatus = WebSocketCloseStatus.NormalClosure;
+    private int _ending;
     private long _lastPongTicks;
     private long _roundTripTicks = -1;
     private ulong _pingId;
@@ -54,9 +55,11 @@ public sealed class LinkChannel
     /// <summary>Asks the link to end with this reason and close status (sent after the queued messages).</summary>
     public void End(string reason, WebSocketCloseStatus status = WebSocketCloseStatus.NormalClosure)
     {
-        if (_endRequested.TrySetResult(reason))
+        // The status first: once the end is requested, RunAsync may send the close at once (on another thread).
+        if (Interlocked.Exchange(ref _ending, 1) == 0)
         {
             _closeStatus = status;
+            _endRequested.TrySetResult(reason);
         }
     }
 
@@ -64,7 +67,9 @@ public sealed class LinkChannel
     /// <param name="cancellationToken">Stopping: ends the link with a proper close (the loops themselves aren't cancelled).</param>
     public async Task<string> RunAsync(CancellationToken cancellationToken)
     {
-        using var stopPings = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Not linked to cancellationToken: stopping must end the link through End("Stopping."), not by cancelling the ping
+        // loop, which would race it and end the link as "dropped".
+        using var stopPings = new CancellationTokenSource();
         using var stopping = cancellationToken.Register(() => End("Stopping."));
         _lastPongTicks = _time.GetTimestamp();
         var receive = ReceiveLoopAsync(CancellationToken.None);

@@ -169,6 +169,24 @@ public abstract class MeshAppFactory<TEntryPoint> : WebApplicationFactory<TEntry
         });
     }
 
+    /// <summary>
+    /// Waits until the database is ready (or fails the test). Until then every request but /healthz gets 503 from the
+    /// database gate, before authentication: a test of what an anonymous caller gets must wait first (CI #146, MySQL).
+    /// </summary>
+    public async Task WaitForDatabaseAsync()
+    {
+        var state = Services.GetRequiredService<MeshCore.Data.DatabaseState>();
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (state.Status != MeshCore.Data.DatabaseStatus.Ready)
+        {
+            if (DateTime.UtcNow > until)
+            {
+                throw new TimeoutException($"The database isn't ready after 20 s ({state.Status}).");
+            }
+            await Task.Delay(50);
+        }
+    }
+
     /// <summary>Waits until the scripted radio is connected and synced (or fails the test).</summary>
     public async Task WaitForRadioAsync()
     {

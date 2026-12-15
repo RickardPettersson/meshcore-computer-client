@@ -165,6 +165,7 @@ public class HubTests
     public async Task The_hub_requires_a_signed_in_user()
     {
         using var app = new ApiFactory();
+        await app.WaitForDatabaseAsync();
         await using var hub = new HubConnectionBuilder()
             .WithUrl(new Uri(app.Server.BaseAddress, "/api/v1/hub"), o =>
             {
