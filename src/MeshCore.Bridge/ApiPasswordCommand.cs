@@ -164,7 +164,7 @@ public static class ApiPasswordCommand
         }
         var link = options.LinkUri();
         await output.WriteAsync($"Checking with the API at {link} ... ");
-        var (ok, verdict) = await CheckAsync(link, password, pin, checkHandler);
+        var (ok, verdict) = await CheckAsync(link, password, pin, checkHandler, options.Api.CertificateAuthority);
         await output.WriteLineAsync(verdict);
         return ok ? 0 : 2;
     }
@@ -175,12 +175,12 @@ public static class ApiPasswordCommand
     /// accepted, and the running bridge's link, if any, isn't disturbed. A new password on the API takes a restart of the
     /// API first. The certificate is checked as the bridge checks it, before anything is sent.
     /// </summary>
-    internal static async Task<(bool Ok, string Verdict)> CheckAsync(Uri link, string password, string? thumbprint, HttpMessageHandler? handler = null)
+    internal static async Task<(bool Ok, string Verdict)> CheckAsync(Uri link, string password, string? thumbprint, HttpMessageHandler? handler = null, string? authority = null)
     {
         BridgeCertificatePin pin;
         try
         {
-            pin = new BridgeCertificatePin(thumbprint);
+            pin = new BridgeCertificatePin(thumbprint, BridgeCertificatePin.LoadAuthorities(authority));
         }
         catch (FormatException ex)
         {

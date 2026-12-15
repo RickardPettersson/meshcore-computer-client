@@ -62,7 +62,7 @@ public sealed partial class BridgeService(
             "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{BridgeOptions.Username}:{options.Api.Password}")));
         socket.Options.KeepAliveInterval = TimeSpan.Zero; // the link's own pings
         socket.Options.CollectHttpResponseDetails = true;
-        var pin = new BridgeCertificatePin(options.Api.CertificateThumbprint);
+        var pin = BridgeCertificatePin.From(options.Api);
         socket.Options.RemoteCertificateValidationCallback = pin.Validate;
         try
         {

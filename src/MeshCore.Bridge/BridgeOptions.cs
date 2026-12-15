@@ -15,6 +15,7 @@ public sealed class BridgeOptions
 
     public const string PasswordKey = Section + ":Api:Password";
     public const string ThumbprintKey = Section + ":Api:CertificateThumbprint";
+    public const string AuthorityKey = Section + ":Api:CertificateAuthority";
     public const string DataDirectoryKey = Section + ":DataDirectory";
     public const string ApiUrlKey = Section + ":ApiUrl";
 
@@ -69,6 +70,13 @@ public sealed class BridgeOptions
         /// bridge-password</c>). The bridge then accepts that certificate and no other, and sends nothing to any other. Not a secret.
         /// </summary>
         public string CertificateThumbprint { get; set; } = "";
+
+        /// <summary>
+        /// For a <c>wss://</c> API whose certificate comes from an authority of its own (a cluster's, K-06): a PEM file of
+        /// that authority's certificate(s), trusted as well as the system's; the host name is still checked. Not needed for
+        /// a public certificate (Let's Encrypt). Not with <see cref="CertificateThumbprint"/>.
+        /// </summary>
+        public string CertificateAuthority { get; set; } = "";
     }
 
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Environment.MachineName : Name.Trim();
@@ -134,7 +142,10 @@ public sealed class BridgeOptions
 
         try
         {
-            BridgeCertificatePin.Normalize(Api.CertificateThumbprint);
+            if (BridgeCertificatePin.From(Api) is { Expected: not null, HasAuthorities: true })
+            {
+                errors.Add($"Set {ThumbprintKey} (the API's own certificate) or {AuthorityKey} (a cluster's own authority), not both.");
+            }
         }
         catch (FormatException ex)
         {

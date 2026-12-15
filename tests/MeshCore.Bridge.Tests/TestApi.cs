@@ -36,10 +36,10 @@ public sealed class TestApi : IAsyncDisposable
 
     public string? Thumbprint => Certificate is null ? null : MeshCore.Hosting.CertificateThumbprint.Of(Certificate);
 
-    public static async Task<TestApi> StartAsync(bool https = false)
+    public static async Task<TestApi> StartAsync(bool https = false, X509Certificate2? certificate = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
-        var certificate = https ? SelfSigned() : null;
+        certificate ??= https ? SelfSigned() : null;
         if (certificate is null)
         {
             builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -93,6 +93,40 @@ public sealed class TestApi : IAsyncDisposable
         using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
         // Through PFX, so the key can be used by the TLS server on Windows too.
         return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
+    }
+
+    /// <summary>A test certificate authority (K-06), like a cluster's own or a public one this computer doesn't know.</summary>
+    public static X509Certificate2 Authority(string name = "MeshCore test authority")
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest($"CN={name}", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(60));
+        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
+    }
+
+    /// <summary>A server certificate signed by <paramref name="authority"/>: for 127.0.0.1, or for <paramref name="dnsName"/> only.</summary>
+    public static X509Certificate2 SignedBy(X509Certificate2 authority, string? dnsName = null)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest($"CN={dnsName ?? "127.0.0.1"}", key, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        if (dnsName is null)
+        {
+            names.AddIpAddress(IPAddress.Loopback);
+        }
+        else
+        {
+            names.AddDnsName(dnsName);
+        }
+        request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
+        var serial = RandomNumberGenerator.GetBytes(12);
+        using var signed = request.Create(authority, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddDays(30), serial);
+        using var withKey = signed.CopyWithPrivateKey(key);
+        return X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pfx), null);
     }
 
     public async Task<TestLink> NextLinkAsync(TimeSpan? timeout = null)

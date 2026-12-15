@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using MeshCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -210,13 +211,89 @@ public sealed class BridgePasswordTests : IDisposable
         Assert.Contains("accepted.", output, StringComparison.Ordinal);
     }
 
-    private BridgeStatus Start(TestApi api, string thumbprint)
+    // K-06: a certificate from an authority, as behind a cluster's ingress. The system's authorities don't know the test
+    // authority (adding it would need admin), so Bridge:Api:CertificateAuthority stands in for them; the name check is
+    // the system's either way.
+
+    [Fact]
+    public async Task With_the_apis_authority_the_bridge_links_without_a_thumbprint()
+    {
+        using var authority = TestApi.Authority();
+        await using var api = await TestApi.StartAsync(certificate: TestApi.SignedBy(authority));
+
+        Start(api, thumbprint: "", authority: AuthorityFile(authority));
+        var link = await api.NextLinkAsync();
+        await link.ExpectAsync<MeshCore.Link.HelloMessage>();
+        link.Done.TrySetResult();
+
+        Assert.Equal((true, "accepted."), await ApiPasswordCommand.CheckAsync(new Uri(api.Url), TestApi.Password, null, authority: AuthorityFile(authority)));
+    }
+
+    [Fact]
+    public async Task A_certificate_for_another_name_is_refused_even_from_the_apis_authority()
+    {
+        using var authority = TestApi.Authority();
+        await using var api = await TestApi.StartAsync(certificate: TestApi.SignedBy(authority, "meshcore.example.com"));
+
+        var error = await LastErrorAsync(Start(api, thumbprint: "", authority: AuthorityFile(authority)));
+
+        Assert.Contains("isn't trusted (it's for another name than 127.0.0.1)", error, StringComparison.Ordinal);
+        Assert.Contains("nothing was sent", error, StringComparison.Ordinal);
+        Assert.Equal(0, api.Requests);
+    }
+
+    [Fact]
+    public async Task An_authority_this_computer_doesnt_trust_is_refused_and_said_so()
+    {
+        using var authority = TestApi.Authority();
+        using var other = TestApi.Authority("Some other authority");
+        await using var api = await TestApi.StartAsync(certificate: TestApi.SignedBy(authority));
+
+        var error = await LastErrorAsync(Start(api, thumbprint: ""));
+        Assert.Contains("it isn't signed by an authority this computer trusts)", error, StringComparison.Ordinal);
+        Assert.Contains("public certificate", error, StringComparison.Ordinal);
+        Assert.Equal(0, api.Requests);
+
+        var (ok, verdict) = await ApiPasswordCommand.CheckAsync(new Uri(api.Url), TestApi.Password, null, authority: AuthorityFile(other));
+        Assert.False(ok);
+        Assert.Contains($"or one in {BridgeOptions.AuthorityKey}", verdict, StringComparison.Ordinal);
+        Assert.Equal(0, api.Requests);
+    }
+
+    [Fact]
+    public void An_authority_file_is_checked_at_start()
+    {
+        using var authority = TestApi.Authority();
+        var options = new BridgeOptions { Api = new() { Password = TestApi.Password } };
+
+        options.Api.CertificateAuthority = Path.Combine(_folder, "missing.pem");
+        Assert.Contains(options.Validate(), e => e.Contains(BridgeOptions.AuthorityKey, StringComparison.Ordinal) && e.Contains("can't read", StringComparison.Ordinal));
+
+        File.WriteAllText(Path.Combine(_folder, "empty.pem"), "not a certificate");
+        options.Api.CertificateAuthority = Path.Combine(_folder, "empty.pem");
+        Assert.Contains(options.Validate(), e => e.Contains("has no PEM certificates", StringComparison.Ordinal));
+
+        options.Api.CertificateAuthority = AuthorityFile(authority);
+        Assert.DoesNotContain(options.Validate(), e => e.Contains(BridgeOptions.AuthorityKey, StringComparison.Ordinal));
+
+        options.Api.CertificateThumbprint = WrongThumbprint;
+        Assert.Contains(options.Validate(), e => e.Contains("not both", StringComparison.Ordinal));
+    }
+
+    private string AuthorityFile(X509Certificate2 authority)
+    {
+        var file = Path.Combine(_folder, $"authority-{authority.Thumbprint}.pem");
+        File.WriteAllText(file, authority.ExportCertificatePem());
+        return file;
+    }
+
+    private BridgeStatus Start(TestApi api, string thumbprint, string authority = "")
     {
         var options = new BridgeOptions
         {
             Radio = new() { Connection = "simulator", SimulatorMessageInterval = TimeSpan.FromHours(1) },
             ApiUrl = api.Url,
-            Api = new() { Password = TestApi.Password, CertificateThumbprint = thumbprint },
+            Api = new() { Password = TestApi.Password, CertificateThumbprint = thumbprint, CertificateAuthority = authority },
             Name = "Test bridge",
             ReconnectDelays = [TimeSpan.FromSeconds(30)],
         };

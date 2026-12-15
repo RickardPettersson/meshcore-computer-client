@@ -568,9 +568,27 @@ remove it too, delete that entry and restart the API.
 | `Bridge:Radio:Connection` | The radio: `auto` (USB, found by itself), `COM11`, `/dev/ttyACM0`, `192.168.1.212:5000`, or `simulator`. |
 | `Bridge:ApiUrl` | The API: `wss://<its address>:5083`. Plain `ws://` only to `127.0.0.1`. |
 | `Bridge:Api:Password` | The bridge password, stored encrypted by `MeshCore.Bridge api-password`. |
-| `Bridge:Api:CertificateThumbprint` | The API certificate's SHA-256 thumbprint, for `wss://`. |
+| `Bridge:Api:CertificateThumbprint` | The API certificate's SHA-256 thumbprint, for `wss://` to the API's own certificate. Leave it empty for a public certificate. |
+| `Bridge:Api:CertificateAuthority` | Only for an API behind a certificate authority of its own (a cluster's): a PEM file of that authority's certificate. Not with the thumbprint. |
 | `Bridge:Name` | Shown on the API's Device page. Empty: the computer's name. |
 | `Bridge:AllowCommands` | Dangerous commands passed to the radio anyway. Empty (the default): all refused. |
+
+### An API in a Kubernetes cluster
+
+When the API runs in a Kubernetes cluster, the bridge reaches it through the cluster's ingress, which has a
+certificate from a public authority such as Let's Encrypt. That certificate is renewed every 90 days, so don't pin it:
+
+- `Bridge:ApiUrl` = `wss://meshcore.example.com/bridge/v1/link` (the name the certificate is for, and the ingress's
+  path to the API's bridge port).
+- `Bridge:Api:CertificateThumbprint` empty. The bridge then trusts the certificate the way a browser does: signed by an
+  authority this computer trusts, and for the name in `Bridge:ApiUrl`. Renewals need no change.
+- If the cluster signs its certificates with an authority of its own (cert-manager's own CA, for example), put that
+  authority's certificate in a file next to the bridge and set `Bridge:Api:CertificateAuthority` to it. The name is
+  still checked.
+
+```
+MeshCore.Bridge api-password --api-url wss://meshcore.example.com/bridge/v1/link --check
+```
 
 ### Is it working?
 
@@ -603,6 +621,8 @@ The thumbprint changes in the same cases as for the website (see [Names and the 
 | "The API already has a bridge connected (409)" | Another bridge is linked; only one at a time. |
 | "Can't reach the API" or "No answer" | Is the API running? Is `Bridge:ApiUrl` right? Is 5083 open for the bridge's address? Test from the bridge's computer: `curl -k https://192.168.1.20:5083/bridge/v1/link` (Windows: `curl.exe`) should answer "Bridge password required". |
 | It names the API's certificate thumbprint | The pinned thumbprint doesn't match, so the bridge sent nothing. Give it the API's current one. |
+| "isn't trusted (it's for another name than …)" | `Bridge:ApiUrl` uses another name than the certificate is for: use the name the certificate (or the ingress) has. |
+| "isn't trusted (it isn't signed by an authority this computer trusts)" | The API's own certificate: pin it with `--thumbprint`. A cluster's own authority: set `Bridge:Api:CertificateAuthority`. |
 
 | The API or the website says | Check |
 |---|---|

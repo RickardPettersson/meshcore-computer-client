@@ -157,6 +157,13 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
   days, so the pin changes. The bridge gets a second way to trust the API: **the system's certificate authorities plus the
   host name check**, chosen when no thumbprint is set and the address is `wss://`. Pinning stays for the home setup.
 - The bridge's guide gets the cluster case: `ApiUrl` = `wss://meshcore.example.com/bridge/v1/link`.
+- **As built:** the bridge already took the system's authorities and the host name when no thumbprint was set; K-06
+  makes it a tested, documented way:
+  - `Bridge:Api:CertificateAuthority`: a PEM file of a cluster's own authority, trusted as well as the system's (the
+    name is still checked); not together with a thumbprint. It also stands in for the system's store in the tests, as
+    adding a test authority there would need admin.
+  - A refusal says why: the name (with the host it expected) or the authority, and what to do in either case.
+  - `api-password --check` checks the same way. SETUP.md has "An API in a Kubernetes cluster".
 
 ## 4. Part C: the Argo CD example files
 
