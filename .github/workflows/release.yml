@@ -97,10 +97,11 @@ jobs:
   # K-05: the two container images (build/docker/), built on each architecture's own runner from the Linux package's
   # programs and tested there as a pod would run them (build-images.ps1 -Test). On a tag they're pushed to ghcr.io as
   # <version>-amd64 / <version>-arm64; images-publish then joins them into one multi-architecture tag per version.
-  # A manual run builds and tests them only.
+  # A manual run builds and tests them only. They don't wait for the package jobs: build-images.ps1 builds its own
+  # Linux package, and a Mac runner shortage (v2.4.0-beta.1) shouldn't hold the images back. The tests ran in CI on
+  # the same commit before it was tagged; the GitHub Release still waits for every package.
   images:
     name: images ${{ matrix.arch }}
-    needs: package
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:

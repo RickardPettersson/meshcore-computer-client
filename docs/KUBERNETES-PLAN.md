@@ -138,7 +138,8 @@ password from a setting (Phase 12), the bridge dialling out to the API over a We
 - The release text gets the two `docker pull` lines and a link to the Kubernetes guide.
 - The packages are made public once (a setting on GitHub, done by the owner), so a cluster can pull without a password.
 - **As built:**
-  - `release.yml` job `images` (after `package`), on a PC and an ARM runner: `build/docker/build-images.ps1 -Test`, the
+  - `release.yml` job `images` (not waiting for `package`, since v2.4.0-beta.1 waited on a Mac runner that never
+    came), on a PC and an ARM runner: `build/docker/build-images.ps1 -Test`, the
     same test as CI; on a tag it pushes `<version>-amd64` / `<version>-arm64` with the workflow's token.
   - Job `images-publish` (tags only) joins them with `docker buildx imagetools create` into one tag per version
     (plus `2.4` and `latest` for a full release), then pulls it. The GitHub Release waits for it, so a release never
