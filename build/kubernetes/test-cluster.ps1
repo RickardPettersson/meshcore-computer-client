@@ -268,7 +268,7 @@ patches:
     Assert-That ($device -match 'data-bridge="linked"') "the website session from before still works, and shows the bridge again"
 
     # ---- 7. The guide's other commands (docs/KUBERNETES.md), as it gives them -------------------------------------
-    $mysqlRoot = { param($sql) ((kubectl -n meshcore exec meshcore-mysql-0 -- sh -c "mysql -uroot -p`"`$MYSQL_ROOT_PASSWORD`" -N -e `"$sql`"" 2>$null) | Out-String).Trim() }
+    $mysqlRoot = { param($sql) ((kubectl -n meshcore exec meshcore-mysql-0 -- sh -c "mysql -h 127.0.0.1 -uroot -p`"`$MYSQL_ROOT_PASSWORD`" -N -e `"$sql`"" 2>$null) | Out-String).Trim() }
     $read = kubectl -n meshcore get secret meshcore-passwords -o jsonpath='{.data.setup-code}'
     Assert-That ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($read)) -eq $setupCode) "a Secret reads back with kubectl get secret -o jsonpath"
 
@@ -278,7 +278,7 @@ patches:
     $logs = @(kubectl -n meshcore logs statefulset/meshcore-api --tail 20)
     Assert-That ($logs.Count -gt 0) "kubectl logs shows the API's log"
 
-    kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" meshcore' 2> "$work/mysqldump.err" > "$work/meshcore-backup.sql"
+    kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction -h 127.0.0.1 -uroot -p"$MYSQL_ROOT_PASSWORD" meshcore' 2> "$work/mysqldump.err" > "$work/meshcore-backup.sql"
     $dumpCode = $LASTEXITCODE
     $tables = @(Select-String -Path "$work/meshcore-backup.sql" -Pattern "^CREATE TABLE" | ForEach-Object { $_.Line })
     Write-Host "    mysqldump exit $dumpCode, $((Get-Item "$work/meshcore-backup.sql").Length) bytes, $($tables.Count) tables: $($tables -join ' ')"
@@ -286,7 +286,7 @@ patches:
     if ($dumpCode -ne 0 -or $tables.Count -eq 0) { throw "Cluster test failed: mysqldump (exit $dumpCode): $((Get-Content "$work/mysqldump.err" -Raw)) $((Get-Content "$work/meshcore-backup.sql" -TotalCount 5) -join ' / ')" }
     Assert-That (@($tables | Where-Object { $_ -match 'Users' }).Count -eq 1) "a backup with mysqldump through kubectl exec"
     & $mysqlRoot "CREATE DATABASE meshcore_restore; GRANT ALL ON meshcore_restore.* TO 'meshcore'@'%';" | Out-Null
-    Get-Content "$work/meshcore-backup.sql" -Raw | kubectl -n meshcore exec -i meshcore-mysql-0 -- sh -c 'mysql -umeshcore -p"$MYSQL_PASSWORD" meshcore_restore' 2>$null
+    Get-Content "$work/meshcore-backup.sql" -Raw | kubectl -n meshcore exec -i meshcore-mysql-0 -- sh -c 'mysql -h 127.0.0.1 -umeshcore -p"$MYSQL_PASSWORD" meshcore_restore' 2>$null
     Assert-That ($LASTEXITCODE -eq 0 -and (& $mysqlRoot "SELECT COUNT(*) FROM meshcore_restore.Users;") -eq "1") "the backup restores with mysql through kubectl exec -i (into a scratch database)"
 
     # A password changed the way the guide says: the Secret replaced, both programs restarted.
