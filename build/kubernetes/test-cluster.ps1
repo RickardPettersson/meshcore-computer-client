@@ -233,11 +233,15 @@ patches:
 
     # ---- 6. The API pod goes away and comes back -----------------------------------------------------------------
     $text = "Cluster test " + (New-Secret 4)
+    function Test-Message {
+        $all = @(Invoke-RestMethod "http://127.0.0.1:25081/api/v1/messages?take=200" -Headers $auth -TimeoutSec 10)
+        $found = @($all | Where-Object { $_.text -eq $text })
+        if (-not $found) { Write-Host "    ($($all.Count) messages, not that one yet)" }
+        $found.Count -gt 0
+    }
     Invoke-RestMethod "http://127.0.0.1:25081/api/v1/messages/channel" -Method Post -Headers $auth -ContentType "application/json" `
         -Body (@{ channel = 0; text = $text } | ConvertTo-Json) -TimeoutSec 10 | Out-Null
-    Wait-Until "the message is stored" 30 {
-        @(Invoke-RestMethod "http://127.0.0.1:25081/api/v1/messages?channel=0" -Headers $auth -TimeoutSec 5).text -contains $text
-    }
+    Wait-Until "the message is stored" 30 { Test-Message }
     $oldUid = kubectl @ns get pod meshcore-api-0 -o jsonpath="{.metadata.uid}"
     Invoke-Native "Delete the API pod" { kubectl @ns delete pod meshcore-api-0 --wait=true }
     Wait-Until "a new API pod is ready" 240 {
@@ -250,8 +254,7 @@ patches:
     Wait-Until "the new API has MySQL ready" 120 { (Invoke-RestMethod "http://127.0.0.1:25081/healthz" -TimeoutSec 5).database -eq "Ready" }
     $me = Invoke-RestMethod "http://127.0.0.1:25081/api/v1/auth/me" -Headers $auth -TimeoutSec 10
     Assert-That ($me.username -eq $admin.Username) "the token from before still works (the sign-in keys are in the database)"
-    $messages = @(Invoke-RestMethod "http://127.0.0.1:25081/api/v1/messages?channel=0" -Headers $auth -TimeoutSec 10)
-    Assert-That ($messages.text -contains $text) "the message from before is still there"
+    Assert-That (Test-Message) "the message from before is still there"
     Wait-Until "the bridge links again" 180 {
         (Invoke-RestMethod "http://127.0.0.1:25081/api/v1/device" -Headers $auth -TimeoutSec 5).bridge.linked
     }
