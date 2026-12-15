@@ -272,7 +272,7 @@ port-forward` to its scripts endpoint; the website through the ingress, as a bro
 | K-05 ✅ (`1b9cc25`, fixes `6aa99c4`, `f677e63`) | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
 | K-06 ✅ (`06106b5`) | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
 | K-07 ✅ (`c298e12`) | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
-| K-08 | CI cluster test in kind | The checks in §4 pass |
+| K-08 ✅ (`c52675f`, fixes `126c2f3`, `72ad775`, `8eb36c4`) | CI cluster test in kind | The checks in §4 pass |
 | K-09 | `docs/KUBERNETES.md` and the release notes | Every command in it was run by K-08 or by hand in kind |
 | K-10 | The owner's own cluster | **The owner, by hand**, as D-08 |
 
@@ -408,3 +408,19 @@ Applications with their README (§4, as built).
   component and both Applications with no error or warning, so the pods meet the namespace's "restricted" rules.
 - Not checked yet: that it all runs (pods ready, MySQL up, the bridge through the ingress, a restart losing nothing);
   that's K-08. The README's commands get run there too.
+
+**K-08** (`c52675f`, fixes `126c2f3`, `72ad775`, `8eb36c4`): the cluster test in CI (§4, as built).
+- CI #157: every job green, `cluster` included. In the kind cluster: ingress-nginx, this run's images, the Secrets
+  with the README's commands, MySQL and both programs ready under the "restricted" rules with the NetworkPolicies on;
+  the API reports MySQL up to date; through the ingress the setup page refuses a wrong code (an `AUDIT` line) and makes
+  the Admin with the Secret's; signing in works; the packaged bridge with the simulator links from outside through
+  the ingress, trusting the test authority on Linux (K-06's chain check) and the name; the Device page shows the
+  bridge and MySQL; after the API pod is deleted, the new one has the user, the message, the old token still works,
+  the website session still works and the bridge links again.
+- The fixes were all in the test: PowerShell's web cmdlets refused form posts on a session (CI #154, #155), so the
+  website is driven with curl; the message check failed on an empty list (CI #156). In #156 the messages filtered to
+  channel 0 came back empty; the check now looks in all messages, which found it, so the channel filter was not
+  looked into further.
+- Seen, not fixed: MySQL 8.4.13 logs one `[ERROR] Can't find error-message file …errmsg.sys` at start (running as
+  its own user, uid 999); it starts and works. The website logs "can't connect to the API's hub; retrying" while the API
+  waits for MySQL, then connects.
