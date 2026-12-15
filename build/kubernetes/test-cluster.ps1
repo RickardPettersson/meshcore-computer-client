@@ -260,6 +260,69 @@ patches:
     }
     $device = (Invoke-Site "/Device" $signIn).Content
     Assert-That ($device -match 'data-bridge="linked"') "the website session from before still works, and shows the bridge again"
+
+    # ---- 7. The guide's other commands (docs/KUBERNETES.md), as it gives them -------------------------------------
+    $mysqlRoot = { param($sql) ((kubectl -n meshcore exec meshcore-mysql-0 -- sh -c "mysql -uroot -p`"`$MYSQL_ROOT_PASSWORD`" -N -e `"$sql`"" 2>$null) | Out-String).Trim() }
+    $read = kubectl -n meshcore get secret meshcore-passwords -o jsonpath='{.data.setup-code}'
+    Assert-That ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($read)) -eq $setupCode) "a Secret reads back with kubectl get secret -o jsonpath"
+
+    $selfCheck = (kubectl -n meshcore exec meshcore-api-0 -- /app/MeshCore.Api --self-check 2>&1) -join "`n"
+    Write-Host $selfCheck
+    Assert-That ($LASTEXITCODE -eq 0) "the self-check runs in the API's pod (kubectl exec)"
+    $logs = @(kubectl -n meshcore logs statefulset/meshcore-api --tail 20)
+    Assert-That ($logs.Count -gt 0) "kubectl logs shows the API's log"
+
+    kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction --no-tablespaces -umeshcore -p"$MYSQL_PASSWORD" meshcore' 2>$null > "$work/meshcore-backup.sql"
+    Assert-That ($LASTEXITCODE -eq 0 -and (Select-String -Path "$work/meshcore-backup.sql" -Pattern "CREATE TABLE ``Users``" -Quiet)) "a backup with mysqldump through kubectl exec"
+    & $mysqlRoot "CREATE DATABASE meshcore_restore; GRANT ALL ON meshcore_restore.* TO 'meshcore'@'%';" | Out-Null
+    Get-Content "$work/meshcore-backup.sql" -Raw | kubectl -n meshcore exec -i meshcore-mysql-0 -- sh -c 'mysql -umeshcore -p"$MYSQL_PASSWORD" meshcore_restore' 2>$null
+    Assert-That ($LASTEXITCODE -eq 0 -and (& $mysqlRoot "SELECT COUNT(*) FROM meshcore_restore.Users;") -eq "1") "the backup restores with mysql through kubectl exec -i (into a scratch database)"
+
+    # A password changed the way the guide says: the Secret replaced, both programs restarted.
+    $websitePassword = New-Secret 24
+    kubectl -n meshcore create secret generic meshcore-passwords `
+        --from-literal=website-password=$websitePassword --from-literal=bridge-password=$bridgePassword `
+        --from-literal=setup-code=$setupCode --dry-run=client -o yaml | kubectl apply -f - | Out-Null
+    Invoke-Native "Restart both programs" {
+        kubectl -n meshcore rollout restart statefulset/meshcore-api deployment/meshcore-web
+        kubectl -n meshcore rollout status statefulset/meshcore-api --timeout=240s
+        kubectl -n meshcore rollout status deployment/meshcore-web --timeout=240s
+    }
+    Start-PortForward
+    $fresh = "afterchange"
+    Wait-Until "after a new website password, the website signs in and reaches the API" 120 {
+        $login = Send-Form "/Account/Login" @{ Username = $admin.Username; Password = $admin.Password } $fresh
+        $login.StatusCode -eq 302 -and (Invoke-Site "/Device" $fresh).Content -match 'data-database="MySQL"'
+    }
+
+    # Moving an install into the cluster: a 2.4 install with SQLite (the package's API, the simulator), stopped, then
+    # migrate-database through a port-forward to MySQL. Into a scratch database here; the guide's is meshcore, before
+    # the app first starts.
+    $old = "$work/old-install"
+    New-Item -ItemType Directory -Force -Path $old | Out-Null
+    $api = Join-Path $stage "api/MeshCore.Api"
+    chmod +x $api
+    $oldEnv = @{ MeshCore__Connection = "simulator"; MeshCore__DataDirectory = $old; MeshCore__ConsoleChat = "false"
+        Kestrel__Endpoints__Local__Url = "http://127.0.0.1:25091"; Kestrel__Endpoints__Internal__Url = "http://127.0.0.1:25092" }
+    foreach ($k in $oldEnv.Keys) { Set-Item "env:$k" $oldEnv[$k] }
+    $processes.old = Start-Process $api -WorkingDirectory (Split-Path $api) -PassThru `
+        -RedirectStandardOutput "$work/old-api.log" -RedirectStandardError "$work/old-api.err"
+    Wait-Until "the old install (SQLite) is up" 60 { (Invoke-RestMethod "http://127.0.0.1:25091/healthz" -TimeoutSec 5).database -eq "Ready" }
+    $oldAdmin = @{ username = "old-admin"; password = "Pw-" + (New-Secret 12) }
+    Invoke-RestMethod "http://127.0.0.1:25091/api/v1/auth/setup" -Method Post -ContentType "application/json" -Body ($oldAdmin | ConvertTo-Json) -TimeoutSec 10 | Out-Null
+    /bin/kill -TERM $processes.old.Id
+    $processes.old.WaitForExit(30000) | Out-Null
+    $processes.Remove("old")
+    & $mysqlRoot "CREATE DATABASE meshcore_moved; GRANT ALL ON meshcore_moved.* TO 'meshcore'@'%';" | Out-Null
+    $processes.mysql = Start-Process kubectl -ArgumentList @("-n", "meshcore", "port-forward", "svc/meshcore-mysql", "23306:3306") -PassThru `
+        -RedirectStandardOutput "$work/mysql-forward.log" -RedirectStandardError "$work/mysql-forward.err"
+    Start-Sleep -Seconds 3
+    $migrate = ($databasePassword | & $api migrate-database --to MySql --connection "Server=127.0.0.1;Port=23306;Database=meshcore_moved;User=meshcore" --password-stdin 2>&1) -join "`n"
+    $code = $LASTEXITCODE
+    foreach ($k in $oldEnv.Keys) { Remove-Item "env:$k" }
+    Write-Host $migrate
+    Assert-That ($code -eq 0 -and (& $mysqlRoot "SELECT COUNT(*) FROM meshcore_moved.Users;") -eq "1") "migrate-database moves an install's data and users into the cluster's MySQL through kubectl port-forward"
+
     Write-Host "Cluster test passed"
 } catch {
     Show-Diagnostics

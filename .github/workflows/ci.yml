@@ -254,3 +254,30 @@ jobs:
             Write-Host "::error title=cluster test failed::$($_.Exception.Message) [$where]"
             throw
           }
+
+  # K-09: the guide's Argo CD path (build/kubernetes/test-argocd.ps1): Argo CD in a kind cluster, the Secrets made with
+  # the guide's commands, the two example Applications pointed at this commit; both must become Synced and Healthy. The
+  # images are the published ones the manifests at this commit name.
+  argocd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Start a kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: argocd
+          config: build/kubernetes/kind.yaml
+
+      - name: Deploy with Argo CD
+        shell: pwsh
+        run: |
+          try {
+            ./build/kubernetes/test-argocd.ps1 -Revision "${{ github.sha }}"
+          } catch {
+            $where = ($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join ' <- '
+            Write-Host "::error title=Argo CD test failed::$($_.Exception.Message) [$where]"
+            throw
+          }
