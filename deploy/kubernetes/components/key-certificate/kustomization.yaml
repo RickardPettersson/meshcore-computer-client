@@ -1,0 +1,38 @@
+# Optional: encrypt the sign-in keys in the database with a certificate (MeshCore:KeyCertificate, docs/SETUP.md), from
+# a TLS Secret meshcore-key-certificate (tls.crt, tls.key):
+#   kubectl -n meshcore create secret tls meshcore-key-certificate --cert key.crt --key key.key
+# Turn it on in deploy/kubernetes/kustomization.yaml:   components: [components/key-certificate]
+# Keep the certificate: without it the stored keys can't be read, and everyone signs in again.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target:
+      kind: StatefulSet
+      name: meshcore-api
+    patch: &keyCertificate |-
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: key-certificate
+          secret:
+            secretName: meshcore-key-certificate
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: key-certificate
+          mountPath: /etc/meshcore/key-certificate
+          readOnly: true
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: MeshCore__KeyCertificate__Path
+          value: /etc/meshcore/key-certificate/tls.crt
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: MeshCore__KeyCertificate__KeyPath
+          value: /etc/meshcore/key-certificate/tls.key
+  - target:
+      kind: Deployment
+      name: meshcore-web
+    patch: *keyCertificate

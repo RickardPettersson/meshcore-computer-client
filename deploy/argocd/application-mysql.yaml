@@ -1,0 +1,22 @@
+# The optional MySQL (deploy/kubernetes/mysql), as its own Application so deleting the app never deletes the database.
+# Not needed when you have a database server: then set Database__ConnectionString in deploy/kubernetes/config.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: meshcore-mysql
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RickardPettersson/meshcore-computer-client.git
+    targetRevision: v2.4.0-beta.3
+    path: deploy/kubernetes/mysql
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: meshcore
+  syncPolicy:
+    automated:
+      prune: false # never remove the database's volume because a file changed
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

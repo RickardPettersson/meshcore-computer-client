@@ -1,0 +1,24 @@
+# MeshCore Computer Client for Kubernetes (docs/KUBERNETES-PLAN.md). Argo CD reads this directly; by hand:
+#   kubectl apply -k deploy/kubernetes
+# The Secrets it names (meshcore-database, meshcore-passwords, meshcore-tls) are made with kubectl, never kept in Git:
+# see deploy/argocd/README.md. An upgrade is the two newTag lines.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: meshcore
+labels:
+  - pairs:
+      app.kubernetes.io/name: meshcore-computer-client
+      app.kubernetes.io/part-of: meshcore-computer-client
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - config.yaml
+  - api.yaml
+  - web.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+images:
+  - name: ghcr.io/rickardpettersson/meshcore-computer-client-api
+    newTag: 2.4.0-beta.3
+  - name: ghcr.io/rickardpettersson/meshcore-computer-client-web
+    newTag: 2.4.0-beta.3

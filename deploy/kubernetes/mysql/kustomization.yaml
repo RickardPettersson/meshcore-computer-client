@@ -1,0 +1,14 @@
+# The optional MySQL 8.4 for a cluster without a database server of its own (docs/KUBERNETES-PLAN.md, K-07). Its own
+# Argo CD Application (deploy/argocd/application-mysql.yaml), so the app can use another server without it.
+#   kubectl apply -k deploy/kubernetes/mysql
+# Passwords from the Secret meshcore-database: "password" (the meshcore user, also the API's) and "root-password".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: meshcore
+labels:
+  - pairs:
+      app.kubernetes.io/name: meshcore-computer-client
+      app.kubernetes.io/part-of: meshcore-computer-client
+    includeSelectors: false
+resources:
+  - mysql.yaml

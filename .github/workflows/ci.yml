@@ -173,3 +173,50 @@ jobs:
             Write-Host "::error title=${{ matrix.arch }} image test failed::$($_.Exception.Message) [$where]"
             throw
           }
+
+  # K-07: the Kubernetes manifests (deploy/kubernetes) and the Argo CD Applications (deploy/argocd), checked by a real
+  # API server in a throwaway kind cluster with --dry-run=server: schemas, the namespace's Pod Security rules and the
+  # Kustomize build, including the optional MySQL and the key-certificate component. Nothing runs (that's K-08).
+  manifests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Start a kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: manifests
+
+      - name: Check the manifests against the cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          check() {
+            echo "==> $1"
+            if ! out=$(kubectl apply --dry-run=server "${@:2}" 2>&1); then
+              echo "$out"
+              echo "::error title=manifests: $1::$(echo "$out" | grep -v '^.*configured\|created (server dry run)' | tail -5 | tr '\n' ' ')"
+              return 1
+            fi
+            echo "$out"
+            if echo "$out" | grep -qi '^warning'; then
+              echo "::error title=manifests: $1 warned::$(echo "$out" | grep -i '^warning' | tr '\n' ' ')"
+              return 1
+            fi
+          }
+          # Namespaced objects need their namespace to exist, even in a dry run.
+          kubectl apply -f deploy/kubernetes/namespace.yaml
+          check "the app" -k deploy/kubernetes
+          check "the optional MySQL" -k deploy/kubernetes/mysql
+          mkdir -p "$RUNNER_TEMP/with-key-certificate"
+          cp -r deploy "$RUNNER_TEMP/with-key-certificate/"
+          printf 'resources: [deploy/kubernetes]\ncomponents: [deploy/kubernetes/components/key-certificate]\n' > "$RUNNER_TEMP/with-key-certificate/kustomization.yaml"
+          check "the app with the key certificate" -k "$RUNNER_TEMP/with-key-certificate"
+          kubectl kustomize "$RUNNER_TEMP/with-key-certificate" | grep -q "MeshCore__KeyCertificate__KeyPath"
+          # The Applications, against Argo CD's own definition of them.
+          kubectl create namespace argocd
+          kubectl apply --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/crds/application-crd.yaml
+          kubectl wait --for condition=established --timeout=60s crd/applications.argoproj.io
+          check "the Argo CD Applications" -f deploy/argocd/application.yaml -f deploy/argocd/application-mysql.yaml

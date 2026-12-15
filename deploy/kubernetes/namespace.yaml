@@ -1,0 +1,8 @@
+# MeshCore Computer Client in Kubernetes (docs/KUBERNETES-PLAN.md, K-07).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: meshcore
+  labels:
+    # Pods here must meet the "restricted" Pod Security Standard; both programs do.
+    pod-security.kubernetes.io/enforce: restricted

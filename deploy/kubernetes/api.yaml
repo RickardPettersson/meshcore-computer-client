@@ -1,0 +1,100 @@
+# The API: the radio, the database and the REST API. One replica only: the radio (or the bridge's link) can only be
+# held by one API, and a StatefulSet never runs two at once, even during an upgrade. Nothing is kept on the pod: the
+# users, messages and sign-in keys are in the database.
+apiVersion: v1
+kind: Service
+metadata:
+  name: meshcore-api
+  labels:
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: bridge
+      port: 8083
+      targetPort: bridge
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: meshcore-api
+  labels:
+    app.kubernetes.io/component: api
+spec:
+  replicas: 1
+  serviceName: meshcore-api
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: ghcr.io/rickardpettersson/meshcore-computer-client-api
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: bridge
+              containerPort: 8083
+          envFrom:
+            - configMapRef:
+                name: meshcore-config
+          env:
+            - name: Database__Password
+              valueFrom:
+                secretKeyRef: { name: meshcore-database, key: password }
+            - name: Api__Website__Password
+              valueFrom:
+                secretKeyRef: { name: meshcore-passwords, key: website-password }
+            # The radio bridge's password (MeshCore__Connection = bridge). Optional: without it the API tells the bridge so.
+            - name: Api__Bridge__Password
+              valueFrom:
+                secretKeyRef: { name: meshcore-passwords, key: bridge-password, optional: true }
+            # The one-time code for the first Admin account; without it the setup page stays closed.
+            - name: MeshCore__SetupCode
+              valueFrom:
+                secretKeyRef: { name: meshcore-passwords, key: setup-code, optional: true }
+          # /healthz answers as long as the program runs, also while the database or the radio is away (the API
+          # waits for them by itself), so a restart is only for a hung program.
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            # The programs unpack their native libraries here when they start, so it can't be noexec; an emptyDir isn't.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

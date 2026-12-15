@@ -1,0 +1,37 @@
+# An Argo CD Application for MeshCore Computer Client (deploy/argocd/README.md). Copy it into your own Git repository
+# with the Applications, set targetRevision to the release you want, and apply it once:
+#   kubectl apply -n argocd -f application.yaml
+# The Secrets are made by hand first (README.md); Argo CD doesn't touch them.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: meshcore
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/RickardPettersson/meshcore-computer-client.git
+    targetRevision: v2.4.0-beta.3
+    path: deploy/kubernetes
+    kustomize:
+      # Your host name, and images matching the release (the files at targetRevision name its images already).
+      patches:
+        - target:
+            kind: Ingress
+            name: meshcore
+          patch: |-
+            - op: replace
+              path: /spec/rules/0/host
+              value: meshcore.example.com
+            - op: replace
+              path: /spec/tls/0/hosts/0
+              value: meshcore.example.com
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: meshcore
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

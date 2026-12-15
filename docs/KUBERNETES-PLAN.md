@@ -190,6 +190,25 @@ In `deploy/argocd/`:
 | `application-mysql.yaml` | The same for the optional MySQL |
 | `README.md` | How to copy them into your own Git repository and change the host name and tags |
 
+**As built (K-07):**
+- The namespace enforces the "restricted" Pod Security Standard. Both programs run as uid 1654 with a read-only root
+  file system, no capabilities and the runtime's seccomp profile; each gets an `emptyDir` on `/tmp` for the native
+  libraries. MySQL runs as its image's own user (999) for the same rules.
+- The API is a StatefulSet with one replica and a Service with two ports (`http` 8080 for the website, `bridge` 8083
+  for the ingress). `/healthz` answers whenever the program runs, so the probes only restart a hung program, never one
+  waiting for MySQL or the radio.
+- `config.yaml`: `MeshCore__Connection = bridge`, `Database__Provider = MySql`, the connection string without its
+  password, and `Web__ApiBaseUrl = http://meshcore-api:8080`.
+- Secrets: `meshcore-database` (`password`, `root-password` for the optional MySQL), `meshcore-passwords`
+  (`website-password`, `bridge-password` and `setup-code`, the last two optional), `meshcore-tls` for the ingress.
+- The ingress has ingress-nginx's annotations for long WebSockets (an hour) and 16 MB bodies (photos); the NetworkPolicy
+  expects the controller in the `ingress-nginx` namespace (one line to change).
+- `components/key-certificate`: a Kustomize component that mounts the TLS Secret `meshcore-key-certificate` in both
+  programs and sets `MeshCore__KeyCertificate__Path`/`KeyPath`.
+- The optional MySQL is its own Kustomization (and Application, with `prune: false`) with a 5 GB volume.
+- CI job `manifests`: a kind cluster checks everything with `kubectl apply --dry-run=server`, failing on any warning
+  (Pod Security included), also with the component, and the Applications against Argo CD's own CRD.
+
 **Secrets are never in Git.** The manifests name them (`meshcore-database`, `meshcore-passwords`,
 `meshcore-key-certificate`); they are made with `kubectl create secret`, and Argo CD leaves them alone.
 

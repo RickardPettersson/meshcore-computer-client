@@ -1,0 +1,16 @@
+# The settings that aren't secret, for both programs (environment variables: ":" in a setting's name is "__").
+# Passwords come from Secrets made with kubectl (see deploy/argocd/README.md); never put them here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: meshcore-config
+data:
+  # The radio: "bridge" (a radio bridge on a computer next to the radio links in through the ingress), or the radio's
+  # own address if the cluster can reach it, e.g. "192.168.1.212:5000" for a radio on Wi-Fi.
+  MeshCore__Connection: bridge
+  # The database: MySQL. The connection string has no password; that's Database__Password from meshcore-database.
+  # meshcore-mysql is the optional MySQL in deploy/kubernetes/mysql; use your own server's name otherwise.
+  Database__Provider: MySql
+  Database__ConnectionString: Server=meshcore-mysql;Database=meshcore;User=meshcore
+  # Where the website finds the API: its Service, plain HTTP inside the cluster (the NetworkPolicy keeps others out).
+  Web__ApiBaseUrl: http://meshcore-api:8080

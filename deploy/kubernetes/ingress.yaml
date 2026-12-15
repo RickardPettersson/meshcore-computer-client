@@ -1,0 +1,34 @@
+# One host name: the website on /, the radio bridge's link on /bridge/v1/link to the API's bridge port. Change the host
+# (twice) to yours. The certificate is in the Secret meshcore-tls: from cert-manager (uncomment the annotation and name
+# your ClusterIssuer), or made by hand. The bridge trusts a public certificate without a pin (docs/SETUP.md, "An API in
+# a Kubernetes cluster").
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: meshcore
+  annotations:
+    # cert-manager.io/cluster-issuer: letsencrypt
+    # ingress-nginx: the bridge's link and the website's live updates are long-lived WebSockets.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 16m
+spec:
+  tls:
+    - hosts: [meshcore.example.com]
+      secretName: meshcore-tls
+  rules:
+    - host: meshcore.example.com
+      http:
+        paths:
+          - path: /bridge/v1/link
+            pathType: Exact
+            backend:
+              service:
+                name: meshcore-api
+                port: { name: bridge }
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: meshcore-web
+                port: { name: http }
