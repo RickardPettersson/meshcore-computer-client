@@ -440,3 +440,9 @@ Applications with their README (§4, as built).
   use `-h 127.0.0.1`, and back up as root; `kubectl kustomize | grep -q` under `pipefail` made `manifests` flaky.
 - CI #162: `cluster`, `argocd` and every other job green except `test`, where the bridge's stop test failed on timing
   again (as in CI #146; the third flaky test with the hub test and `A_link_without_a_hello…`).
+
+**Released in v2.4.0** (2026-12-15, release run #30, tag on `fecca6b`, where the example files name 2.4.0): all 7
+packages with checksums, KUBERNETES.md, DATABASE.md and UPGRADE-1X.md now in them (`146306b`); the images as `2.4.0`,
+`2.4` and `latest`, PC and ARM. The first attempt's Apple-silicon Mac package got no runner (as in CI #164, #166 and
+#167) and was cancelled, so the release waited; the owner's re-run built it and published the release. CI #167 on the
+tag: every job green but that same Mac job, the `argocd` job included, with the 2.4.0 images.
