@@ -446,3 +446,9 @@ packages with checksums, KUBERNETES.md, DATABASE.md and UPGRADE-1X.md now in the
 `2.4` and `latest`, PC and ARM. The first attempt's Apple-silicon Mac package got no runner (as in CI #164, #166 and
 #167) and was cancelled, so the release waited; the owner's re-run built it and published the release. CI #167 on the
 tag: every job green but that same Mac job, the `argocd` job included, with the 2.4.0 images.
+
+**The owner's own update** (2026-12-15): their 2.2.1 install (SQLite, the Heltec over WiFi, started with
+`start-platform.ps1`) moved to 2.4.0 in a new folder, with its `appsettings.json` files and `data` folders copied in. The
+API's first start logged the database up to date, the keys copied in (keys: 1) and the users moved (users: 1), and
+renamed the users file `appsettings.auth.json.moved-to-database`. Nobody had to sign in again; the radio and the
+messages carried on.
