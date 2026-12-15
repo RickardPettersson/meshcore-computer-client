@@ -236,10 +236,11 @@ so a log collector can keep them apart.
 kubectl -n meshcore exec meshcore-api-0 -- /app/MeshCore.Api --self-check
 ```
 
-**Backups** (the example MySQL; for your own server, back it up as you do):
+**Backups** (the example MySQL, as its root user: MySQL 8.4's consistent dump needs a privilege the meshcore user
+doesn't have; for your own server, back it up as you do):
 
 ```bash
-kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction --no-tablespaces -umeshcore -p"$MYSQL_PASSWORD" meshcore' > meshcore-backup.sql
+kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" meshcore' > meshcore-backup.sql
 ```
 
 Restore into an empty `meshcore` database, with the app stopped:

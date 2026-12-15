@@ -214,7 +214,8 @@ jobs:
           cp -r deploy "$RUNNER_TEMP/with-key-certificate/"
           printf 'resources: [deploy/kubernetes]\ncomponents: [deploy/kubernetes/components/key-certificate]\n' > "$RUNNER_TEMP/with-key-certificate/kustomization.yaml"
           check "the app with the key certificate" -k "$RUNNER_TEMP/with-key-certificate"
-          kubectl kustomize "$RUNNER_TEMP/with-key-certificate" | grep -q "MeshCore__KeyCertificate__KeyPath"
+          built=$(kubectl kustomize "$RUNNER_TEMP/with-key-certificate")
+          grep -q "MeshCore__KeyCertificate__KeyPath" <<< "$built"
           # The Applications, against Argo CD's own definition of them.
           kubectl create namespace argocd
           kubectl apply --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/crds/application-crd.yaml
@@ -251,7 +252,7 @@ jobs:
             ./build/kubernetes/test-cluster.ps1 -Version $v
           } catch {
             $where = ($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join ' <- '
-            Write-Host "::error title=cluster test failed::$($_.Exception.Message) [$where]"
+            Write-Host "::error title=cluster test failed::$($_.Exception.Message -replace "`r?`n", ' / ') [$where]"
             throw
           }
 
@@ -278,6 +279,6 @@ jobs:
             ./build/kubernetes/test-argocd.ps1 -Revision "${{ github.sha }}"
           } catch {
             $where = ($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join ' <- '
-            Write-Host "::error title=Argo CD test failed::$($_.Exception.Message) [$where]"
+            Write-Host "::error title=Argo CD test failed::$($_.Exception.Message -replace "`r?`n", ' / ') [$where]"
             throw
           }

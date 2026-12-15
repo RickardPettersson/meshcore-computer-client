@@ -278,7 +278,7 @@ patches:
     $logs = @(kubectl -n meshcore logs statefulset/meshcore-api --tail 20)
     Assert-That ($logs.Count -gt 0) "kubectl logs shows the API's log"
 
-    kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction --no-tablespaces -umeshcore -p"$MYSQL_PASSWORD" meshcore' 2> "$work/mysqldump.err" > "$work/meshcore-backup.sql"
+    kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction -uroot -p"$MYSQL_ROOT_PASSWORD" meshcore' 2> "$work/mysqldump.err" > "$work/meshcore-backup.sql"
     $dumpCode = $LASTEXITCODE
     $tables = @(Select-String -Path "$work/meshcore-backup.sql" -Pattern "^CREATE TABLE" | ForEach-Object { $_.Line })
     Write-Host "    mysqldump exit $dumpCode, $((Get-Item "$work/meshcore-backup.sql").Length) bytes, $($tables.Count) tables: $($tables -join ' ')"
