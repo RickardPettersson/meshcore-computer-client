@@ -71,11 +71,19 @@ function Get-FormToken([string] $html) {
     $Matches[1]
 }
 
+# The website as a browser: every request on a session with the same settings (PowerShell refuses to change them on a
+# session that has sent requests), redirects not followed, so their target can be checked.
+function Invoke-Site([string] $path, $session, [hashtable] $form = $null) {
+    $request = @{ Uri = "$site$path"; WebSession = $session; SkipCertificateCheck = $true; MaximumRedirection = 0
+        SkipHttpErrorCheck = $true; TimeoutSec = 20 }
+    if ($form) { $request.Method = "Post"; $request.Body = $form }
+    Invoke-WebRequest @request
+}
+
 function Send-Form([string] $path, [hashtable] $fields, $session) {
-    $page = Invoke-WebRequest "$site$path" -WebSession $session -SkipCertificateCheck -TimeoutSec 20
+    $page = Invoke-Site $path $session
     $fields.__RequestVerificationToken = Get-FormToken $page.Content
-    Invoke-WebRequest "$site$path" -Method Post -Body $fields -WebSession $session -SkipCertificateCheck `
-        -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec 20
+    Invoke-Site $path $session $fields
 }
 
 function Show-Diagnostics {
@@ -182,7 +190,7 @@ patches:
         (Invoke-WebRequest "$site/healthz" -SkipCertificateCheck -TimeoutSec 5).StatusCode -eq 200
     }
     $browser = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-    $setupPage = Invoke-WebRequest "$site/Account/Setup" -WebSession $browser -SkipCertificateCheck -TimeoutSec 20
+    $setupPage = Invoke-Site "/Account/Setup" $browser
     Assert-That ($setupPage.Content -match "Setup code") "the setup page asks for the setup code"
     $admin = @{ Username = "admin"; Password = "Pw-" + (New-Secret 12); }
     $wrong = Send-Form "/Account/Setup" ($admin + @{ ConfirmPassword = $admin.Password; SetupCode = "not-the-code" }) $browser
@@ -215,7 +223,7 @@ patches:
         $d = Invoke-RestMethod "http://127.0.0.1:25081/api/v1/device" -Headers $auth -TimeoutSec 5
         $d.bridge.linked -and $d.bridge.name -eq "CI cluster bridge" -and $d.state -eq "Connected" -and $d.database.name -eq "MySQL"
     }
-    $device = (Invoke-WebRequest "$site/Device" -WebSession $signIn -SkipCertificateCheck -TimeoutSec 20).Content
+    $device = (Invoke-Site "/Device" $signIn).Content
     Assert-That ($device -match 'data-bridge="linked"' -and $device -match "CI cluster bridge" -and $device -match 'data-database="MySQL"') `
         "the website's Device page shows the bridge, its simulated radio and MySQL"
 
@@ -243,7 +251,7 @@ patches:
     Wait-Until "the bridge links again" 180 {
         (Invoke-RestMethod "http://127.0.0.1:25081/api/v1/device" -Headers $auth -TimeoutSec 5).bridge.linked
     }
-    $device = (Invoke-WebRequest "$site/Device" -WebSession $signIn -SkipCertificateCheck -TimeoutSec 20).Content
+    $device = (Invoke-Site "/Device" $signIn).Content
     Assert-That ($device -match 'data-bridge="linked"') "the website session from before still works, and shows the bridge again"
     Write-Host "Cluster test passed"
 } catch {
