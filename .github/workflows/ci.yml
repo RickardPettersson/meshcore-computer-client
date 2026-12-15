@@ -220,3 +220,37 @@ jobs:
           kubectl apply --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/crds/application-crd.yaml
           kubectl wait --for condition=established --timeout=60s crd/applications.argoproj.io
           check "the Argo CD Applications" -f deploy/argocd/application.yaml -f deploy/argocd/application-mysql.yaml
+
+  # K-08: the whole thing running in a throwaway kind cluster (build/kubernetes/test-cluster.ps1): this run's images and
+  # the manifests with MySQL, set up with deploy/argocd/README.md's commands; the setup code through the ingress, a radio
+  # bridge from outside linking through the ingress with the simulator, and the API pod deleted without losing anything.
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up .NET 10 SDK
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Start a kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: meshcore
+          config: build/kubernetes/kind.yaml
+
+      - name: Build the images and test them in the cluster
+        shell: pwsh
+        run: |
+          $v = "2.4.0-ci.${{ github.run_number }}"
+          try {
+            ./build/docker/build-images.ps1 -Version $v -Runtime linux-x64
+            ./build/kubernetes/test-cluster.ps1 -Version $v
+          } catch {
+            $where = ($_.ScriptStackTrace -split "`n" | Select-Object -First 3) -join ' <- '
+            Write-Host "::error title=cluster test failed::$($_.Exception.Message) [$where]"
+            throw
+          }

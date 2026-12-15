@@ -1,0 +1,254 @@
+<#
+.SYNOPSIS
+    The Kubernetes test (docs/KUBERNETES-PLAN.md, K-08): the manifests in deploy/kubernetes, with the optional MySQL, in a
+    throwaway kind cluster, set up with the commands deploy/argocd/README.md gives, and checked the way a person would.
+
+.DESCRIPTION
+    Needs: a kind cluster made from build/kubernetes/kind.yaml (kubectl pointing at it), docker, openssl, and the images
+    and Linux package from build/docker/build-images.ps1 -Version <same>. For CI (it edits /etc/hosts with sudo).
+    1. ingress-nginx for kind, the two images loaded into the cluster.
+    2. The Secrets with deploy/argocd/README.md's commands; a test certificate authority signs meshcore.test.
+    3. The app and MySQL applied; MySQL, the API and the website become ready; the API reports MySQL ready.
+    4. The website through the ingress: its setup page refuses a wrong setup code and makes the Admin with the right one;
+       signing in works.
+    5. A radio bridge outside the cluster (the package's, with the simulator) links through the ingress, trusting the
+       test authority (Bridge:Api:CertificateAuthority) and checking the name; the website's Device page shows it and
+       MySQL.
+    6. A channel message is sent; the API pod is deleted; the new one has the user, the message, the old token still
+       works (the sign-in keys are in the database), the bridge links again and the website's session still works.
+#>
+param(
+    [Parameter(Mandatory)] [string] $Version,
+    [string] $HostName = "meshcore.test"
+)
+
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+$root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+Set-Location $root
+
+$work = Join-Path $root "artifacts/k8s-test"
+$stage = Join-Path $root "artifacts/stage/MeshCoreComputerClient-$Version-linux-x64"
+$site = "https://$HostName"
+$ns = @("-n", "meshcore")
+$processes = @{}
+
+function Invoke-Native([string] $what, [scriptblock] $block) {
+    Write-Host "==> $what"
+    & $block
+    if ($LASTEXITCODE) { throw "$what failed (exit $LASTEXITCODE)" }
+}
+
+function Wait-Until([string] $what, [int] $seconds, [scriptblock] $condition) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($seconds)
+    $last = $null
+    while ([DateTime]::UtcNow -lt $deadline) {
+        try { if (& $condition) { Write-Host "    ok: $what"; return } } catch { $last = $_.Exception.Message }
+        Start-Sleep -Seconds 3
+    }
+    throw "Cluster test failed: $what (waited $seconds s)$(if ($last) { ": $last" })"
+}
+
+function Assert-That([bool] $ok, [string] $what) {
+    if (-not $ok) { throw "Cluster test failed: $what" }
+    Write-Host "    ok: $what"
+}
+
+function New-Secret([int] $bytes = 24) { "S" + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes($bytes)).ToLowerInvariant() }
+
+function Start-PortForward {
+    if ($processes.ContainsKey("forward")) { Stop-Process -Id $processes.forward.Id -Force -ErrorAction SilentlyContinue }
+    # The API's scripts endpoint (127.0.0.1:5081 in the pod): bearer tokens, no website password.
+    $processes.forward = Start-Process kubectl -ArgumentList @("-n", "meshcore", "port-forward", "pod/meshcore-api-0", "25081:5081") `
+        -PassThru -RedirectStandardOutput "$work/port-forward.log" -RedirectStandardError "$work/port-forward.err"
+    Wait-Until "the API's scripts endpoint answers through kubectl port-forward" 60 {
+        (Invoke-RestMethod "http://127.0.0.1:25081/healthz" -TimeoutSec 5) -ne $null
+    }
+}
+
+function Get-FormToken([string] $html) {
+    if ($html -notmatch 'name="__RequestVerificationToken"[^>]*value="([^"]+)"') { throw "Cluster test failed: no antiforgery token on the page" }
+    $Matches[1]
+}
+
+function Send-Form([string] $path, [hashtable] $fields, $session) {
+    $page = Invoke-WebRequest "$site$path" -WebSession $session -SkipCertificateCheck -TimeoutSec 20
+    $fields.__RequestVerificationToken = Get-FormToken $page.Content
+    Invoke-WebRequest "$site$path" -Method Post -Body $fields -WebSession $session -SkipCertificateCheck `
+        -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec 20
+}
+
+function Show-Diagnostics {
+    Write-Host "---- pods"
+    kubectl @ns get pods -o wide 2>&1 | Out-Host
+    kubectl @ns get events --sort-by=.lastTimestamp 2>&1 | Select-Object -Last 30 | Out-Host
+    $notes = @()
+    foreach ($pod in @(kubectl @ns get pods -o name 2>$null)) {
+        Write-Host "---- $pod"
+        kubectl @ns describe $pod 2>&1 | Select-Object -Last 25 | Out-Host
+        $log = @(kubectl @ns logs $pod --tail 40 2>&1)
+        $log | Out-Host
+        $notes += "$pod`n" + (($log | Select-Object -Last 12 | ForEach-Object { "$_".Substring(0, [Math]::Min(260, "$_".Length)) }) -join "`n")
+    }
+    foreach ($file in "bridge.log", "bridge.err") {
+        if (Test-Path "$work/$file") {
+            Write-Host "---- $file"
+            $tail = Get-Content "$work/$file" -Tail 30
+            $tail | Out-Host
+            $notes += "$file`n" + (($tail | Select-Object -Last 10) -join "`n")
+        }
+    }
+    if ($env:GITHUB_ACTIONS) {
+        foreach ($note in $notes) {
+            $title = ($note -split "`n")[0]
+            Write-Host "::error title=cluster: $title::$($note.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
+        }
+    }
+    $global:LASTEXITCODE = 0
+}
+
+Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+try {
+    # ---- 1. The cluster's ingress and the images ----------------------------------------------------------------
+    Invoke-Native "ingress-nginx for kind" {
+        kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml | Out-Null
+    }
+    Invoke-Native "Wait for ingress-nginx" {
+        kubectl wait -n ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=240s
+    }
+    foreach ($part in "api", "web") {
+        $image = "ghcr.io/rickardpettersson/meshcore-computer-client-${part}:$Version"
+        Invoke-Native "Load $image into the cluster" {
+            docker tag "meshcore-computer-client-${part}:$Version" $image
+            kind load docker-image $image --name meshcore
+        }
+    }
+
+    # ---- 2. The Secrets, as deploy/argocd/README.md says --------------------------------------------------------
+    $databasePassword = New-Secret; $rootPassword = New-Secret
+    $websitePassword = New-Secret 24; $bridgePassword = New-Secret 24; $setupCode = New-Secret 8
+    Invoke-Native "The namespace and Secrets (deploy/argocd/README.md)" {
+        kubectl create namespace meshcore | Out-Null
+        kubectl -n meshcore create secret generic meshcore-database `
+            --from-literal=password=$databasePassword --from-literal=root-password=$rootPassword | Out-Null
+        kubectl -n meshcore create secret generic meshcore-passwords `
+            --from-literal=website-password=$websitePassword --from-literal=bridge-password=$bridgePassword `
+            --from-literal=setup-code=$setupCode | Out-Null
+    }
+    Invoke-Native "A test certificate authority and the ingress's certificate for $HostName" {
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=MeshCore CI authority" `
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" `
+            -keyout "$work/ca.key" -out "$work/ca.pem" 2>&1 | Out-Null
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$HostName" `
+            -keyout "$work/tls.key" -out "$work/tls.csr" 2>&1 | Out-Null
+        Set-Content "$work/tls.ext" "subjectAltName=DNS:$HostName`nextendedKeyUsage=serverAuth`nbasicConstraints=CA:FALSE"
+        openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -days 2 `
+            -extfile "$work/tls.ext" -out "$work/tls.crt" 2>&1 | Out-Null
+        kubectl -n meshcore create secret tls meshcore-tls --cert "$work/tls.crt" --key "$work/tls.key" | Out-Null
+    }
+
+    # ---- 3. The app and MySQL -----------------------------------------------------------------------------------
+    Copy-Item deploy "$work/deploy" -Recurse
+    @"
+resources:
+  - deploy/kubernetes
+  - deploy/kubernetes/mysql
+images:
+  - name: ghcr.io/rickardpettersson/meshcore-computer-client-api
+    newTag: $Version
+  - name: ghcr.io/rickardpettersson/meshcore-computer-client-web
+    newTag: $Version
+patches:
+  - target: { kind: Ingress, name: meshcore }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: $HostName
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: $HostName
+"@ | Set-Content "$work/kustomization.yaml"
+    Invoke-Native "Apply the app and MySQL" { kubectl apply -k $work }
+    Invoke-Native "Wait for MySQL" { kubectl @ns rollout status statefulset/meshcore-mysql --timeout=300s }
+    Invoke-Native "Wait for the API" { kubectl @ns rollout status statefulset/meshcore-api --timeout=300s }
+    Invoke-Native "Wait for the website" { kubectl @ns rollout status deployment/meshcore-web --timeout=300s }
+    Start-PortForward
+    Wait-Until "the API reports MySQL ready" 180 { (Invoke-RestMethod "http://127.0.0.1:25081/healthz" -TimeoutSec 5).database -eq "Ready" }
+
+    # ---- 4. The first Admin, through the ingress ----------------------------------------------------------------
+    if ($env:GITHUB_ACTIONS) { sudo sh -c "echo '127.0.0.1 $HostName' >> /etc/hosts" }
+    Wait-Until "the website answers through the ingress" 120 {
+        (Invoke-WebRequest "$site/healthz" -SkipCertificateCheck -TimeoutSec 5).StatusCode -eq 200
+    }
+    $browser = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $setupPage = Invoke-WebRequest "$site/Account/Setup" -WebSession $browser -SkipCertificateCheck -TimeoutSec 20
+    Assert-That ($setupPage.Content -match "Setup code") "the setup page asks for the setup code"
+    $admin = @{ Username = "admin"; Password = "Pw-" + (New-Secret 12); }
+    $wrong = Send-Form "/Account/Setup" ($admin + @{ ConfirmPassword = $admin.Password; SetupCode = "not-the-code" }) $browser
+    $status = Invoke-RestMethod "http://127.0.0.1:25081/api/v1/auth/setup-required" -TimeoutSec 5
+    Assert-That ($wrong.StatusCode -eq 200 -and $status.setupRequired) "a wrong setup code is refused (no account made)"
+    $right = Send-Form "/Account/Setup" ($admin + @{ ConfirmPassword = $admin.Password; SetupCode = $setupCode }) $browser
+    Assert-That ($right.StatusCode -eq 302) "the setup code from the Secret makes the Admin (and signs in)"
+    $signIn = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $login = Send-Form "/Account/Login" @{ Username = $admin.Username; Password = $admin.Password } $signIn
+    Assert-That ($login.StatusCode -eq 302 -and "$($login.Headers.Location)" -notmatch "Login") "signing in on the website works"
+    $token = (Invoke-RestMethod "http://127.0.0.1:25081/api/v1/auth/token" -Method Post -ContentType "application/json" `
+        -Body (@{ username = $admin.Username; password = $admin.Password } | ConvertTo-Json) -TimeoutSec 10).accessToken
+    $auth = @{ Authorization = "Bearer $token" }
+
+    # ---- 5. A radio bridge outside the cluster, through the ingress ---------------------------------------------
+    $bridge = Join-Path $stage "bridge/MeshCore.Bridge"
+    if (-not (Test-Path $bridge)) { throw "No packaged bridge at $bridge (run build/docker/build-images.ps1 first)" }
+    chmod +x $bridge
+    $env:Bridge__Radio__Connection = "simulator"
+    $env:Bridge__ApiUrl = "wss://$HostName/bridge/v1/link"
+    $env:Bridge__Api__Password = $bridgePassword
+    $env:Bridge__Api__CertificateAuthority = "$work/ca.pem"
+    $env:Bridge__Name = "CI cluster bridge"
+    $processes.bridge = Start-Process $bridge -WorkingDirectory (Split-Path $bridge) -PassThru `
+        -RedirectStandardOutput "$work/bridge.log" -RedirectStandardError "$work/bridge.err"
+    foreach ($name in "Bridge__Radio__Connection", "Bridge__ApiUrl", "Bridge__Api__Password", "Bridge__Api__CertificateAuthority", "Bridge__Name") {
+        Remove-Item "env:$name"
+    }
+    Wait-Until "the bridge links through the ingress and the API has the simulated radio" 120 {
+        $d = Invoke-RestMethod "http://127.0.0.1:25081/api/v1/device" -Headers $auth -TimeoutSec 5
+        $d.bridge.linked -and $d.bridge.name -eq "CI cluster bridge" -and $d.state -eq "Connected" -and $d.database.name -eq "MySQL"
+    }
+    $device = (Invoke-WebRequest "$site/Device" -WebSession $signIn -SkipCertificateCheck -TimeoutSec 20).Content
+    Assert-That ($device -match 'data-bridge="linked"' -and $device -match "CI cluster bridge" -and $device -match 'data-database="MySQL"') `
+        "the website's Device page shows the bridge, its simulated radio and MySQL"
+
+    # ---- 6. The API pod goes away and comes back -----------------------------------------------------------------
+    $text = "Cluster test " + (New-Secret 4)
+    Invoke-RestMethod "http://127.0.0.1:25081/api/v1/messages/channel" -Method Post -Headers $auth -ContentType "application/json" `
+        -Body (@{ channel = 0; text = $text } | ConvertTo-Json) -TimeoutSec 10 | Out-Null
+    Wait-Until "the message is stored" 30 {
+        @(Invoke-RestMethod "http://127.0.0.1:25081/api/v1/messages?channel=0" -Headers $auth -TimeoutSec 5).text -contains $text
+    }
+    $oldUid = kubectl @ns get pod meshcore-api-0 -o jsonpath="{.metadata.uid}"
+    Invoke-Native "Delete the API pod" { kubectl @ns delete pod meshcore-api-0 --wait=true }
+    Wait-Until "a new API pod is ready" 240 {
+        $uid = kubectl @ns get pod meshcore-api-0 -o jsonpath="{.metadata.uid}" 2>$null
+        $ready = kubectl @ns get pod meshcore-api-0 -o jsonpath="{.status.conditions[?(@.type=='Ready')].status}" 2>$null
+        $global:LASTEXITCODE = 0
+        $uid -and $uid -ne $oldUid -and $ready -eq "True"
+    }
+    Start-PortForward
+    Wait-Until "the new API has MySQL ready" 120 { (Invoke-RestMethod "http://127.0.0.1:25081/healthz" -TimeoutSec 5).database -eq "Ready" }
+    $me = Invoke-RestMethod "http://127.0.0.1:25081/api/v1/auth/me" -Headers $auth -TimeoutSec 10
+    Assert-That ($me.username -eq $admin.Username) "the token from before still works (the sign-in keys are in the database)"
+    $messages = @(Invoke-RestMethod "http://127.0.0.1:25081/api/v1/messages?channel=0" -Headers $auth -TimeoutSec 10)
+    Assert-That ($messages.text -contains $text) "the message from before is still there"
+    Wait-Until "the bridge links again" 180 {
+        (Invoke-RestMethod "http://127.0.0.1:25081/api/v1/device" -Headers $auth -TimeoutSec 5).bridge.linked
+    }
+    $device = (Invoke-WebRequest "$site/Device" -WebSession $signIn -SkipCertificateCheck -TimeoutSec 20).Content
+    Assert-That ($device -match 'data-bridge="linked"') "the website session from before still works, and shows the bridge again"
+    Write-Host "Cluster test passed"
+} catch {
+    Show-Diagnostics
+    throw
+} finally {
+    foreach ($process in $processes.Values) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+}

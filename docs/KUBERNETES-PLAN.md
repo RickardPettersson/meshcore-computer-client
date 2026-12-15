@@ -222,6 +222,13 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
   simulated radio;
 - the API pod is deleted, comes back, and the user and messages are still there (nothing was on the pod's disk).
 
+**As built (K-08):** `build/kubernetes/test-cluster.ps1`, run by the CI job `cluster` after building this run's
+images: a kind cluster (`build/kubernetes/kind.yaml`, ports 80/443, kind's network enforcing the NetworkPolicies) with
+ingress-nginx; the Secrets made with the README's commands; a test authority signs the ingress's certificate for
+`meshcore.test`. The bridge is the Linux package's, outside the cluster, trusting that authority through
+`Bridge:Api:CertificateAuthority` (so K-06's chain check runs on Linux too). The API is reached with `kubectl
+port-forward` to its scripts endpoint; the website through the ingress, as a browser would.
+
 ## 5. Part D: the guide (K-09)
 
 `docs/KUBERNETES.md`, written for someone who has a cluster and Argo CD but has never seen this app:
