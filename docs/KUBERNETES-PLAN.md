@@ -273,7 +273,7 @@ port-forward` to its scripts endpoint; the website through the ingress, as a bro
 | K-06 ✅ (`06106b5`) | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
 | K-07 ✅ (`c298e12`) | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
 | K-08 ✅ (`c52675f`, fixes `126c2f3`, `72ad775`, `8eb36c4`) | CI cluster test in kind | The checks in §4 pass |
-| K-09 | `docs/KUBERNETES.md` and the release notes | Every command in it was run by K-08 or by hand in kind |
+| K-09 ✅ (`3447713`, tests `56d046b`, fixes `29b9b7d`, `aaf03ca`) | `docs/KUBERNETES.md` and the release notes | Every command in it was run by K-08 or by hand in kind |
 | K-10 | The owner's own cluster | **The owner, by hand**, as D-08 |
 
 Not in this phase (§8): picking up a bridge session after a short network drop (BRIDGE-PLAN §8),
@@ -424,3 +424,19 @@ Applications with their README (§4, as built).
 - Seen, not fixed: MySQL 8.4.13 logs one `[ERROR] Can't find error-message file …errmsg.sys` at start (running as
   its own user, uid 999); it starts and works. The website logs "can't connect to the API's hub; retrying" while the API
   waits for MySQL, then connects.
+
+**K-09** (`3447713`; tests `56d046b`; fixes `29b9b7d`, `aaf03ca`): `docs/KUBERNETES.md` (the nine parts of §5), the
+2.4.0 release notes (`docs/release-notes/v2.4.0.md`), links from README and SETUP.
+- Every command in the guide runs in CI. The `cluster` job gained: a Secret read back, a password changed by replacing
+  the Secret and restarting both, the setup code removed, the self-check through `kubectl exec`, `kubectl logs`, a
+  `mysqldump` backup and its restore, the bridge's `api-password --api-url … --check` through the ingress, and
+  `migrate-database` moving a real 2.4 SQLite install (the package's API with the simulator, users included) into the
+  cluster's MySQL through `kubectl port-forward`. A new `argocd` job installs Argo CD in kind, makes the Secrets with the
+  guide's commands, applies the two Applications pointed at the commit, and waits for both to be Synced and Healthy
+  and for the website through the ingress (with the published 2.4.0-beta.3 images the files name).
+- Differences from the guide, said there: the restore and the migration go into scratch databases (the guide's go
+  into `meshcore`, before the app starts); the key-certificate component is checked by `manifests`, not run.
+- Found on the way: the example MySQL (as its own user) has no socket where its tools look, so the guide's commands
+  use `-h 127.0.0.1`, and back up as root; `kubectl kustomize | grep -q` under `pipefail` made `manifests` flaky.
+- CI #162: `cluster`, `argocd` and every other job green except `test`, where the bridge's stop test failed on timing
+  again (as in CI #146; the third flaky test with the hub test and `A_link_without_a_hello…`).
