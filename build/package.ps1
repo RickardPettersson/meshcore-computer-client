@@ -102,7 +102,8 @@ foreach ($part in @(@{ From = $apiOut; To = "api" }, @{ From = $webOut; To = "we
 }
 Copy-Item $cliExe $stage
 New-Item -ItemType Directory -Force -Path "$stage/docs" | Out-Null
-Copy-Item "docs/SETUP.md", "docs/RUN-LOCAL.md", "docs/WEBSITE-PASSWORD.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md" "$stage/docs"
+Copy-Item "docs/SETUP.md", "docs/RUN-LOCAL.md", "docs/WEBSITE-PASSWORD.md", "docs/install-*.md", "docs/HELTEC-V4-WIFI.md",
+    "docs/DATABASE.md", "docs/KUBERNETES.md", "docs/UPGRADE-1X.md" "$stage/docs"
 Copy-Item "README.md", "LICENSE" $stage
 # Start both programs (docs/RUN-LOCAL.md): the PowerShell script everywhere (pwsh runs it on Linux and macOS too), and
 # a bash one for Linux and macOS, where PowerShell usually isn't installed.

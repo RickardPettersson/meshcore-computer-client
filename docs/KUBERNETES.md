@@ -45,8 +45,8 @@ They run as a non-root user with a read-only file system.
 - **MySQL 8.0 or 8.4**: the example MySQL in the cluster (`deploy/kubernetes/mysql`), or a server you have.
 - At home: a computer next to the radio for the bridge, from the release packages (Windows, Linux, macOS, Raspberry Pi).
 
-The files are in this repository: [`deploy/kubernetes`](../deploy/kubernetes) (Kustomize) and
-[`deploy/argocd`](../deploy/argocd) (the two Applications).
+The files are in this repository: [`deploy/kubernetes`](https://github.com/RickardPettersson/meshcore-computer-client/tree/main/deploy/kubernetes) (Kustomize) and
+[`deploy/argocd`](https://github.com/RickardPettersson/meshcore-computer-client/tree/main/deploy/argocd) (the two Applications).
 
 ## 3. The settings
 
