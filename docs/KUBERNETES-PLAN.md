@@ -244,7 +244,7 @@ with the same `kubectl` commands the guide shows, applies the manifests with MyS
 | K-03 ✅ (`104ac60`) | Container mode: plain HTTP to the API, console logs and audit, plain passwords from the environment, the website's `/healthz`, the setup code | Tests; the program runs with no writable folder |
 | K-04 ✅ (`5e4f5ff`) | Dockerfiles, CI builds and smoke-tests both images on both architectures | CI green, both images answer `/healthz` |
 | K-05 ✅ (`1b9cc25`, fixes `6aa99c4`, `f677e63`) | The release workflow publishes the images to ghcr.io | A pre-release tag publishes images that pull and start |
-| K-06 | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
+| K-06 ✅ (`06106b5`) | The bridge trusts a public certificate (system CAs and host name) | Tests with a test authority; the bridge guide has the cluster case |
 | K-07 | Kustomize manifests, optional MySQL, Argo CD Applications | `kubectl apply --dry-run=server` passes in CI |
 | K-08 | CI cluster test in kind | The checks in §4 pass |
 | K-09 | `docs/KUBERNETES.md` and the release notes | Every command in it was run by K-08 or by hand in kind |
@@ -368,3 +368,10 @@ and more than one API replica (not possible with one radio link).
   `-web:2.4.0-beta.3` are public and each is one index with `linux/amd64` and `linux/arm64` (plus the build
   attestations). Each architecture's image was started and checked by the pod-like test before it was pushed, and the
   joined tag was pulled by `images-publish`; this computer has no Docker to start them again.
+
+**K-06** (`06106b5`): the bridge trusts a public certificate, or a cluster's own authority (§3, as built).
+- Tests: 4 new with a test authority (links with it, and `--check` accepts it; refuses a certificate for another name
+  even from it; refuses an unknown authority before anything is sent, with the reason; the authority file checked at
+  start). 730 tests pass. CI #150: every job green.
+- Not covered: the bridge tests run only in CI's Windows job, so the custom-authority chain hasn't run on Linux or
+  macOS (.NET builds it with OpenSSL there); a real Let's Encrypt certificate comes with K-08/K-10.
