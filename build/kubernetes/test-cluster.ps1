@@ -71,19 +71,23 @@ function Get-FormToken([string] $html) {
     $Matches[1]
 }
 
-# The website as a browser: every request on a session with the same settings (PowerShell refuses to change them on a
-# session that has sent requests), redirects not followed, so their target can be checked.
-function Invoke-Site([string] $path, $session, [hashtable] $form = $null) {
-    $request = @{ Uri = "$site$path"; WebSession = $session; SkipCertificateCheck = $true; MaximumRedirection = 0
-        SkipHttpErrorCheck = $true; TimeoutSec = 20 }
-    if ($form) { $request.Method = "Post"; $request.Body = $form }
-    Invoke-WebRequest @request
+# The website as a browser, with curl and a cookie file per browser (PowerShell's web cmdlets refused form posts on a
+# session, CI #154 and #155). Redirects aren't followed, so their target can be checked. The certificate isn't checked
+# here: the bridge checks it.
+function Invoke-Site([string] $path, [string] $browser, [hashtable] $form = $null) {
+    $jar = "$work/$browser.cookies"
+    $body = "$work/$browser.body"
+    $arguments = @("-sk", "-o", $body, "-c", $jar, "-b", $jar, "--max-time", "20", "-w", "%{http_code} %{redirect_url}")
+    if ($form) { foreach ($field in $form.Keys) { $arguments += @("--data-urlencode", "$field=$($form[$field])") } }
+    $result = (& curl @arguments "$site$path") -split " ", 2
+    if ($LASTEXITCODE) { throw "curl $path failed (exit $LASTEXITCODE)" }
+    [pscustomobject]@{ StatusCode = [int]$result[0]; Location = "$($result[1])"; Content = (Get-Content $body -Raw) }
 }
 
-function Send-Form([string] $path, [hashtable] $fields, $session) {
-    $page = Invoke-Site $path $session
+function Send-Form([string] $path, [hashtable] $fields, [string] $browser) {
+    $page = Invoke-Site $path $browser
     $fields.__RequestVerificationToken = Get-FormToken $page.Content
-    Invoke-Site $path $session $fields
+    Invoke-Site $path $browser $fields
 }
 
 function Show-Diagnostics {
@@ -189,7 +193,7 @@ patches:
     Wait-Until "the website answers through the ingress" 120 {
         (Invoke-WebRequest "$site/healthz" -SkipCertificateCheck -TimeoutSec 5).StatusCode -eq 200
     }
-    $browser = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $browser = "setup"
     $setupPage = Invoke-Site "/Account/Setup" $browser
     Assert-That ($setupPage.Content -match "Setup code") "the setup page asks for the setup code"
     $admin = @{ Username = "admin"; Password = "Pw-" + (New-Secret 12); }
@@ -198,9 +202,9 @@ patches:
     Assert-That ($wrong.StatusCode -eq 200 -and $status.setupRequired) "a wrong setup code is refused (no account made)"
     $right = Send-Form "/Account/Setup" ($admin + @{ ConfirmPassword = $admin.Password; SetupCode = $setupCode }) $browser
     Assert-That ($right.StatusCode -eq 302) "the setup code from the Secret makes the Admin (and signs in)"
-    $signIn = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    $signIn = "signin"
     $login = Send-Form "/Account/Login" @{ Username = $admin.Username; Password = $admin.Password } $signIn
-    Assert-That ($login.StatusCode -eq 302 -and "$($login.Headers.Location)" -notmatch "Login") "signing in on the website works"
+    Assert-That ($login.StatusCode -eq 302 -and $login.Location -notmatch "Login") "signing in on the website works"
     $token = (Invoke-RestMethod "http://127.0.0.1:25081/api/v1/auth/token" -Method Post -ContentType "application/json" `
         -Body (@{ username = $admin.Username; password = $admin.Password } | ConvertTo-Json) -TimeoutSec 10).accessToken
     $auth = @{ Authorization = "Bearer $token" }
