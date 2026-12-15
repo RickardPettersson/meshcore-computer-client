@@ -9,7 +9,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/RickardPettersson/meshcore-computer-client.git
-    targetRevision: v2.4.0-beta.3
+    targetRevision: v2.4.0
     path: deploy/kubernetes/mysql
   destination:
     server: https://kubernetes.default.svc
