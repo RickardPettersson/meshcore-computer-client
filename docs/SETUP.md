@@ -575,7 +575,7 @@ remove it too, delete that entry and restart the API.
 
 ### An API in a Kubernetes cluster
 
-When the API runs in a Kubernetes cluster, the bridge reaches it through the cluster's ingress, which has a
+When the API runs in a Kubernetes cluster ([KUBERNETES.md](KUBERNETES.md)), the bridge reaches it through the cluster's ingress, which has a
 certificate from a public authority such as Let's Encrypt. That certificate is renewed every 90 days, so don't pin it:
 
 - `Bridge:ApiUrl` = `wss://meshcore.example.com/bridge/v1/link` (the name the certificate is for, and the ingress's

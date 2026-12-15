@@ -213,6 +213,12 @@ patches:
     $bridge = Join-Path $stage "bridge/MeshCore.Bridge"
     if (-not (Test-Path $bridge)) { throw "No packaged bridge at $bridge (run build/docker/build-images.ps1 first)" }
     chmod +x $bridge
+    # The guide's setup of the bridge: the password saved (encrypted) with the cluster's address, and checked with the API
+    # through the ingress. The test authority stands in for a public one (Bridge:Api:CertificateAuthority).
+    $env:Bridge__Api__CertificateAuthority = "$work/ca.pem"
+    $check = ($bridgePassword | & $bridge api-password --stdin --api-url "wss://$HostName/bridge/v1/link" --check 2>&1) -join "`n"
+    Write-Host $check
+    Assert-That ($LASTEXITCODE -eq 0 -and $check -match "accepted") "MeshCore.Bridge api-password --api-url ... --check is accepted through the ingress"
     $env:Bridge__Radio__Connection = "simulator"
     $env:Bridge__ApiUrl = "wss://$HostName/bridge/v1/link"
     $env:Bridge__Api__Password = $bridgePassword
@@ -272,8 +278,13 @@ patches:
     $logs = @(kubectl -n meshcore logs statefulset/meshcore-api --tail 20)
     Assert-That ($logs.Count -gt 0) "kubectl logs shows the API's log"
 
-    kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction --no-tablespaces -umeshcore -p"$MYSQL_PASSWORD" meshcore' 2>$null > "$work/meshcore-backup.sql"
-    Assert-That ($LASTEXITCODE -eq 0 -and (Select-String -Path "$work/meshcore-backup.sql" -Pattern "CREATE TABLE ``Users``" -Quiet)) "a backup with mysqldump through kubectl exec"
+    kubectl -n meshcore exec meshcore-mysql-0 -- sh -c 'mysqldump --single-transaction --no-tablespaces -umeshcore -p"$MYSQL_PASSWORD" meshcore' 2> "$work/mysqldump.err" > "$work/meshcore-backup.sql"
+    $dumpCode = $LASTEXITCODE
+    $tables = @(Select-String -Path "$work/meshcore-backup.sql" -Pattern "^CREATE TABLE" | ForEach-Object { $_.Line })
+    Write-Host "    mysqldump exit $dumpCode, $((Get-Item "$work/meshcore-backup.sql").Length) bytes, $($tables.Count) tables: $($tables -join ' ')"
+    Get-Content "$work/mysqldump.err" | Out-Host
+    if ($dumpCode -ne 0 -or $tables.Count -eq 0) { throw "Cluster test failed: mysqldump (exit $dumpCode): $((Get-Content "$work/mysqldump.err" -Raw)) $((Get-Content "$work/meshcore-backup.sql" -TotalCount 5) -join ' / ')" }
+    Assert-That (@($tables | Where-Object { $_ -match 'Users' }).Count -eq 1) "a backup with mysqldump through kubectl exec"
     & $mysqlRoot "CREATE DATABASE meshcore_restore; GRANT ALL ON meshcore_restore.* TO 'meshcore'@'%';" | Out-Null
     Get-Content "$work/meshcore-backup.sql" -Raw | kubectl -n meshcore exec -i meshcore-mysql-0 -- sh -c 'mysql -umeshcore -p"$MYSQL_PASSWORD" meshcore_restore' 2>$null
     Assert-That ($LASTEXITCODE -eq 0 -and (& $mysqlRoot "SELECT COUNT(*) FROM meshcore_restore.Users;") -eq "1") "the backup restores with mysql through kubectl exec -i (into a scratch database)"
@@ -294,6 +305,13 @@ patches:
         $login = Send-Form "/Account/Login" @{ Username = $admin.Username; Password = $admin.Password } $fresh
         $login.StatusCode -eq 302 -and (Invoke-Site "/Device" $fresh).Content -match 'data-database="MySQL"'
     }
+
+    # The setup code removed once there's an Admin, as the guide says.
+    Invoke-Native "Remove the setup code" {
+        kubectl -n meshcore patch secret meshcore-passwords --type json -p '[{"op":"remove","path":"/data/setup-code"}]'
+    }
+    $keys = kubectl -n meshcore get secret meshcore-passwords -o jsonpath='{.data}'
+    Assert-That ($keys -notmatch "setup-code" -and $keys -match "website-password") "the setup code is gone from the Secret, the passwords stay"
 
     # Moving an install into the cluster: a 2.4 install with SQLite (the package's API, the simulator), stopped, then
     # migrate-database through a port-forward to MySQL. Into a scratch database here; the guide's is meshcore, before

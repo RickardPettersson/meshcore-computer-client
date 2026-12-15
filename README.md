@@ -21,6 +21,8 @@ and code size. Version 1.x was one program (`MeshCore.Host`); [docs/UPGRADE-1X.m
 [Releases](https://github.com/RickardPettersson/meshcore-computer-client/releases) (no .NET needed) and follow its guide:
 [Windows](docs/install-windows.md), [Linux](docs/install-linux.md) (a `.deb` for Ubuntu, Debian and Raspberry Pi OS, or a `.tar.gz`)
 or [macOS](docs/install-macos.md) (Apple silicon or Intel). The [setup guide](docs/SETUP.md) covers settings, HTTPS for phones, two computers, the radio bridge and backups. The data is kept in SQLite, or from version 2.3 in MySQL if you prefer ([docs/DATABASE.md](docs/DATABASE.md)).
+From version 2.4 it also runs in a Kubernetes cluster with Argo CD, with the radio at home behind the radio bridge
+([docs/KUBERNETES.md](docs/KUBERNETES.md)).
 
 **Radio:** a Heltec V4 over WiFi works well. [docs/HELTEC-V4-WIFI.md](docs/HELTEC-V4-WIFI.md) shows how to build and flash the WiFi companion firmware.
 
