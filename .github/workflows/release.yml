@@ -147,13 +147,25 @@ jobs:
         run: |
           $v = "${{ steps.build.outputs.version }}"
           $registry = "ghcr.io/$($env:GITHUB_REPOSITORY_OWNER.ToLowerInvariant())"
+          # Errors become annotations (readable without signing in); a push is tried three times, as ghcr.io sometimes
+          # refuses one (v2.4.0-beta.2's amd64 push failed while arm64's a minute later worked).
+          function Invoke-Docker([string] $what) {
+            for ($try = 1; $try -le 3; $try++) {
+              $out = (& docker @args 2>&1) -join "`n"
+              if ($LASTEXITCODE -eq 0) { return }
+              $short = ($out -split "`n" | Select-Object -Last 6) -join " / "
+              Write-Host "::warning title=${{ matrix.arch }}: $what (try $try of 3)::$short"
+              Start-Sleep -Seconds (15 * $try)
+            }
+            Write-Host "::error title=${{ matrix.arch }}: $what failed::$short"
+            throw "$what failed"
+          }
           $env:GH_TOKEN | docker login ghcr.io -u "$env:GITHUB_ACTOR" --password-stdin
-          if ($LASTEXITCODE) { throw "docker login failed" }
+          if ($LASTEXITCODE) { Write-Host "::error title=${{ matrix.arch }}: docker login failed::ghcr.io as $env:GITHUB_ACTOR"; throw "docker login failed" }
           foreach ($part in "api", "web") {
             $target = "$registry/meshcore-computer-client-${part}:$v-${{ matrix.arch }}"
             docker tag "meshcore-computer-client-${part}:$v" $target
-            docker push $target
-            if ($LASTEXITCODE) { throw "docker push $target failed" }
+            Invoke-Docker "docker push $target" push $target
           }
 
   images-publish:
