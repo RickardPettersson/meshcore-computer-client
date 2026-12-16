@@ -1,6 +1,6 @@
 # Plan: SQLite or MySQL, chosen in the settings (Phase 12)
 
-*Written 2026-12-12 · Status: agreed (§8; question 4 open until D-08), D-01 to D-07 and D-09 done, D-08 left to the owner · Order: route map (10) → radio bridge (11) → **database (12)** →
+*Written 2026-12-12 · Status: agreed (§8), D-01 to D-09 done (D-08 by the owner, 2026-12-16), D-10 later · Order: route map (10) → radio bridge (11) → **database (12)** →
 Kubernetes (13)*
 
 **Goal:** the API stores its data in **SQLite** (the default, as today) or **MySQL**, chosen in `appsettings.json`.
@@ -160,7 +160,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 | D-05 ✅ (`be60cd1`) | `migrate-database`: both directions, empty-target check, batches with IDs, `AUTO_INCREMENT`, verification, `--dry-run`, `--force`, `--switch` | The migration tests pass; a round trip SQLite → MySQL → SQLite is identical |
 | D-06 ✅ (`f657042`) | `--self-check` checks the configured database; the Admin's Device page shows "Database: MySQL 8.4 at db" or "SQLite (file)" | Visible in the simulator; the self-check fails clearly without the database |
 | D-07 ✅ (`f9738e6`) | Services: `configure-services.sh migrate-database`, Windows `-MigrateDatabase`; the password handed to the service account to encrypt | Install test in CI: the Linux service moved to the MySQL container and back |
-| D-08 (the owner, by hand) | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
+| D-08 ✅ (the owner, by hand, 2026-12-16) | Hands-on: a copy of the owner's data moved to a local MySQL, the API run against it with the Heltec | Counts and checksums match; messages arrive and are stored in MySQL |
 | D-09 ✅ (`8681eb9`) | Docs: `DATABASE.md`, SETUP settings, PLAN §2 and §7, STATUS | — |
 | D-10 *(later)* | SQL Server: `MeshCore.Data.SqlServer`, `IDENTITY_INSERT` in the copy, `uint` mapped to `bigint` | Same tests as D-04 against SQL Server |
 
@@ -179,7 +179,7 @@ Exit codes as for `import-1x`: 0 copied and checked, 1 failed, 2 wrong use, 5 th
 2. **MariaDB** isn't supported in this phase (Oracle's provider doesn't support it). It can come later with Pomelo.
 3. **Users and encryption keys stay files** in this phase. Moving them into the database is decided in the Kubernetes
    plan (Phase 13).
-4. **Open until D-08: a MySQL server for the hands-on test.** This PC has neither Docker nor MySQL today (checked
+4. **A MySQL server for the hands-on test** (answered by D-08: the owner's own remote MySQL 8.0). This PC has neither Docker nor MySQL today (checked
    2026-12-12; WSL is installed). Options: install MySQL 8.4 for Windows, run it in WSL, or use another server on the
    network. CI covers everything else with its MySQL container.
 
@@ -346,3 +346,13 @@ skipped for now (decided 2026-12-14). Question 4 (which MySQL server) stays open
 **Released in v2.3.0** (2026-12-14, release run #26, tag on `ce732fd`, CI #130 green in every job): D-01 to D-07 and
 D-09, with R-12. All 7 packages with checksums; the release text is `docs/release-notes/v2.3.0.md`.
 
+**D-08** (2026-12-16, by the owner on their own install, with the steps from `docs/DATABASE.md`): their 2.4.0 install
+(SQLite, started with `start-platform.ps1`) moved to a remote MySQL 8.0, reached over the internet.
+- `migrate-database --to MySql --switch` copied 8,186 rows and checked every table. The API started on
+  `MySQL 8.0.40 (…), up to date`, and the Device page shows MySQL. The API runs on it with the owner's Heltec as
+  usual; messages arriving in MySQL over time wasn't checked separately.
+- Found on the way:
+  - With the server's port closed, `migrate-database` said only "The operation was canceled": Oracle's
+    library throws that on a connect timeout. It should say it couldn't reach the server, and what to check.
+  - The first copy ran without `--switch`, so the API stayed on SQLite. Copying again with `--force --switch` fixed it,
+    including what had arrived since. The command could warn more plainly that the API still uses the old database.
