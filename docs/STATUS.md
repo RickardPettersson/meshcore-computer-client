@@ -1,6 +1,6 @@
 # Project Status
 
-*Last updated: 2026-12-15 · **v2.4.0** runs in Kubernetes with Argo CD (Phase 13), with container images on ghcr.io, and keeps the users and sign-in keys in the database. The app is two programs, an API and a website, and an optional radio bridge.*
+*Last updated: 2026-12-16 · **v2.4.1** says why MySQL can't be reached and when a copy didn't switch. **v2.4.0** runs in Kubernetes with Argo CD (Phase 13), with container images on ghcr.io, and keeps the users and sign-in keys in the database. The app is two programs, an API and a website, and an optional radio bridge.*
 
 This page shows how far the project has come: what works today, what has been tested on real hardware,
 and what's next. The full design is in [PLAN.md](PLAN.md), and the protocol reference is in [PROTOCOL.md](PROTOCOL.md).
@@ -19,7 +19,7 @@ Phase 8  Polish + packaging          ██████████  done
 Phase 9  Split: API + website        ██████████  done (v2.0.0 released)
 Phase 10 Route map                   ██████████  done (v2.1.0); R-09 in v2.2.2, R-12 in v2.3.0
 Phase 11 Radio bridge                █████████░  v2.2.1 released; B-10 first run done, the owner's own setup left
-Phase 12 Database: SQLite or MySQL   █████████░  released in v2.3.0; D-08 done by the owner; D-10 later
+Phase 12 Database: SQLite or MySQL   █████████░  released in v2.3.0; D-08 done by the owner (fixes in v2.4.1); D-10 later
 Phase 13 Kubernetes                  █████████░  released in v2.4.0; K-10 by the owner
 ```
 

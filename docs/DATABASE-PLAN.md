@@ -356,3 +356,6 @@ D-09, with R-12. All 7 packages with checksums; the release text is `docs/releas
     library throws that on a connect timeout. It should say it couldn't reach the server, and what to check.
   - The first copy ran without `--switch`, so the API stayed on SQLite. Copying again with `--force --switch` fixed it,
     including what had arrived since. The command could warn more plainly that the API still uses the old database.
+- Both fixed in v2.4.1 (2026-12-16): "no connection to <server>:<port>" with what to check (in `migrate-database`,
+  the log and `--self-check`), and a "Not switched" ending that says which database the API still uses and how to
+  switch. Two rows added to the problems table in `docs/DATABASE.md`.
