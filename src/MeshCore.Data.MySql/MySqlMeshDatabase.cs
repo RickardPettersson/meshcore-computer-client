@@ -120,6 +120,26 @@ public sealed class MySqlMeshDatabase : IMeshDatabase
         }
     }
 
+    /// <summary>
+    /// Oracle's provider reports every failed connect, refused or timed out, as "Unable to connect to any of the
+    /// specified MySQL hosts" with "The operation was canceled" inside: so that case is spelled out, with what to check.
+    /// </summary>
+    public string Explain(Exception exception, string connectionString)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var chain = DatabaseErrors.Chain(exception).ToList();
+        var mysql = chain.OfType<MySqlException>().FirstOrDefault();
+        if (mysql is not null && chain.Any(e => e is OperationCanceledException or TimeoutException or System.Net.Sockets.SocketException))
+        {
+            var parsed = new MySqlConnectionStringBuilder(connectionString);
+            return $"no connection to {parsed.Server}:{parsed.Port}: nothing answered there, or the connection was refused. "
+                + $"Check that MySQL runs on that computer, that no firewall (on the server, or one in front of it) blocks "
+                + $"TCP port {parsed.Port} from this computer, and that MySQL listens on the network, not only on 127.0.0.1 "
+                + "(its bind-address).";
+        }
+        return DatabaseErrors.Reason(mysql ?? exception);
+    }
+
     /// <summary>The connection string with the password added, for connecting only: never log or store it.</summary>
     public static string WithPassword(string connectionString, string? password)
     {

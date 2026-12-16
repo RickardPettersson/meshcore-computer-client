@@ -55,6 +55,32 @@ public interface IMeshDatabase
 
     /// <summary>After a copy with explicit IDs: new rows must get IDs past the highest copied one.</summary>
     Task SetNextIdsAsync(MeshDbContext db, IReadOnlyDictionary<string, long> highestIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Why using this database failed, for people: the provider's message with its cause, or (where the provider's own
+    /// message says nothing useful, as MySQL's on a failed connect) what went wrong and what to check.
+    /// </summary>
+    string Explain(Exception exception, string connectionString) => DatabaseErrors.Reason(exception);
+}
+
+public static class DatabaseErrors
+{
+    /// <summary>The exception's message, with its innermost cause when that's another one.</summary>
+    public static string Reason(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        var inner = exception.GetBaseException();
+        return ReferenceEquals(inner, exception) || inner.Message == exception.Message ? exception.Message : $"{exception.Message} ({inner.Message})";
+    }
+
+    /// <summary>The exception and its inner ones, outermost first.</summary>
+    public static IEnumerable<Exception> Chain(Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            yield return e;
+        }
+    }
 }
 
 /// <summary>
@@ -69,6 +95,9 @@ public interface IMeshDatabase
 public sealed record DatabaseSettings(DatabaseProvider Provider, string ConnectionString, string? Password, IMeshDatabase Database)
 {
     public const string SectionName = "Database";
+
+    /// <summary>Why using this database failed, for people (<see cref="IMeshDatabase.Explain"/>).</summary>
+    public string Explain(Exception exception) => Database.Explain(exception, ConnectionString);
 
     public const string ProviderKey = "Database:Provider";
 

@@ -83,7 +83,8 @@ On Linux and macOS it's `./MeshCore.Api` with the same options. Type the passwor
 here, so make sure nobody looks over your shoulder (or pipe it in from a password manager).
 
 `--switch` points the API's `appsettings.json` at the copy, with the password encrypted with this account's keys. Then
-start the programs as usual. Without `--switch` it prints the three settings to set yourself.
+start the programs as usual. Without `--switch` the API keeps using the old database (it says "Not switched" and prints
+the three settings to set yourself).
 
 ### The Linux service (.deb or .tar.gz)
 
@@ -211,6 +212,8 @@ Two ways:
 | What you see | What to do |
 |---|---|
 | The log says "Can't reach the database, MySQL (…)", the REST API answers 503, `/healthz` shows `"database":"Unavailable"` | MySQL is down, or the address, user or password is wrong, or the user may not connect from this computer (`'meshcore'@'<address>'`). The log line has MySQL's own reason; the API keeps trying. |
+| "no connection to <server>:3306: nothing answered there, or the connection was refused" (the log, `migrate-database` or the self-check) | The API never reached MySQL. Check that MySQL runs there; that no firewall blocks TCP port 3306 from the API's computer (the server's own, and one in front of it, such as a hosting provider's); and that MySQL listens on the network, not only on `127.0.0.1` (`bind-address`). On Windows, `Test-NetConnection <server> -Port 3306` must say `TcpTestSucceeded : True`. |
+| After a copy, the Device page still shows SQLite | The copy ran without `--switch`, so the API's settings weren't changed (the copy's last lines say "Not switched"). Stop the API and copy again with `--force --switch`: that also brings what arrived since. |
 | "Database:ConnectionString has a password in it" | Take `Password=…` out of the connection string and put it in `Database:Password`. |
 | "Can't decrypt Database:Password" | It was encrypted by another account or computer. Set it again as plain text (or move again with `--switch`); it's encrypted on the next start. |
 | "Database:Password is unencrypted in …, and it couldn't be encrypted there" (Linux service) | The service can't write its settings. Run the move with `configure-services.sh migrate-database` instead. |

@@ -157,6 +157,7 @@ public static class MigrateDatabaseCommand
 
         await output.WriteLineAsync($"From: {source.Describe()}");
         await output.WriteLineAsync($"To:   {target.Describe()}");
+        var at = source; // the side a failure is explained for: the source until the target is first opened
         try
         {
             await using var sourceEnd = await source.Database.OpenForCopyAsync(source, asSource: true, cancellationToken);
@@ -165,6 +166,7 @@ public static class MigrateDatabaseCommand
             await output.WriteLineAsync("Source: " + string.Join(", ", before.Select(t => $"{t.Table} {t.Rows:N0}")));
 
             var empty = false;
+            at = target;
             await using (var probe = await target.Database.OpenForCopyAsync(target, asSource: false, cancellationToken))
             {
                 empty = await DatabaseCopy.TargetIsEmptyAsync(probe, cancellationToken);
@@ -226,7 +228,7 @@ public static class MigrateDatabaseCommand
         }
         catch (Exception ex) when (ex is DatabaseCopyException or System.Data.Common.DbException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            await error.WriteLineAsync($"MeshCore.Api migrate-database: {Reason(ex)}");
+            await error.WriteLineAsync($"MeshCore.Api migrate-database: {(ex is DatabaseCopyException ? ex.Message : at.Explain(ex))}");
             return Failed;
         }
 
@@ -248,8 +250,12 @@ public static class MigrateDatabaseCommand
         }
         else
         {
+            // Easy to miss (D-08): without --switch the API carries on with the old database, and what arrives goes there.
             await output.WriteLineAsync($"""
-                To use it, set these in {settingsFile} (or start this again with --switch), then start the API:
+
+                Not switched: the API's settings weren't changed, so it still uses {(from is null ? source.Describe() : "the database set there")}.
+                To use the copy, either copy again with --force --switch (which also brings what has arrived since), or set
+                these in {settingsFile} and start the API:
                   {DatabaseSettings.ProviderKey} = {target.Provider}
                   {DatabaseSettings.ConnectionStringKey} = {target.ConnectionString}
                 """);
@@ -283,7 +289,5 @@ public static class MigrateDatabaseCommand
         (await input.ReadLineAsync())?.TrimEnd('\r', '\n') is { Length: > 0 } line ? line : throw new WrongUseException($"{option}: no password on standard input.");
 
     /// <summary>The innermost message: the driver's own words. Never a connection string.</summary>
-    private static string Reason(Exception ex) => ex is DatabaseCopyException ? ex.Message : ex.GetBaseException().Message;
-
     private sealed class WrongUseException(string message) : Exception(message);
 }

@@ -107,6 +107,9 @@ public sealed class MigrateDatabaseTests : IDisposable
         Assert.Contains("Users: 2 / 2", output, StringComparison.Ordinal);
         Assert.Contains("Checked: every table has the same rows", output, StringComparison.Ordinal);
         Assert.Contains("Database:Provider = " + target.Settings.Provider, output, StringComparison.Ordinal);
+        // Without --switch, said plainly: the API carries on with its old database (D-08).
+        Assert.Contains("Not switched: the API's settings weren't changed, so it still uses the database set there.", output, StringComparison.Ordinal);
+        Assert.Contains("--force --switch", output, StringComparison.Ordinal);
         Assert.Equal(await SummarizeAsync(source), await SummarizeAsync(target.Settings));
         Assert.Equal(sourceBytes, await File.ReadAllBytesAsync(SourceFile)); // the source is never changed
     }
@@ -297,6 +300,21 @@ public sealed class MigrateDatabaseTests : IDisposable
 
         Assert.Equal(MigrateDatabaseCommand.WrongUse, exit);
         Assert.DoesNotContain("secret-in-string", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_mysql_that_cant_be_reached_is_explained()
+    {
+        // Nothing listens on port 1 of this computer. Oracle's provider says only "The operation was canceled" (D-08).
+        await MakeSourceAsync();
+
+        var (exit, _, error) = await RunAsync("pw\n", interactive: false,
+            "--to", "MySql", "--connection", "Server=127.0.0.1;Port=1;Database=d;User=u;Connection Timeout=5", "--password-stdin");
+
+        Assert.Equal(MigrateDatabaseCommand.Failed, exit);
+        Assert.Contains("migrate-database: no connection to 127.0.0.1:1: nothing answered there, or the connection was refused.", error, StringComparison.Ordinal);
+        Assert.Contains("TCP port 1", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("canceled", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

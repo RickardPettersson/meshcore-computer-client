@@ -84,7 +84,7 @@ internal static class SelfCheck
         }
         catch (Exception ex) when (ex is not CheckFailed)
         {
-            throw new CheckFailed($"can't reach {settings.Describe()}: {ex.GetBaseException().Message}");
+            throw new CheckFailed($"can't reach {settings.Describe()}: {settings.Explain(ex)}");
         }
         return report.TooNew ? throw new CheckFailed(report.ToString()) : report.ToString();
     }

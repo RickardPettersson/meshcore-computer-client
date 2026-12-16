@@ -86,7 +86,7 @@ public static partial class DatabaseStartup
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            var reason = Reason(ex);
+            var reason = settings.Explain(ex);
             state.SetUnavailable(reason);
             if (attempt == 1)
             {
@@ -114,16 +114,6 @@ public static partial class DatabaseStartup
     }
 
     /// <summary>The innermost message: the driver's own words ("unable to open database file").</summary>
-    private static string Reason(Exception ex)
-    {
-        var inner = ex;
-        while (inner.InnerException is not null)
-        {
-            inner = inner.InnerException;
-        }
-        return inner == ex ? ex.Message : $"{ex.Message} ({inner.Message})";
-    }
-
     [LoggerMessage(Level = LogLevel.Information, Message = "Database: {Database}, up to date")]
     private static partial void LogReady(ILogger logger, string database);
 

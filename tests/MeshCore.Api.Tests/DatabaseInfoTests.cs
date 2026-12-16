@@ -118,7 +118,9 @@ public sealed class DatabaseInfoTests : IDisposable
             "--Database:ConnectionString=Server=127.0.0.1;Port=1;Database=meshcore;User=meshcore;Connect Timeout=5");
 
         Assert.Equal(1, exit);
-        Assert.Contains("Database: FAILED: can't reach MySQL (127.0.0.1:1, database meshcore, user meshcore): ", output, StringComparison.Ordinal);
+        Assert.Contains("Database: FAILED: can't reach MySQL (127.0.0.1:1, database meshcore, user meshcore): no connection to 127.0.0.1:1: ", output, StringComparison.Ordinal);
+        Assert.Contains("firewall", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("canceled", output, StringComparison.OrdinalIgnoreCase); // Oracle's own words, which say nothing
         Assert.Contains("SQLite: version", output, StringComparison.Ordinal); // the other checks still ran
     }
 
