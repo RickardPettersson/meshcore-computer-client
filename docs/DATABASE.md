@@ -179,12 +179,15 @@ In the API's settings (`appsettings.json`, or `appsettings.Local.json` with the 
 - **If MySQL goes away while the API runs** (the server restarts, the network or a firewall drops the connection), the
   API keeps running. The log says "Lost the database, MySQL (…)", and the API tries again every minute for 15 minutes,
   then every 5 minutes, until MySQL answers ("The database is back … after 12 min"). Meanwhile the REST API answers
-  503 (the website can't show or send anything), and the API lets the radio go: the radio keeps the messages it
-  receives queued, and they're fetched and stored once the database is back. Nothing needs restarting.
-- **No incoming message is lost.** Messages are taken off the radio only while the database is available, one at a
-  time, each stored before the next. If the database goes away just as one has been taken (before the API has noticed),
-  that one is written to the `unsaved-messages` folder in the API's data folder and stored first when the database is
-  back, also after a restart. Delivery ticks for your own messages that arrive during an outage aren't recorded.
+  503 (the website can't show or send anything). The API stays connected to the radio but takes no messages off it:
+  the radio keeps the messages it receives queued, and they're fetched and stored once the database is back, along
+  with any changes to contacts and channels. Nothing needs restarting.
+- **No incoming message or delivery tick is lost.** Messages are taken off the radio only while the database is
+  available, one at a time, each stored before the next. If the database goes away just as one has been taken (before
+  the API has noticed), that one is written to the `unsaved-messages` folder in the API's data folder and stored first
+  when the database is back, also after a restart. Delivery ticks (✓✓) for messages you sent before the outage are kept
+  the same way, since the radio sends them only once, and recorded when the database is back. Not kept: the route map
+  of messages that arrive during an outage.
 
 ## Back up
 

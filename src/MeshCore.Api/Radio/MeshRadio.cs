@@ -24,8 +24,8 @@ public sealed class MessageEventArgs(MessageEntity message, bool isNew, bool has
 /// managed by <see cref="RadioConnectionService"/>, which attaches and detaches clients.
 /// </summary>
 /// <param name="routes">Links heard packets to messages for the route map; null leaves routes out (some tests).</param>
-/// <param name="database">While it isn't available, no messages are popped off the radio.</param>
-/// <param name="unsaved">Where a popped message the database refused is kept until it can be stored.</param>
+/// <param name="database">While it isn't available, no messages are popped off the radio, and delivery ticks are kept.</param>
+/// <param name="unsaved">Where a popped message or a delivery tick the database refused is kept until it can be stored.</param>
 public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger, RouteMatcher? routes = null, AdvertListener? adverts = null,
     MeshCore.Data.DatabaseState? database = null, UnsavedMessages? unsaved = null) : IDisposable
 {
@@ -138,7 +138,7 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
     // ---- Syncing ------------------------------------------------------------
 
-    /// <summary>Messages popped off the radio that couldn't be stored or written to disk either: kept here instead.</summary>
+    /// <summary>Messages popped off the radio and delivery ticks that couldn't be stored or written to disk either.</summary>
     private readonly System.Collections.Concurrent.ConcurrentQueue<MeshFrame> _keptInMemory = new();
 
     /// <summary>
@@ -148,6 +148,11 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
     public async Task<int> SyncMessagesAsync(CancellationToken cancellationToken = default)
     {
         var client = RequireClient();
+        if (database is { IsReady: false })
+        {
+            LogLeftOnRadio();
+            return 0;
+        }
         await _syncLock.WaitAsync(cancellationToken);
         try
         {
@@ -190,7 +195,9 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         }
     }
 
-    /// <summary>How many messages are kept from a database outage, waiting to be stored (on disk and in memory).</summary>
+    /// <summary>
+    /// How many messages and delivery ticks are kept from a database outage, waiting to be stored (on disk and in memory).
+    /// </summary>
     public int KeptCount => _keptInMemory.Count + (unsaved?.Read().Count ?? 0);
 
     private void Keep(MeshFrame frame, byte[] bytes, Exception error)
@@ -208,39 +215,119 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         LogKeptInMemory(error.Message);
     }
 
+    /// <summary>
+    /// A delivery tick the database can't take now: kept like a message, as the radio sent it, and recorded once the
+    /// database is back. The radio doesn't send it again.
+    /// </summary>
+    private void Keep(SendConfirmedPush ack, string error)
+    {
+        var bytes = new byte[9];
+        bytes[0] = (byte)PushCode.SendConfirmed;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(1), ack.AckCode);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(5), (uint)ack.RoundTrip.TotalMilliseconds);
+        if (unsaved is not null && unsaved.TryKeep(bytes))
+        {
+            LogTickKeptOnDisk(unsaved.Folder, error);
+            return;
+        }
+        _keptInMemory.Enqueue(ack);
+        LogTickKeptInMemory(error);
+    }
+
+    private async Task DeliveredAsync(SendConfirmedPush ack)
+    {
+        if (database is { IsReady: false })
+        {
+            Keep(ack, "the database isn't available");
+            return;
+        }
+        MessageEntity? row;
+        try
+        {
+            row = await store.MarkDeliveredAsync(ack);
+        }
+#pragma warning disable CA1031 // Whatever the database threw, the tick is kept and recorded later.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Keep(ack, ex.Message);
+            return;
+        }
+        if (row is not null)
+        {
+            Raise(row, isNew: false);
+        }
+    }
+
     /// <summary>Stores what was kept during an outage, oldest first. Throws (keeping the rest) if the database refuses.</summary>
     private async Task<int> StoreKeptAsync(CancellationToken cancellationToken)
     {
-        var count = 0;
+        var (messages, ticks) = (0, 0);
         if (unsaved is not null)
         {
             foreach (var (file, bytes) in unsaved.Read())
             {
                 var frame = MeshCore.Protocol.FrameParser.Parse(bytes);
-                var row = Stored(await store.SaveIncomingAsync(frame, cancellationToken), frame);
+                var stored = await StoreKeptAsync(frame, cancellationToken);
                 UnsavedMessages.Remove(file);
-                if (row is not null)
-                {
-                    count++;
-                    Raise(row, isNew: true, hasRoute: false);
-                }
+                Count(frame, stored);
             }
         }
         while (_keptInMemory.TryPeek(out var frame))
         {
-            var row = Stored(await store.SaveIncomingAsync(frame, cancellationToken), frame);
+            var stored = await StoreKeptAsync(frame, cancellationToken);
             _keptInMemory.TryDequeue(out _);
-            if (row is not null)
+            Count(frame, stored);
+        }
+        if (messages + ticks > 0)
+        {
+            LogKeptStored(messages, ticks);
+        }
+        return messages;
+
+        void Count(MeshFrame frame, bool stored)
+        {
+            if (stored && frame is SendConfirmedPush)
             {
-                count++;
-                Raise(row, isNew: true, hasRoute: false);
+                ticks++;
+            }
+            else if (stored)
+            {
+                messages++;
             }
         }
-        if (count > 0)
+    }
+
+    /// <summary>One kept message or delivery tick. True when it changed something (a tick may match no message).</summary>
+    private async Task<bool> StoreKeptAsync(MeshFrame frame, CancellationToken cancellationToken)
+    {
+        if (frame is SendConfirmedPush ack)
         {
-            LogKeptStored(count);
+            if (await store.MarkDeliveredAsync(ack, cancellationToken) is not { } delivered)
+            {
+                return false;
+            }
+            Raise(delivered, isNew: false);
+            return true;
         }
-        return count;
+        if (Stored(await store.SaveIncomingAsync(frame, cancellationToken), frame) is not { } row)
+        {
+            return false;
+        }
+        Raise(row, isNew: true, hasRoute: false);
+        return true;
+    }
+
+    /// <summary>
+    /// The database is back after an outage the radio stayed connected through: reads the contacts and channels again
+    /// (adverts heard meanwhile weren't stored), records the kept delivery ticks and fetches what the radio kept.
+    /// </summary>
+    internal async Task CatchUpAsync(CancellationToken cancellationToken)
+    {
+        await RefreshContactsAsync(cancellationToken);
+        await RefreshChannelsAsync(cancellationToken);
+        await SyncMessagesAsync(cancellationToken);
+        await ExpireAcksAsync(cancellationToken);
     }
 
     private MessageEntity? Stored(MessageEntity? saved, MeshFrame frame)
@@ -380,6 +467,15 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
     private async Task HandlePushAsync(MeshFrame frame)
     {
+        if (database is { IsReady: false } && frame is not SendConfirmedPush)
+        {
+            // Nothing to store it in. Messages stay on the radio; contacts and channels are read again when it's back.
+            if (frame is MessagesWaitingPush)
+            {
+                LogLeftOnRadio();
+            }
+            return;
+        }
         try
         {
             switch (frame)
@@ -407,10 +503,7 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
                     await SyncMessagesAsync();
                     break;
                 case SendConfirmedPush ack:
-                    if (await store.MarkDeliveredAsync(ack) is { } row)
-                    {
-                        Raise(row, isNew: false);
-                    }
+                    await DeliveredAsync(ack);
                     break;
                 case AdvertPush advert:
                     await UpdateFromAdvertAsync(advert.PublicKey);
@@ -519,8 +612,14 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
     [LoggerMessage(Level = LogLevel.Warning, Message = "A message from the radio couldn't be stored ({Error}) nor written to disk; kept in memory until the database is back")]
     private partial void LogKeptInMemory(string error);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} message(s) kept during a database outage stored")]
-    private partial void LogKeptStored(int count);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A delivery tick couldn't be stored ({Error}); kept in {Folder} until the database is back")]
+    private partial void LogTickKeptOnDisk(string folder, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A delivery tick couldn't be stored ({Error}) nor written to disk; kept in memory until the database is back")]
+    private partial void LogTickKeptInMemory(string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Kept during a database outage, stored now: {Messages} message(s), {Ticks} delivery tick(s)")]
+    private partial void LogKeptStored(int messages, int ticks);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The database isn't available: messages are left on the radio until it is")]
     private partial void LogLeftOnRadio();

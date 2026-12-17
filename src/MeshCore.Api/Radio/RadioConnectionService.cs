@@ -9,8 +9,9 @@ namespace MeshCore.Api.Radio;
 
 /// <summary>
 /// Keeps the app connected to the radio: connects, hands the client to <see cref="MeshRadio"/>,
-/// polls as a safety net, and reconnects with backoff when the link drops. Without a database it lets the radio go and
-/// waits: messages are popped off the radio only to be stored, so they stay queued there until the database is back.
+/// polls as a safety net, and reconnects with backoff when the link drops. It connects only once the database is there.
+/// If the database goes away later, it stays connected but takes no messages off the radio: they stay queued there until
+/// the database is back. Staying connected keeps the delivery ticks that arrive meanwhile (the radio doesn't keep those).
 /// </summary>
 public sealed partial class RadioConnectionService(
     MeshRadio radio,
@@ -140,33 +141,50 @@ public sealed partial class RadioConnectionService(
             connectedAt = time.GetUtcNow();
             await radio.AttachAsync(client, description, connectedAt, stoppingToken);
 
-            // Stay here until the link drops or the database goes, polling now and then in case a push was missed.
+            // Stay here until the link drops, polling now and then in case a push was missed. If the database goes,
+            // stay connected without storing anything, and catch up once it's back.
             using var poll = new PeriodicTimer(_options.PollInterval, time);
             var tick = poll.WaitForNextTickAsync(stoppingToken).AsTask();
-            var databaseLost = database?.WhenLostAsync(stoppingToken) ?? Task.Delay(Timeout.Infinite, stoppingToken);
+            var databaseChanged = database?.WhenLostAsync(stoppingToken) ?? Task.Delay(Timeout.Infinite, stoppingToken);
+            var holding = false;
             while (true)
             {
-                var done = await Task.WhenAny(lost.Task, tick, databaseLost);
+                var done = await Task.WhenAny(lost.Task, tick, databaseChanged);
                 if (done == lost.Task)
                 {
                     var error = await lost.Task;
                     return Classify(error, connectedAt);
                 }
-                if (done == databaseLost)
+                if (done == databaseChanged)
                 {
                     stoppingToken.ThrowIfCancellationRequested();
-                    if (database is { IsReady: false })
+                    var ready = database!.IsReady;
+                    if (!ready && !holding)
                     {
-                        LogLettingGo(description);
-                        return new Outcome(true, false, WaitingForDatabase, DatabaseLost: true);
+                        LogHoldingOn(description);
                     }
-                    databaseLost = database!.WhenLostAsync(stoppingToken); // lost and back already: watch for the next time
+                    if (ready)
+                    {
+                        if (holding)
+                        {
+                            LogCatchingUp(description);
+                        }
+                        await StoreAsync(() => radio.CatchUpAsync(stoppingToken), description);
+                    }
+                    holding = !ready;
+                    databaseChanged = ready ? database.WhenLostAsync(stoppingToken) : database.WhenReadyAsync(stoppingToken);
                     continue;
                 }
 
                 await tick; // Throws when stopping.
-                await radio.ExpireAcksAsync(stoppingToken);
-                await radio.SyncMessagesAsync(stoppingToken);
+                if (database is not { IsReady: false })
+                {
+                    await StoreAsync(async () =>
+                    {
+                        await radio.ExpireAcksAsync(stoppingToken);
+                        await radio.SyncMessagesAsync(stoppingToken);
+                    }, description);
+                }
                 tick = poll.WaitForNextTickAsync(stoppingToken).AsTask();
             }
         }
@@ -201,6 +219,34 @@ public sealed partial class RadioConnectionService(
         }
     }
 
+    /// <summary>
+    /// Runs work that stores what the radio sent. A database failure doesn't drop the radio: the database watch decides
+    /// whether the database is gone, and until it's back nothing more is taken off the radio.
+    /// </summary>
+    private async Task StoreAsync(Func<Task> work, string description)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception ex) when (IsDatabaseError(ex) || (database is { IsReady: false } && ex is not (OperationCanceledException or MeshCoreException)))
+        {
+            LogStoreFailed(description, ex.Message);
+        }
+    }
+
+    private static bool IsDatabaseError(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is System.Data.Common.DbException)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Outcome Classify(Exception? error, DateTimeOffset connectedAt)
     {
         var stable = time.GetUtcNow() - connectedAt >= _options.StableConnection;
@@ -216,8 +262,14 @@ public sealed partial class RadioConnectionService(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: waiting for the database before connecting; the radio keeps its messages until then")]
     private partial void LogWaitingForDatabase(string endpoint);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: the database was lost, so the radio is let go until it's back")]
-    private partial void LogLettingGo(string endpoint);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: the database was lost; staying connected, but no messages are taken off the radio until it's back (delivery ticks are kept)")]
+    private partial void LogHoldingOn(string endpoint);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Radio on {Endpoint}: the database is back; storing what was kept and fetching what the radio queued")]
+    private partial void LogCatchingUp(string endpoint);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: couldn't store what the radio sent ({Error}); tried again later")]
+    private partial void LogStoreFailed(string endpoint, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: couldn't store what the radio sent, the database is gone ({Error})")]
     private partial void LogDatabaseFailed(string endpoint, string error);

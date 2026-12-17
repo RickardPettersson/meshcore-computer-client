@@ -14,7 +14,8 @@ namespace MeshCore.Api.Tests;
 
 /// <summary>
 /// A database that goes away while the API runs (the owner's remote MySQL, 2026-12-17): the API keeps running, answers
-/// 503, lets the radio go, and tries again every minute for 15 minutes, then every 5 minutes, until it's back. Here the
+/// 503, takes nothing off the radio but keeps the delivery ticks it sends, and tries again every minute for 15 minutes,
+/// then every 5 minutes, until it's back. Here the
 /// "outage" is a SQLite file whose folder is moved away and back (no pooling, so nothing keeps the file open).
 /// </summary>
 public sealed class DatabaseOutageTests : IAsyncDisposable
@@ -68,6 +69,23 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
     private void GoAway() => Directory.Move(_folder, Away);
 
     private void ComeBack() => Directory.Move(Away, _folder);
+
+    /// <summary>A direct message sent before the outage, waiting for the tick with this ACK code.</summary>
+    private async Task<long> SentAsync(uint ack)
+    {
+        var row = await Store.SaveOutgoingAsync(MessageKind.Direct, "0a0b0c0d0e0f", null, "me", "are you there?", "user-1");
+        await Store.MarkSentAsync(row.Id, new MeshCore.Protocol.Frames.MessageSent(false, ack, TimeSpan.FromSeconds(30)));
+        return row.Id;
+    }
+
+    /// <summary>The radio's delivery tick: the ACK code and the round trip, 2.4 s.</summary>
+    private static byte[] Tick(uint ack) =>
+        [0x82, (byte)ack, (byte)(ack >> 8), (byte)(ack >> 16), (byte)(ack >> 24), 0x60, 0x09, 0, 0];
+
+    private MessageEntity Message(long id) => Store.GetMessageAsync(id).GetAwaiter().GetResult()!;
+
+    private IReadOnlyList<MessageEntity> Incoming() =>
+        [.. Store.GetMessagesAsync().GetAwaiter().GetResult().Where(m => m.Direction == MessageDirection.Incoming)];
 
     private DatabaseWatch Watch(ILogger<DatabaseWatch> log, DatabaseRetrySchedule? schedule = null) =>
         new(Store, State, Settings, TimeProvider.System, log, schedule ?? Quick);
@@ -196,17 +214,15 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task The_radio_is_let_go_while_the_database_is_lost_and_nothing_it_sent_is_lost()
+    public async Task The_radio_stays_connected_while_the_database_is_lost_and_nothing_it_sent_is_lost()
     {
         await ReadyAsync();
+        var sent = await SentAsync(0xCAFE);
         var queue = new ConcurrentQueue<byte[]>();
         var radios = new ConcurrentQueue<Client.Tests.FakeRadio>();
         Client.Tests.FakeRadio NewRadio()
         {
-            var fake = new Client.Tests.FakeRadio().WithHandshake("Base")
-                .On(0x04, [0x02, 0, 0, 0, 0], [0x04, 0, 0, 0, 0])
-                .On(0x1F, Error(2))
-                .On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
+            var fake = QueuedRadio(queue);
             radios.Enqueue(fake);
             return fake;
         }
@@ -215,7 +231,7 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
         {
             Connection = "192.168.1.212:5000",
             ReconnectDelays = [TimeSpan.FromMilliseconds(50)],
-            PollInterval = TimeSpan.FromMinutes(5),
+            PollInterval = TimeSpan.FromMilliseconds(100),
         });
         var service = new RadioConnectionService(radio, options, NullLoggerFactory.Instance, TimeProvider.System,
             NullLogger<RadioConnectionService>.Instance, database: State)
@@ -228,29 +244,68 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
         try
         {
             await WaitForAsync(() => radio.Status.State == RadioState.Connected);
+            var fake = radios.Single();
 
-            // The database goes; a message arrives. Popped off the radio, it can't be stored.
+            // The database goes; a message arrives. Popped off the radio before that's noticed, it can't be stored.
             GoAway();
             queue.Enqueue(ChannelMessage(0, "Bob: sent during the outage"));
-            radios.Last().Push([0x83]);
-
+            fake.Push([0x83]);
             await WaitForAsync(() => !State.IsReady);
-            await WaitForAsync(() => radio.Status is { State: RadioState.WaitingToRetry, LastError: { } e } && e.Contains("database", StringComparison.Ordinal));
-            var connections = radios.Count;
-            await Task.Delay(300);
-            Assert.Equal(connections, radios.Count); // no reconnecting while the database is gone
+
+            // Meanwhile: another message (left on the radio) and the tick for the message sent before.
+            queue.Enqueue(ChannelMessage(0, "Bob: left on the radio"));
+            fake.Push([0x83]);
+            fake.Push(Tick(0xCAFE));
+            await WaitForAsync(() => radio.KeptCount == 2); // the first message and the tick
+            await Task.Delay(300); // a few polls
+            Assert.Single(queue); // nothing more taken off the radio
+            Assert.Equal(RadioState.Connected, radio.Status.State); // and it stayed connected
 
             ComeBack();
-            await WaitForAsync(() => radio.Status.State == RadioState.Connected && radios.Count > connections);
-            await WaitForAsync(() => Store.GetMessagesAsync().GetAwaiter().GetResult().Count == 1);
-            var message = Assert.Single(await Store.GetMessagesAsync());
-            Assert.Equal("sent during the outage", message.Text);
+            await WaitForAsync(() => Incoming().Count == 2 && Message(sent).Status == DeliveryStatus.Delivered);
+            Assert.Equal(["left on the radio", "sent during the outage"], Incoming().Select(m => m.Text).Order());
+            Assert.Equal(2400, Message(sent).RoundTripMs);
+            Assert.Empty(queue);
+            Assert.Equal(0, radio.KeptCount);
+            Assert.Single(radios); // never reconnected
         }
         finally
         {
             await service.StopAsync(CancellationToken.None);
             await watch.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task A_delivery_tick_the_database_refused_is_kept_on_disk_through_a_restart()
+    {
+        await ReadyAsync();
+        var sent = await SentAsync(0xBEEF);
+        var queue = new ConcurrentQueue<byte[]>();
+        var fake = QueuedRadio(queue);
+        await using (var client = await ConnectedAsync(fake))
+        {
+            var radio = new MeshRadio(Store, NullLogger<MeshRadio>.Instance, database: State, unsaved: Unsaved);
+            await radio.AttachAsync(client, "fake", DateTimeOffset.UtcNow, CancellationToken.None);
+
+            // Gone, but not noticed yet: the tick arrives, and the database refuses it.
+            GoAway();
+            fake.Push(Tick(0xBEEF));
+            await WaitForAsync(() => radio.KeptCount == 1);
+            Assert.Single(Directory.GetFiles(Unsaved.Folder, "*.frame"));
+        }
+
+        // The API restarts; the database is back.
+        ComeBack();
+        Assert.Equal(DeliveryStatus.Sent, Message(sent).Status);
+        await using var again = await ConnectedAsync(QueuedRadio(queue));
+        var restarted = new MeshRadio(Store, NullLogger<MeshRadio>.Instance, database: State, unsaved: Unsaved);
+        await restarted.AttachAsync(again, "fake", DateTimeOffset.UtcNow, CancellationToken.None);
+
+        Assert.Equal(DeliveryStatus.Delivered, Message(sent).Status);
+        Assert.Equal(2400, Message(sent).RoundTripMs);
+        Assert.Empty(Directory.GetFiles(Unsaved.Folder, "*.frame"));
+        Assert.Empty(Incoming());
     }
 
     [Fact]

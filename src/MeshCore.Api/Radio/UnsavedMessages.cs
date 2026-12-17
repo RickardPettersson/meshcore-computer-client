@@ -1,9 +1,10 @@
 namespace MeshCore.Api.Radio;
 
 /// <summary>
-/// Messages taken off the radio that the database refused (it had just gone away), kept as the radio sent them in
-/// <c>unsaved-messages</c> in the data folder, one file each, until they're stored. The radio forgets a message once it
-/// has handed it over, so this is what keeps it through a database outage, and through a restart during one.
+/// Messages taken off the radio, and delivery ticks, that the database refused (it had just gone away, or is away), kept
+/// as the radio sent them in <c>unsaved-messages</c> in the data folder, one file each, until they're stored. The radio
+/// forgets a message once it has handed it over and sends a tick only once, so this is what keeps them through a database
+/// outage, and through a restart during one.
 /// </summary>
 public sealed class UnsavedMessages(string dataDirectory)
 {
