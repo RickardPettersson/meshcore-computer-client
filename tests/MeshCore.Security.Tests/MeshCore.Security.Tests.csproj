@@ -16,6 +16,12 @@
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <Using Include="MeshCore.Contracts" />
+    <!-- The bridge runs from its own build folder: in this one the build may leave out packages ASP.NET Core also has
+         (Microsoft.Extensions.Hosting), which the bridge, without ASP.NET Core, then can't load. -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BridgeFolder</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)..\..\src\MeshCore.Bridge\bin\$(Configuration)\$(TargetFramework)\</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 
 </Project>

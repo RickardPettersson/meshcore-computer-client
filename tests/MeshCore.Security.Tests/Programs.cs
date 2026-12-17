@@ -69,6 +69,21 @@ public sealed class RunningProgram : IAsyncDisposable
 
     public bool HasExited => process.HasExited;
 
+    /// <summary>
+    /// This project's output folder, except for the bridge: it runs from its own build folder, as the API and website
+    /// have ASP.NET Core and the bridge doesn't, so this folder may lack packages only the bridge brings.
+    /// </summary>
+    private static string ProgramFolder(string program)
+    {
+        if (program != "MeshCore.Bridge")
+        {
+            return AppContext.BaseDirectory;
+        }
+        var folder = typeof(RunningProgram).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a => a.Key == "BridgeFolder").Value!;
+        return Path.GetFullPath(folder.Replace('\\', Path.DirectorySeparatorChar));
+    }
+
     public int ExitCode => process.ExitCode;
 
     /// <summary>Writes <paramref name="settings"/> as the program's appsettings.json and starts it.</summary>
@@ -84,7 +99,7 @@ public sealed class RunningProgram : IAsyncDisposable
             RedirectStandardInput = true,
             UseShellExecute = false,
         };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, program + ".dll"));
+        start.ArgumentList.Add(Path.Combine(ProgramFolder(program), program + ".dll"));
         foreach (var arg in args)
         {
             start.ArgumentList.Add(arg);
