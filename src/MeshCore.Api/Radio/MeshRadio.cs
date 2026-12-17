@@ -135,6 +135,9 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
     // ---- Syncing ------------------------------------------------------------
 
+    /// <summary>A message popped off the radio whose storing failed; stored before the next one is popped.</summary>
+    private MeshFrame? _unsaved;
+
     /// <summary>Pops every queued message off the radio and stores it. Safe to call concurrently.</summary>
     public async Task<int> SyncMessagesAsync(CancellationToken cancellationToken = default)
     {
@@ -143,10 +146,21 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         try
         {
             var count = 0;
-            // One at a time: each message is stored before the next is popped, so a crash loses at most one.
-            while (await client.SyncNextMessageAsync(cancellationToken) is { } frame)
+            // One at a time: each message is stored before the next is popped, so a crash loses at most one. One the
+            // database refused (it went away) is kept here and stored first next time, so an outage loses none.
+            while ((Interlocked.Exchange(ref _unsaved, null) ?? await client.SyncNextMessageAsync(cancellationToken)) is { } frame)
             {
-                if (await store.SaveIncomingAsync(frame, cancellationToken) is { } row)
+                MessageEntity? saved;
+                try
+                {
+                    saved = await store.SaveIncomingAsync(frame, cancellationToken);
+                }
+                catch
+                {
+                    Volatile.Write(ref _unsaved, frame);
+                    throw;
+                }
+                if (saved is { } row)
                 {
                     count++;
                     LogReceived(row.Kind, row.SenderName ?? row.ContactKeyPrefix, row.Text);

@@ -9,7 +9,8 @@ namespace MeshCore.Api.Radio;
 
 /// <summary>
 /// Keeps the app connected to the radio: connects, hands the client to <see cref="MeshRadio"/>,
-/// polls as a safety net, and reconnects with backoff when the link drops.
+/// polls as a safety net, and reconnects with backoff when the link drops. Without a database it lets the radio go and
+/// waits: messages are popped off the radio only to be stored, so they stay queued there until the database is back.
 /// </summary>
 public sealed partial class RadioConnectionService(
     MeshRadio radio,
@@ -52,6 +53,19 @@ public sealed partial class RadioConnectionService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
+            if (database is { IsReady: false })
+            {
+                radio.SetStatus(new RadioStatus(RadioState.WaitingToRetry, description, LastError: WaitingForDatabase));
+                LogWaitingForDatabase(description);
+                try
+                {
+                    await database.WhenReadyAsync(stoppingToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
             radio.SetStatus(new RadioStatus(RadioState.Connecting, description));
             var outcome = await RunOnceAsync(endpoint, description, stoppingToken);
             if (stoppingToken.IsCancellationRequested)
@@ -59,6 +73,11 @@ public sealed partial class RadioConnectionService(
                 break;
             }
 
+            if (outcome.DatabaseLost)
+            {
+                failures = 0;
+                continue; // straight back to waiting for the database, then connect at once
+            }
             failures = outcome.Stable ? 0 : failures + 1;
             var (state, delay) = outcome.TakenOver
                 ? (RadioState.InUseElsewhere, _options.TakeoverBackoff)
@@ -80,7 +99,9 @@ public sealed partial class RadioConnectionService(
         radio.SetStatus(new RadioStatus(RadioState.Stopped, description));
     }
 
-    private sealed record Outcome(bool Stable, bool TakenOver, string? Error);
+    private const string WaitingForDatabase = "Waiting for the database: the radio keeps its messages until they can be stored.";
+
+    private sealed record Outcome(bool Stable, bool TakenOver, string? Error, bool DatabaseLost = false);
 
     private async Task<Outcome> RunOnceAsync(MeshCoreEndpoint? endpoint, string description, CancellationToken stoppingToken)
     {
@@ -119,16 +140,28 @@ public sealed partial class RadioConnectionService(
             connectedAt = time.GetUtcNow();
             await radio.AttachAsync(client, description, connectedAt, stoppingToken);
 
-            // Stay here until the link drops, polling now and then in case a push was missed.
+            // Stay here until the link drops or the database goes, polling now and then in case a push was missed.
             using var poll = new PeriodicTimer(_options.PollInterval, time);
             var tick = poll.WaitForNextTickAsync(stoppingToken).AsTask();
+            var databaseLost = database?.WhenLostAsync(stoppingToken) ?? Task.Delay(Timeout.Infinite, stoppingToken);
             while (true)
             {
-                var done = await Task.WhenAny(lost.Task, tick);
+                var done = await Task.WhenAny(lost.Task, tick, databaseLost);
                 if (done == lost.Task)
                 {
                     var error = await lost.Task;
                     return Classify(error, connectedAt);
+                }
+                if (done == databaseLost)
+                {
+                    stoppingToken.ThrowIfCancellationRequested();
+                    if (database is { IsReady: false })
+                    {
+                        LogLettingGo(description);
+                        return new Outcome(true, false, WaitingForDatabase, DatabaseLost: true);
+                    }
+                    databaseLost = database!.WhenLostAsync(stoppingToken); // lost and back already: watch for the next time
+                    continue;
                 }
 
                 await tick; // Throws when stopping.
@@ -144,6 +177,19 @@ public sealed partial class RadioConnectionService(
         catch (Exception ex) when (ex is MeshCoreException or IOException or SocketException or UnauthorizedAccessException or FormatException or TimeoutException)
         {
             return Classify(ex, connectedAt);
+        }
+        catch (Exception ex) when (database is { IsReady: false } && !stoppingToken.IsCancellationRequested)
+        {
+            // Storing failed because the database went away (the watch has marked it lost): wait for it.
+            LogDatabaseFailed(description, ex.Message);
+            return new Outcome(true, false, WaitingForDatabase, DatabaseLost: true);
+        }
+#pragma warning disable CA1031 // Anything else (a database error the watch is still checking, a bug) must not stop the API: retry.
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            LogUnexpected(ex, description);
+            return new Outcome(false, false, ex.Message);
         }
         finally
         {
@@ -166,6 +212,18 @@ public sealed partial class RadioConnectionService(
             : error?.Message;
         return new Outcome(stable, takenOver, message);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: waiting for the database before connecting; the radio keeps its messages until then")]
+    private partial void LogWaitingForDatabase(string endpoint);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: the database was lost, so the radio is let go until it's back")]
+    private partial void LogLettingGo(string endpoint);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Radio on {Endpoint}: couldn't store what the radio sent, the database is gone ({Error})")]
+    private partial void LogDatabaseFailed(string endpoint, string error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Radio on {Endpoint}: unexpected error; reconnecting")]
+    private partial void LogUnexpected(Exception ex, string endpoint);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Radio {State} on {Endpoint}; retrying in {Delay}. {Error}")]
     private partial void LogRetry(RadioState state, string endpoint, TimeSpan delay, string? error);

@@ -56,15 +56,29 @@ public sealed partial class BatteryLogService(
             await Task.Delay(TimeSpan.FromSeconds(15), time, stoppingToken); // let the radio connect and sync first
             while (!stoppingToken.IsCancellationRequested)
             {
-                var last = (await store.GetLatestBatteryReadingsAsync(stoppingToken)).GetValueOrDefault(BatteryReadingEntity.Self).Latest?.At;
-                var wait = last is { } l ? l + o.Interval - time.GetUtcNow() : TimeSpan.Zero;
-                if (wait > TimeSpan.Zero)
+                try
                 {
-                    // Check again at least every minute, so a manual check or a changed clock is picked up.
-                    await Task.Delay(wait < TimeSpan.FromMinutes(1) ? wait : TimeSpan.FromMinutes(1), time, stoppingToken);
-                    continue;
+                    var last = (await store.GetLatestBatteryReadingsAsync(stoppingToken)).GetValueOrDefault(BatteryReadingEntity.Self).Latest?.At;
+                    var wait = last is { } l ? l + o.Interval - time.GetUtcNow() : TimeSpan.Zero;
+                    if (wait > TimeSpan.Zero)
+                    {
+                        // Check again at least every minute, so a manual check or a changed clock is picked up.
+                        await Task.Delay(wait < TimeSpan.FromMinutes(1) ? wait : TimeSpan.FromMinutes(1), time, stoppingToken);
+                        continue;
+                    }
+                    await RunOnceAsync(stoppingToken);
                 }
-                await RunOnceAsync(stoppingToken);
+#pragma warning disable CA1031 // A failed round (the database gone, most likely) must never stop the API: try again later.
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+#pragma warning restore CA1031
+                {
+                    LogRoundFailed(ex.Message);
+                    await Task.Delay(TimeSpan.FromMinutes(1), time, stoppingToken); // gives the database watch time to notice
+                    if (database is not null)
+                    {
+                        await database.WhenReadyAsync(stoppingToken);
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -194,6 +208,9 @@ public sealed partial class BatteryLogService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Battery check done: own radio + {Devices} device(s); {Pruned} old reading(s) removed")]
     private partial void LogRound(int devices, int pruned);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Battery check failed, tried again later: {Error}")]
+    private partial void LogRoundFailed(string error);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Battery check: {Name} didn't answer ({Reason})")]
     private partial void LogNoAnswer(string name, string reason);

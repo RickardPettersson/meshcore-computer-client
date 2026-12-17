@@ -4,12 +4,13 @@ namespace MeshCore.Api.Hosting;
 
 /// <summary>
 /// Brings the database up to date on start. When it can't be reached the API still starts: it logs why, then keeps
-/// trying with a growing delay (in a cluster the database may start after the API). Until it's ready, <c>/healthz</c>
+/// trying with a growing delay (in a cluster the database may start after the API), up to once a minute, and after 15
+/// minutes every 5 minutes (<see cref="DatabaseRetrySchedule"/>). Until it's ready, <c>/healthz</c>
 /// reports <c>database: Unavailable</c>, the REST API answers 503, and the radio waits.
 /// </summary>
 public static partial class DatabaseStartup
 {
-    /// <summary>The delays between attempts; the last one repeats.</summary>
+    /// <summary>The delays between the first attempts; the last one repeats until the schedule's first period is over.</summary>
     public static readonly TimeSpan[] DefaultRetryDelays =
         [TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60)];
 
@@ -21,7 +22,7 @@ public static partial class DatabaseStartup
     /// from their old file, the token key read). If it fails, the attempt counts as failed and is tried again.</param>
     public static async Task<bool> StartAsync(
         MeshStore store, DatabaseState state, DatabaseSettings settings, ILogger logger, CancellationToken stopping, TimeSpan[]? retryDelays = null,
-        TimeProvider? time = null, Func<CancellationToken, Task>? whenUpToDate = null)
+        TimeProvider? time = null, Func<CancellationToken, Task>? whenUpToDate = null, DatabaseRetrySchedule? schedule = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(state);
@@ -29,7 +30,9 @@ public static partial class DatabaseStartup
         ArgumentNullException.ThrowIfNull(logger);
         var delays = retryDelays is { Length: > 0 } d ? d : DefaultRetryDelays;
         time ??= TimeProvider.System;
-        if (await TryAsync(store, state, settings, logger, attempt: 1, whenUpToDate, stopping).ConfigureAwait(false))
+        schedule ??= DatabaseRetrySchedule.Default;
+        var started = time.GetUtcNow();
+        if (await TryAsync(store, state, settings, logger, attempt: 1, whenUpToDate, schedule, stopping).ConfigureAwait(false))
         {
             return true;
         }
@@ -39,13 +42,14 @@ public static partial class DatabaseStartup
             {
                 try
                 {
-                    await Task.Delay(delays[Math.Min(attempt - 2, delays.Length - 1)], time, stopping).ConfigureAwait(false);
+                    var delay = time.GetUtcNow() - started >= schedule.FirstFor ? schedule.Then : delays[Math.Min(attempt - 2, delays.Length - 1)];
+                    await Task.Delay(delay, time, stopping).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
                     return;
                 }
-                if (await TryAsync(store, state, settings, logger, attempt, whenUpToDate, stopping).ConfigureAwait(false))
+                if (await TryAsync(store, state, settings, logger, attempt, whenUpToDate, schedule, stopping).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -55,7 +59,7 @@ public static partial class DatabaseStartup
     }
 
     private static async Task<bool> TryAsync(MeshStore store, DatabaseState state, DatabaseSettings settings, ILogger logger, int attempt,
-        Func<CancellationToken, Task>? whenUpToDate, CancellationToken stopping)
+        Func<CancellationToken, Task>? whenUpToDate, DatabaseRetrySchedule schedule, CancellationToken stopping)
     {
         var where = settings.Describe();
         try
@@ -90,7 +94,7 @@ public static partial class DatabaseStartup
             state.SetUnavailable(reason);
             if (attempt == 1)
             {
-                LogUnavailable(logger, where, reason);
+                LogUnavailable(logger, where, reason, schedule.Describe());
             }
             else
             {
@@ -120,8 +124,8 @@ public static partial class DatabaseStartup
     [LoggerMessage(Level = LogLevel.Information, Message = "Database: {Database} reached on attempt {Attempt}, up to date")]
     private static partial void LogReachedAfter(ILogger logger, string database, int attempt);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Can't reach the database, {Database}: {Reason}. The API keeps trying; until then it answers 503 and the radio waits.")]
-    private static partial void LogUnavailable(ILogger logger, string database, string reason);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Can't reach the database, {Database}: {Reason}. The API keeps trying, at first quickly, then {Schedule}; until then it answers 503 and the radio waits.")]
+    private static partial void LogUnavailable(ILogger logger, string database, string reason, string schedule);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Still can't reach the database, {Database} (attempt {Attempt}): {Reason}")]
     private static partial void LogStillUnavailable(ILogger logger, string database, int attempt, string reason);

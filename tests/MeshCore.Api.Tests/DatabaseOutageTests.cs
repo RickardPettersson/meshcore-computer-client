@@ -1,0 +1,287 @@
+using System.Collections.Concurrent;
+using MeshCore.Api.Hosting;
+using MeshCore.Api.Radio;
+using MeshCore.Client;
+using MeshCore.Data;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using static MeshCore.Client.Tests.FakeRadio;
+
+namespace MeshCore.Api.Tests;
+
+/// <summary>
+/// A database that goes away while the API runs (the owner's remote MySQL, 2026-12-17): the API keeps running, answers
+/// 503, lets the radio go, and tries again every minute for 15 minutes, then every 5 minutes, until it's back. Here the
+/// "outage" is a SQLite file whose folder is moved away and back (no pooling, so nothing keeps the file open).
+/// </summary>
+public sealed class DatabaseOutageTests : IAsyncDisposable
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly DatabaseRetrySchedule Quick = new(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(200));
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), $"meshcore-outage-{Guid.NewGuid():N}", "data");
+    private readonly ServiceProvider _services;
+
+    public DatabaseOutageTests()
+    {
+        Directory.CreateDirectory(_folder);
+        Settings = DatabaseSettings.Read(null, $"Data Source={Path.Combine(_folder, "meshcore.db")};Pooling=False", null, null, _folder, MeshDatabases.All);
+        _services = new ServiceCollection().AddMeshDatabase(Settings).BuildServiceProvider();
+        Store = _services.GetRequiredService<MeshStore>();
+        State = _services.GetRequiredService<DatabaseState>();
+    }
+
+    private DatabaseSettings Settings { get; }
+
+    private MeshStore Store { get; }
+
+    private DatabaseState State { get; }
+
+    private string Away => _folder + "-away";
+
+    private async Task<DatabaseState> ReadyAsync()
+    {
+        await Store.MigrateAsync();
+        State.SetReady("test");
+        return State;
+    }
+
+    private void GoAway() => Directory.Move(_folder, Away);
+
+    private void ComeBack() => Directory.Move(Away, _folder);
+
+    private DatabaseWatch Watch(ILogger<DatabaseWatch> log, DatabaseRetrySchedule? schedule = null) =>
+        new(Store, State, Settings, TimeProvider.System, log, schedule ?? Quick);
+
+    [Fact]
+    public void The_schedule_is_every_minute_for_15_minutes_then_every_5_minutes()
+    {
+        var schedule = DatabaseRetrySchedule.Default;
+
+        Assert.Equal(TimeSpan.FromMinutes(1), schedule.Next(TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromMinutes(1), schedule.Next(TimeSpan.FromMinutes(14.9)));
+        Assert.Equal(TimeSpan.FromMinutes(5), schedule.Next(TimeSpan.FromMinutes(15)));
+        Assert.Equal(TimeSpan.FromMinutes(5), schedule.Next(TimeSpan.FromHours(6)));
+        Assert.Equal("every minute for 15 minutes, then every 5 minutes", schedule.Describe());
+    }
+
+    [Fact]
+    public async Task A_lost_database_counts_as_unavailable_until_it_is_ready_again()
+    {
+        var state = new DatabaseState();
+        Assert.False(state.SetLost("not ready yet anyway"));
+        state.SetReady("8.0");
+        var lost = state.WhenLostAsync(CancellationToken.None);
+        Assert.False(lost.IsCompleted);
+
+        Assert.True(state.SetLost("gone"));
+
+        Assert.Equal(DatabaseStatus.Unavailable, state.Status);
+        Assert.Equal("gone", state.LastError);
+        await lost.WaitAsync(Wait);
+        var ready = state.WhenReadyAsync(CancellationToken.None);
+        Assert.False(ready.IsCompleted);
+        state.SetReady();
+        await ready.WaitAsync(Wait);
+        Assert.Equal("8.0", state.Version); // kept when not read again
+        Assert.False(state.WhenLostAsync(CancellationToken.None).IsCompleted); // armed for the next time
+    }
+
+    [Fact]
+    public async Task A_database_lost_while_running_is_retried_until_it_is_back()
+    {
+        await ReadyAsync();
+        var log = new ListLogger<DatabaseWatch>();
+        var watch = Watch(log);
+        await watch.StartAsync(CancellationToken.None);
+        try
+        {
+            GoAway();
+            await Assert.ThrowsAnyAsync<Exception>(() => Store.GetMessagesAsync()); // the first thing that needs it notices
+
+            await WaitForAsync(() => !State.IsReady);
+            Assert.Contains(log.Lines, l => l.Level == LogLevel.Error && l.Text.StartsWith("Lost the database, SQLite (", StringComparison.Ordinal)
+                && l.Text.Contains("keeps running", StringComparison.Ordinal) && l.Text.Contains("tries again every", StringComparison.Ordinal));
+            await WaitForAsync(() => log.Lines.Any(l => l.Level == LogLevel.Warning && l.Text.StartsWith("Still can't reach the database", StringComparison.Ordinal)));
+            Assert.Equal(DatabaseStatus.Unavailable, State.Status);
+            Assert.NotNull(State.LastError);
+
+            ComeBack();
+            await State.WhenReadyAsync(CancellationToken.None).WaitAsync(Wait);
+            Assert.Contains(log.Lines, l => l.Level == LogLevel.Information && l.Text.StartsWith("The database is back", StringComparison.Ordinal));
+            Assert.Null(State.LastError);
+            Assert.Empty(await Store.GetMessagesAsync());
+
+            // And again: the watch keeps going after the first outage.
+            GoAway();
+            await Assert.ThrowsAnyAsync<Exception>(() => Store.GetMessagesAsync());
+            await WaitForAsync(() => !State.IsReady);
+            ComeBack();
+            await State.WhenReadyAsync(CancellationToken.None).WaitAsync(Wait);
+            Assert.Equal(2, log.Lines.Count(l => l.Text.StartsWith("The database is back", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            await watch.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task A_failed_query_on_a_database_that_still_answers_isnt_an_outage()
+    {
+        await ReadyAsync();
+        var log = new ListLogger<DatabaseWatch>();
+        var watch = Watch(log);
+
+        State.ReportFailure(new InvalidOperationException("a constraint, say"));
+        await watch.CheckAsync(CancellationToken.None);
+
+        Assert.True(State.IsReady);
+        Assert.DoesNotContain(log.Lines, l => l.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task The_battery_log_survives_a_lost_database_and_carries_on()
+    {
+        await ReadyAsync();
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var radio = new MeshRadio(Store, NullLogger<MeshRadio>.Instance);
+        var log = new ListLogger<BatteryLogService>();
+        using var service = new BatteryLogService(radio, Store, Options.Create(new BatteryLogOptions()), time, log, State);
+
+        await service.StartAsync(CancellationToken.None);
+        GoAway(); // before its first round: that's where the owner's API stopped
+        // ExecuteAsync starts on its own thread: move the clock on until it has waited its 15 seconds.
+        await WaitForAsync(() =>
+        {
+            time.Advance(TimeSpan.FromSeconds(5));
+            return log.Lines.Any(l => l.Text.StartsWith("Battery check failed", StringComparison.Ordinal));
+        });
+        State.SetLost("gone"); // as the watch would
+        time.Advance(TimeSpan.FromMinutes(5));
+        await Task.Delay(100);
+        Assert.False(service.ExecuteTask!.IsCompleted); // still running, waiting for the database
+
+        ComeBack();
+        State.SetReady();
+        await WaitForAsync(() =>
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            return service.LastRun is not null;
+        });
+        await service.StopAsync(CancellationToken.None);
+
+        Assert.False(service.ExecuteTask.IsFaulted);
+        var self = (await Store.GetLatestBatteryReadingsAsync())[BatteryReadingEntity.Self];
+        Assert.Equal("not connected", self.Latest.Note);
+    }
+
+    [Fact]
+    public async Task The_radio_is_let_go_while_the_database_is_lost_and_nothing_it_sent_is_lost()
+    {
+        await ReadyAsync();
+        var queue = new ConcurrentQueue<byte[]>();
+        var radios = new ConcurrentQueue<Client.Tests.FakeRadio>();
+        Client.Tests.FakeRadio NewRadio()
+        {
+            var fake = new Client.Tests.FakeRadio().WithHandshake("Base")
+                .On(0x04, [0x02, 0, 0, 0, 0], [0x04, 0, 0, 0, 0])
+                .On(0x1F, Error(2))
+                .On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
+            radios.Enqueue(fake);
+            return fake;
+        }
+        var radio = new MeshRadio(Store, NullLogger<MeshRadio>.Instance);
+        var options = Options.Create(new RadioOptions
+        {
+            Connection = "192.168.1.212:5000",
+            ReconnectDelays = [TimeSpan.FromMilliseconds(50)],
+            PollInterval = TimeSpan.FromMinutes(5),
+        });
+        var service = new RadioConnectionService(radio, options, NullLoggerFactory.Instance, TimeProvider.System,
+            NullLogger<RadioConnectionService>.Instance, database: State)
+        {
+            TransportFactory = _ => NewRadio(),
+        };
+        var watch = Watch(new ListLogger<DatabaseWatch>());
+        await watch.StartAsync(CancellationToken.None);
+        await service.StartAsync(CancellationToken.None);
+        try
+        {
+            await WaitForAsync(() => radio.Status.State == RadioState.Connected);
+
+            // The database goes; a message arrives. Popped off the radio, it can't be stored.
+            GoAway();
+            queue.Enqueue(ChannelMessage(0, "Bob: sent during the outage"));
+            radios.Last().Push([0x83]);
+
+            await WaitForAsync(() => !State.IsReady);
+            await WaitForAsync(() => radio.Status is { State: RadioState.WaitingToRetry, LastError: { } e } && e.Contains("database", StringComparison.Ordinal));
+            var connections = radios.Count;
+            await Task.Delay(300);
+            Assert.Equal(connections, radios.Count); // no reconnecting while the database is gone
+
+            ComeBack();
+            await WaitForAsync(() => radio.Status.State == RadioState.Connected && radios.Count > connections);
+            await WaitForAsync(() => Store.GetMessagesAsync().GetAwaiter().GetResult().Count == 1);
+            var message = Assert.Single(await Store.GetMessagesAsync());
+            Assert.Equal("sent during the outage", message.Text);
+        }
+        finally
+        {
+            await service.StopAsync(CancellationToken.None);
+            await watch.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var until = DateTime.UtcNow + Wait;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < until, "Timed out waiting.");
+            await Task.Delay(20);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync();
+        var root = Path.GetDirectoryName(_folder)!;
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class ListLogger<T> : ILogger<T>
+    {
+        private readonly List<(LogLevel Level, string Text)> _lines = [];
+
+        public List<(LogLevel Level, string Text)> Lines
+        {
+            get
+            {
+                lock (_lines)
+                {
+                    return [.. _lines];
+                }
+            }
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (_lines)
+            {
+                _lines.Add((logLevel, formatter(state, exception)));
+            }
+        }
+    }
+}

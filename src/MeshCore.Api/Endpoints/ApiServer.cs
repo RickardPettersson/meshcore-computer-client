@@ -45,6 +45,7 @@ public static class ApiServer
         builder.Services.AddSingleton<AdvertListener>();
         builder.Services.AddSingleton<MeshCore.Api.RouteMap.RouteResolver>();
         builder.Services.AddSingleton<MeshCore.Api.RouteMap.RouteService>();
+        builder.Services.AddHostedService<DatabaseWatch>(); // a database lost while running: 503 and retries, never a stop
         builder.Services.AddHostedService<RouteRetentionService>();
 
         // ---- Radio --------------------------------------------------------------------

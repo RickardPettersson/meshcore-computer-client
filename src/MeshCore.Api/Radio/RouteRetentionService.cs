@@ -19,6 +19,10 @@ public sealed partial class RouteRetentionService(
             await Task.Delay(TimeSpan.FromMinutes(1), time, stoppingToken);
             while (!stoppingToken.IsCancellationRequested)
             {
+                if (database is not null)
+                {
+                    await database.WhenReadyAsync(stoppingToken); // not while the database is gone
+                }
                 await PruneOnceAsync(stoppingToken);
                 await Task.Delay(TimeSpan.FromHours(1), time, stoppingToken);
             }

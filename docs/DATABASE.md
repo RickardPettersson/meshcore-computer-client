@@ -174,7 +174,13 @@ In the API's settings (`appsettings.json`, or `appsettings.Local.json` with the 
 - **Starting with MySQL on a new install** is easiest with the move above: start the API once on SQLite, then move
   the (nearly empty) data. Or set the three settings yourself and start the API: it creates the tables.
 - **If MySQL can't be reached**, the API starts anyway, logs why and keeps trying (after 2, 5, 10, 30 seconds, then every
-  minute). Until then the REST API answers 503, `/healthz` shows `"database":"Unavailable"`, and the radio waits.
+  minute; after 15 minutes, every 5 minutes). Until then the REST API answers 503, `/healthz` shows
+  `"database":"Unavailable"`, and the radio waits.
+- **If MySQL goes away while the API runs** (the server restarts, the network or a firewall drops the connection), the
+  API keeps running. The log says "Lost the database, MySQL (…)", and the API tries again every minute for 15 minutes,
+  then every 5 minutes, until MySQL answers ("The database is back … after 12 min"). Meanwhile the REST API answers
+  503 (the website can't show or send anything), and the API lets the radio go: the radio keeps the messages it
+  receives queued, and they're fetched and stored once the database is back. Nothing needs restarting.
 
 ## Back up
 
@@ -212,6 +218,7 @@ Two ways:
 | What you see | What to do |
 |---|---|
 | The log says "Can't reach the database, MySQL (…)", the REST API answers 503, `/healthz` shows `"database":"Unavailable"` | MySQL is down, or the address, user or password is wrong, or the user may not connect from this computer (`'meshcore'@'<address>'`). The log line has MySQL's own reason; the API keeps trying. |
+| The log says "Lost the database, MySQL (…)" and then "Still can't reach the database" every few minutes | The API was using MySQL and lost it. It carries on by itself once MySQL answers again; check the MySQL server and the network between them. |
 | "no connection to <server>:3306: nothing answered there, or the connection was refused" (the log, `migrate-database` or the self-check) | The API never reached MySQL. Check that MySQL runs there; that no firewall blocks TCP port 3306 from the API's computer (the server's own, and one in front of it, such as a hosting provider's); and that MySQL listens on the network, not only on `127.0.0.1` (`bind-address`). On Windows, `Test-NetConnection <server> -Port 3306` must say `TcpTestSucceeded : True`. |
 | After a copy, the Device page still shows SQLite | The copy ran without `--switch`, so the API's settings weren't changed (the copy's last lines say "Not switched"). Stop the API and copy again with `--force --switch`: that also brings what arrived since. |
 | "Database:ConnectionString has a password in it" | Take `Password=…` out of the connection string and put it in `Database:Password`. |

@@ -266,7 +266,7 @@ is accepted by the cluster, not a run with it.)*
 | You see | Check |
 |---|---|
 | `CreateContainerConfigError` | A Secret or one of its keys is missing: `kubectl -n meshcore describe pod <pod>` names it. Section 4. |
-| The API's log: "Still can't reach the database …" | MySQL isn't up yet, or the connection string, password or user is wrong. The API keeps trying; its REST API answers 503 until then. |
+| The API's log: "Still can't reach the database …" | MySQL isn't up yet, or the connection string, password or user is wrong. The API keeps trying (every minute, after 15 minutes every 5 minutes); its REST API answers 503 until then. The same when MySQL goes away later ("Lost the database …"): the pod stays up and carries on once MySQL is back. |
 | The API's log: "No users yet, and setup is closed" | No `setup-code` in `meshcore-passwords`: add it (section 4) and restart the API. |
 | The website's setup page: "Setup is closed" | The same. |
 | The website shows errors instead of pages | Its log: the API refused the website password (restart both after changing `website-password`), or it can't connect (the NetworkPolicy, `Web__ApiBaseUrl`). |

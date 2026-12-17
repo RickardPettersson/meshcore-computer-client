@@ -186,7 +186,12 @@ public static class DatabaseSetup
         ArgumentNullException.ThrowIfNull(settings);
         services.AddSingleton(settings);
         services.AddSingleton<DatabaseState>();
-        services.AddDbContextFactory<MeshDbContext>(o => settings.Database.Configure(o, settings));
+        services.AddDbContextFactory<MeshDbContext>((sp, o) =>
+        {
+            settings.Database.Configure(o, settings);
+            var state = sp.GetRequiredService<DatabaseState>();
+            o.AddInterceptors(new DatabaseFailureInterceptor(state), new DatabaseCommandFailureInterceptor(state));
+        });
         services.AddSingleton<MeshStore>();
         services.AddSingleton<AuthTables>();
         services.AddSingleton<KeyRingTables>();
@@ -207,12 +212,15 @@ public enum DatabaseStatus
 /// <summary>
 /// Whether the database is ready. The API starts even when it can't reach the database (in a cluster the database may
 /// start later) and keeps trying; meanwhile <c>/healthz</c> says so, the REST API answers 503, and the radio waits.
+/// A database that goes away later is <see cref="SetLost">lost</see> the same way, and ready again once it's back.
 /// </summary>
 public sealed class DatabaseState
 {
-    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock _lock = new();
+    private TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public DatabaseStatus Status => _ready.Task.IsCompleted ? DatabaseStatus.Ready : DatabaseStatus.Unavailable;
+    public DatabaseStatus Status => Volatile.Read(ref _ready).Task.IsCompleted ? DatabaseStatus.Ready : DatabaseStatus.Unavailable;
 
     public bool IsReady => Status == DatabaseStatus.Ready;
 
@@ -222,15 +230,117 @@ public sealed class DatabaseState
     /// <summary>The database software's version once ready, e.g. <c>8.4.3</c>; null before, or when it couldn't be read.</summary>
     public string? Version { get; private set; }
 
+    /// <summary>
+    /// Raised when a database operation failed in a way that may mean the database is gone (a connection that couldn't
+    /// be opened, or a command that failed). Whoever watches the database checks whether it still answers.
+    /// </summary>
+    public event EventHandler<Exception>? FailureReported;
+
     public void SetReady(string? version = null)
     {
-        LastError = null;
-        Version = version;
-        _ready.TrySetResult();
+        lock (_lock)
+        {
+            LastError = null;
+            Version = version ?? Version;
+            if (_ready.Task.IsCompleted)
+            {
+                return;
+            }
+            _ready.TrySetResult();
+            _lost = new(TaskCreationOptions.RunContinuationsAsynchronously); // armed for the next time it goes away
+        }
     }
 
     public void SetUnavailable(string error) => LastError = error;
 
+    /// <summary>
+    /// The database was ready but no longer answers: until <see cref="SetReady"/> it counts as unavailable again (503,
+    /// the radio waits). False when it wasn't ready anyway.
+    /// </summary>
+    public bool SetLost(string error)
+    {
+        lock (_lock)
+        {
+            LastError = error;
+            if (!_ready.Task.IsCompleted)
+            {
+                return false;
+            }
+            Volatile.Write(ref _ready, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            _lost.TrySetResult();
+            return true;
+        }
+    }
+
+    /// <summary>Reports a failed database operation (see <see cref="FailureReported"/>). Ignored while not ready.</summary>
+    public void ReportFailure(Exception exception)
+    {
+        if (IsReady)
+        {
+            FailureReported?.Invoke(this, exception);
+        }
+    }
+
     /// <summary>Completes once the database is ready.</summary>
-    public Task WhenReadyAsync(CancellationToken cancellationToken) => _ready.Task.WaitAsync(cancellationToken);
+    public Task WhenReadyAsync(CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            return _ready.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Completes when the database, ready now, is lost (at once if it isn't ready).</summary>
+    public Task WhenLostAsync(CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            return _ready.Task.IsCompleted ? _lost.Task.WaitAsync(cancellationToken) : Task.CompletedTask;
+        }
+    }
+}
+
+/// <summary>
+/// Tells <see cref="DatabaseState"/> about connections that couldn't be opened and commands that failed, wherever in
+/// the app they happen, so a database that went away is noticed by the first thing that needed it.
+/// </summary>
+public sealed class DatabaseFailureInterceptor(DatabaseState state) : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+{
+    public override void ConnectionFailed(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionErrorEventData eventData)
+    {
+        ArgumentNullException.ThrowIfNull(eventData);
+        state.ReportFailure(eventData.Exception);
+    }
+
+    public override Task ConnectionFailedAsync(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionErrorEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(eventData);
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            state.ReportFailure(eventData.Exception);
+        }
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>The same for commands: a connection that broke while in use shows up as a failed command.</summary>
+public sealed class DatabaseCommandFailureInterceptor(DatabaseState state) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+{
+    public override void CommandFailed(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandErrorEventData eventData)
+    {
+        ArgumentNullException.ThrowIfNull(eventData);
+        state.ReportFailure(eventData.Exception);
+    }
+
+    public override Task CommandFailedAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandErrorEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(eventData);
+        if (!cancellationToken.IsCancellationRequested && eventData.Exception is not OperationCanceledException)
+        {
+            state.ReportFailure(eventData.Exception);
+        }
+        return Task.CompletedTask;
+    }
 }
