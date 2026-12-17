@@ -13,9 +13,19 @@ internal abstract class PendingCommand
 
     public CommandCode Command { get; set; }
 
+    /// <summary>The bytes of the last frame offered, for commands that keep them (<see cref="KeepsBytes"/>).</summary>
+    public byte[]? Bytes { get; private set; }
+
+    /// <summary>True to keep each offered frame's bytes in <see cref="Bytes"/>.</summary>
+    protected virtual bool KeepsBytes => false;
+
     /// <summary>Returns false if the frame isn't part of this command's reply.</summary>
-    public bool Offer(MeshFrame frame)
+    public bool Offer(MeshFrame frame, byte[]? bytes = null)
     {
+        if (KeepsBytes)
+        {
+            Bytes = bytes;
+        }
         switch (frame)
         {
             case ErrorResponse err:
@@ -52,8 +62,10 @@ internal sealed class SingleResponseCommand<T> : PendingCommand where T : MeshFr
 }
 
 /// <summary>Completes on whatever comes back (used by sync-next-message, whose reply type varies).</summary>
-internal sealed class AnyResponseCommand : PendingCommand
+internal sealed class AnyResponseCommand(bool keepBytes = false) : PendingCommand
 {
+    protected override bool KeepsBytes => keepBytes;
+
     protected override bool Accept(MeshFrame frame)
     {
         Complete(frame);

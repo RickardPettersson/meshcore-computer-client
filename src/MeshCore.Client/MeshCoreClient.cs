@@ -202,6 +202,17 @@ public sealed partial class MeshCoreClient : IAsyncDisposable
         return frame is NoMoreMessages ? null : frame;
     }
 
+    /// <summary>
+    /// Like <see cref="SyncNextMessageAsync"/>, with the frame's bytes as the radio sent them, so a message that can't be
+    /// stored yet can be kept (on disk, say) and read again later with <c>FrameParser.Parse</c>.
+    /// </summary>
+    public async Task<(MeshFrame Frame, byte[] Bytes)?> SyncNextMessageWithBytesAsync(CancellationToken cancellationToken = default)
+    {
+        var pending = new AnyResponseCommand(keepBytes: true);
+        var frame = await ExecuteAsync(Commands.SyncNextMessage(), pending, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        return frame is NoMoreMessages ? null : (frame, pending.Bytes ?? []);
+    }
+
     /// <summary>Pops queued messages until the radio's queue is empty.</summary>
     public async Task<IReadOnlyList<MeshFrame>> DrainMessagesAsync(CancellationToken cancellationToken = default)
     {
@@ -333,7 +344,7 @@ public sealed partial class MeshCoreClient : IAsyncDisposable
                     OfferToWaiters(frame);
                     _pushes.Writer.TryWrite(frame);
                 }
-                else if (Volatile.Read(ref _pending) is not { } pending || !pending.Offer(frame))
+                else if (Volatile.Read(ref _pending) is not { } pending || !pending.Offer(frame, payload))
                 {
                     LogUnsolicited(frame.Code);
                 }

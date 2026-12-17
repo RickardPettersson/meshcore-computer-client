@@ -24,7 +24,10 @@ public sealed class MessageEventArgs(MessageEntity message, bool isNew, bool has
 /// managed by <see cref="RadioConnectionService"/>, which attaches and detaches clients.
 /// </summary>
 /// <param name="routes">Links heard packets to messages for the route map; null leaves routes out (some tests).</param>
-public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger, RouteMatcher? routes = null, AdvertListener? adverts = null) : IDisposable
+/// <param name="database">While it isn't available, no messages are popped off the radio.</param>
+/// <param name="unsaved">Where a popped message the database refused is kept until it can be stored.</param>
+public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger, RouteMatcher? routes = null, AdvertListener? adverts = null,
+    MeshCore.Data.DatabaseState? database = null, UnsavedMessages? unsaved = null) : IDisposable
 {
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly Lock _statusLock = new();
@@ -135,42 +138,49 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
     // ---- Syncing ------------------------------------------------------------
 
-    /// <summary>A message popped off the radio whose storing failed; stored before the next one is popped.</summary>
-    private MeshFrame? _unsaved;
+    /// <summary>Messages popped off the radio that couldn't be stored or written to disk either: kept here instead.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<MeshFrame> _keptInMemory = new();
 
-    /// <summary>Pops every queued message off the radio and stores it. Safe to call concurrently.</summary>
+    /// <summary>
+    /// Pops every queued message off the radio and stores it. Safe to call concurrently. Messages kept from a database
+    /// outage are stored first. While the database isn't available nothing is popped: the radio keeps the messages.
+    /// </summary>
     public async Task<int> SyncMessagesAsync(CancellationToken cancellationToken = default)
     {
         var client = RequireClient();
         await _syncLock.WaitAsync(cancellationToken);
         try
         {
-            var count = 0;
-            // One at a time: each message is stored before the next is popped, so a crash loses at most one. One the
-            // database refused (it went away) is kept here and stored first next time, so an outage loses none.
-            while ((Interlocked.Exchange(ref _unsaved, null) ?? await client.SyncNextMessageAsync(cancellationToken)) is { } frame)
+            var count = await StoreKeptAsync(cancellationToken);
+            // One at a time: each message is stored before the next is popped. The radio forgets a message once it has
+            // handed it over, so one the database refuses (it has just gone away) is written to disk and stored later.
+            while (database is not { IsReady: false })
             {
+                if (await client.SyncNextMessageWithBytesAsync(cancellationToken) is not { } next)
+                {
+                    break;
+                }
+                var (frame, bytes) = next;
                 MessageEntity? saved;
                 try
                 {
-                    saved = await store.SaveIncomingAsync(frame, cancellationToken);
+                    saved = await store.SaveIncomingAsync(frame, CancellationToken.None); // it's off the radio now: store it whatever
                 }
-                catch
+                catch (Exception ex)
                 {
-                    Volatile.Write(ref _unsaved, frame);
+                    Keep(frame, bytes, ex);
                     throw;
                 }
-                if (saved is { } row)
+                if (Stored(saved, frame) is { } row)
                 {
                     count++;
-                    LogReceived(row.Kind, row.SenderName ?? row.ContactKeyPrefix, row.Text);
                     var hasRoute = await LinkRoutesAsync(row, cancellationToken);
                     Raise(row, isNew: true, hasRoute);
                 }
-                else
-                {
-                    LogIgnoredFrame(frame.Code);
-                }
+            }
+            if (database is { IsReady: false })
+            {
+                LogLeftOnRadio();
             }
             return count;
         }
@@ -178,6 +188,72 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         {
             _syncLock.Release();
         }
+    }
+
+    /// <summary>How many messages are kept from a database outage, waiting to be stored (on disk and in memory).</summary>
+    public int KeptCount => _keptInMemory.Count + (unsaved?.Read().Count ?? 0);
+
+    private void Keep(MeshFrame frame, byte[] bytes, Exception error)
+    {
+        if (frame is not (ContactMessage or ChannelMessage))
+        {
+            return; // nothing to keep
+        }
+        if (unsaved is not null && bytes.Length > 0 && unsaved.TryKeep(bytes))
+        {
+            LogKeptOnDisk(unsaved.Folder, error.Message);
+            return;
+        }
+        _keptInMemory.Enqueue(frame);
+        LogKeptInMemory(error.Message);
+    }
+
+    /// <summary>Stores what was kept during an outage, oldest first. Throws (keeping the rest) if the database refuses.</summary>
+    private async Task<int> StoreKeptAsync(CancellationToken cancellationToken)
+    {
+        var count = 0;
+        if (unsaved is not null)
+        {
+            foreach (var (file, bytes) in unsaved.Read())
+            {
+                var frame = MeshCore.Protocol.FrameParser.Parse(bytes);
+                var row = Stored(await store.SaveIncomingAsync(frame, cancellationToken), frame);
+                UnsavedMessages.Remove(file);
+                if (row is not null)
+                {
+                    count++;
+                    Raise(row, isNew: true, hasRoute: false);
+                }
+            }
+        }
+        while (_keptInMemory.TryPeek(out var frame))
+        {
+            var row = Stored(await store.SaveIncomingAsync(frame, cancellationToken), frame);
+            _keptInMemory.TryDequeue(out _);
+            if (row is not null)
+            {
+                count++;
+                Raise(row, isNew: true, hasRoute: false);
+            }
+        }
+        if (count > 0)
+        {
+            LogKeptStored(count);
+        }
+        return count;
+    }
+
+    private MessageEntity? Stored(MessageEntity? saved, MeshFrame frame)
+    {
+        if (saved is { } row)
+        {
+            LogReceived(row.Kind, row.SenderName ?? row.ContactKeyPrefix, row.Text);
+        }
+        else
+        {
+            LogIgnoredFrame(frame.Code);
+        }
+        return saved;
     }
 
     public async Task RefreshContactsAsync(CancellationToken cancellationToken = default)
@@ -436,6 +512,18 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Heard a packet that couldn't be read: {Error}")]
     private partial void LogHeardUnreadable(string? error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A message from the radio couldn't be stored ({Error}); kept in {Folder} until the database is back")]
+    private partial void LogKeptOnDisk(string folder, string error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A message from the radio couldn't be stored ({Error}) nor written to disk; kept in memory until the database is back")]
+    private partial void LogKeptInMemory(string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} message(s) kept during a database outage stored")]
+    private partial void LogKeptStored(int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The database isn't available: messages are left on the radio until it is")]
+    private partial void LogLeftOnRadio();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Handling push 0x{Code:X2} failed")]
     private partial void LogPushFailed(Exception ex, byte code);

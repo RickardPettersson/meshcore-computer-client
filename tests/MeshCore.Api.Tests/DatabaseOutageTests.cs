@@ -42,6 +42,22 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
 
     private string Away => _folder + "-away";
 
+    /// <summary>Beside the database's folder, so it stays when that's moved away.</summary>
+    private UnsavedMessages Unsaved => new(Path.GetDirectoryName(_folder)!);
+
+    /// <summary>A radio with the given messages queued; <paramref name="queue"/> shows what's still on it.</summary>
+    private static Client.Tests.FakeRadio QueuedRadio(ConcurrentQueue<byte[]> queue) => new Client.Tests.FakeRadio().WithHandshake("Base")
+        .On(0x04, [0x02, 0, 0, 0, 0], [0x04, 0, 0, 0, 0])
+        .On(0x1F, Error(2))
+        .On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
+
+    private static async Task<MeshCoreClient> ConnectedAsync(Client.Tests.FakeRadio fake)
+    {
+        var client = new MeshCoreClient(fake, new MeshCoreClientOptions { CommandTimeout = TimeSpan.FromSeconds(2) });
+        await client.ConnectAsync();
+        return client;
+    }
+
     private async Task<DatabaseState> ReadyAsync()
     {
         await Store.MigrateAsync();
@@ -194,7 +210,7 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
             radios.Enqueue(fake);
             return fake;
         }
-        var radio = new MeshRadio(Store, NullLogger<MeshRadio>.Instance);
+        var radio = new MeshRadio(Store, NullLogger<MeshRadio>.Instance, database: State, unsaved: Unsaved);
         var options = Options.Create(new RadioOptions
         {
             Connection = "192.168.1.212:5000",
@@ -235,6 +251,61 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
             await service.StopAsync(CancellationToken.None);
             await watch.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Fact]
+    public async Task Nothing_is_taken_off_the_radio_while_the_database_is_lost()
+    {
+        await ReadyAsync();
+        var queue = new ConcurrentQueue<byte[]>();
+        var fake = QueuedRadio(queue);
+        await using var client = await ConnectedAsync(fake);
+        var radio = new MeshRadio(Store, NullLogger<MeshRadio>.Instance, database: State, unsaved: Unsaved);
+        await radio.AttachAsync(client, "fake", DateTimeOffset.UtcNow, CancellationToken.None);
+
+        State.SetLost("gone");
+        queue.Enqueue(ChannelMessage(0, "Bob: one"));
+        queue.Enqueue(ChannelMessage(0, "Bob: two"));
+        Assert.Equal(0, await radio.SyncMessagesAsync());
+
+        Assert.Equal(2, queue.Count); // still on the radio
+        State.SetReady();
+        Assert.Equal(2, await radio.SyncMessagesAsync());
+        Assert.Empty(queue);
+        Assert.Equal(["one", "two"], (await Store.GetMessagesAsync()).Select(m => m.Text).Order());
+    }
+
+    [Fact]
+    public async Task A_message_the_database_refused_is_kept_on_disk_through_a_restart()
+    {
+        await ReadyAsync();
+        var queue = new ConcurrentQueue<byte[]>();
+        var fake = QueuedRadio(queue);
+        await using (var client = await ConnectedAsync(fake))
+        {
+            var radio = new MeshRadio(Store, NullLogger<MeshRadio>.Instance, database: State, unsaved: Unsaved);
+            await radio.AttachAsync(client, "fake", DateTimeOffset.UtcNow, CancellationToken.None);
+
+            // Gone, but not noticed yet: the message is taken off the radio, and the database refuses it.
+            GoAway();
+            queue.Enqueue(ChannelMessage(0, "Bob: during the outage"));
+            queue.Enqueue(ChannelMessage(0, "Bob: still on the radio"));
+            await Assert.ThrowsAnyAsync<Exception>(() => radio.SyncMessagesAsync());
+
+            Assert.Single(queue); // only the one: nothing more is taken once storing fails
+            Assert.Single(Directory.GetFiles(Unsaved.Folder, "*.frame"));
+            Assert.Equal(1, radio.KeptCount);
+        }
+
+        // The API restarts; the database is back.
+        ComeBack();
+        await using var again = await ConnectedAsync(QueuedRadio(queue));
+        var restarted = new MeshRadio(Store, NullLogger<MeshRadio>.Instance, database: State, unsaved: Unsaved);
+        await restarted.AttachAsync(again, "fake", DateTimeOffset.UtcNow, CancellationToken.None);
+
+        Assert.Equal(["during the outage", "still on the radio"], (await Store.GetMessagesAsync()).Select(m => m.Text).Order());
+        Assert.Empty(Directory.GetFiles(Unsaved.Folder, "*.frame"));
+        Assert.Empty(queue);
     }
 
     private static async Task WaitForAsync(Func<bool> condition)

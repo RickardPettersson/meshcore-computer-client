@@ -49,6 +49,7 @@ public static class ApiServer
         builder.Services.AddHostedService<RouteRetentionService>();
 
         // ---- Radio --------------------------------------------------------------------
+        builder.Services.AddSingleton(new UnsavedMessages(dataDirectory)); // messages the database refused, until it's back
         builder.Services.AddSingleton<MeshRadio>();
         builder.Services.AddSingleton<RadioConnectionService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<RadioConnectionService>());
