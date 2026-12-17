@@ -190,7 +190,7 @@
 
         var body = new URLSearchParams({ key: key, messageId: String(id), __RequestVerificationToken: token.value });
         fetch(chat.dataset.readUrl, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
-            .then(function () { document.dispatchEvent(new CustomEvent('mesh:read')); });
+            .then(function (r) { if (!window.meshIsSignedOut(r)) { document.dispatchEvent(new CustomEvent('mesh:read')); } });
     }
 
     document.addEventListener('mesh:message', function (e) {
@@ -209,7 +209,7 @@
     document.addEventListener('mesh:reconnected', function () {
         fetch(chat.dataset.updatesUrl + '?key=' + encodeURIComponent(key) + '&after=' + newestId(),
             { credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
-            .then(function (r) { return r.ok ? r.json() : []; })
+            .then(function (r) { return window.meshIsSignedOut(r) || !r.ok ? [] : r.json(); })
             .then(function (messages) {
                 var any = false;
                 messages.forEach(function (m) { any = upsert(m) || any; });
@@ -236,6 +236,10 @@
                 credentials: 'same-origin',
                 headers: { 'X-Requested-With': 'fetch' },
             }).then(function (r) {
+                if (r.status === 401) {
+                    window.meshSignedOut(); // the text stays in the box: there's text, so it says so instead of leaving
+                    throw new Error('Your sign-in has expired: copy your message, then sign in again.');
+                }
                 return r.json().then(function (data) { return { ok: r.ok, data: data }; });
             }).then(function (result) {
                 if (!result.ok) { throw new Error(result.data.error || 'Sending failed.'); }
@@ -324,6 +328,10 @@
             if (token) { body.append('__RequestVerificationToken', token.value); }
             fetch(form.dataset.uploadUrl, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
                 .then(function (r) {
+                    if (r.status === 401) {
+                        window.meshSignedOut();
+                        throw new Error('Your sign-in has expired: sign in again, then add the photo.');
+                    }
                     return r.json().catch(function () { return {}; }).then(function (data) { return { ok: r.ok, data: data }; });
                 })
                 .then(function (result) {

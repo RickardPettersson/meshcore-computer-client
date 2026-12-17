@@ -95,7 +95,7 @@
         clearTimeout(listTimer);
         listTimer = setTimeout(function () {
             fetch(liveList.dataset.liveList, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
-                .then(function (r) { return r.ok ? r.text() : null; })
+                .then(function (r) { return window.meshIsSignedOut(r) || !r.ok ? null : r.text(); })
                 .then(function (html) {
                     if (html) {
                         liveList.innerHTML = html;
@@ -120,7 +120,7 @@
         clearTimeout(countTimer);
         countTimer = setTimeout(function () {
             fetch(countUrl, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
-                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (r) { return window.meshIsSignedOut(r) || !r.ok ? null : r.json(); })
                 .then(function (data) { if (data) { setUnreadTotal(data.total); } });
         }, 700); // after chat.js has had a chance to mark an open conversation read
     }
@@ -171,15 +171,34 @@
         setLive(relayLive);
         catchUp();
     });
-    connection.onclose(function () { setLive(false); });
+    // Reconnecting gave up (the website was down a while): start over, which also notices an expired sign-in.
+    connection.onclose(function () {
+        setLive(false);
+        setTimeout(start, 15000);
+    });
 
+    var connectedBefore = false;
     function start() {
-        connection.start().then(function () { setLive(relayLive); }).catch(function () {
-            // Signed out or server restarting: try again in a while (a reload would also do).
-            setTimeout(start, 15000);
+        if (connection.state !== signalR.HubConnectionState.Disconnected) { return; }
+        connection.start().then(function () {
+            setLive(relayLive);
+            if (connectedBefore) { catchUp(); } // the page was loaded fresh the first time
+            connectedBefore = true;
+        }).catch(function (err) {
+            // SignalR wraps the negotiate's 401: "Failed to complete negotiation …: Status code '401'".
+            if (err && (err.statusCode === 401 || /Status code '401'/.test(err.message || ''))) {
+                window.meshSignedOut(); // the sign-in expired while the page was open
+                return;
+            }
+            setTimeout(start, 15000); // the website restarting: try again in a while
         });
     }
     start();
+
+    // Back to a tab that was hidden a long time: reconnect now rather than at the next try.
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') { start(); }
+    });
 
     // chat.js marked something read (e.g. the tab became visible again): refresh the count.
     document.addEventListener('mesh:read', refreshUnread);

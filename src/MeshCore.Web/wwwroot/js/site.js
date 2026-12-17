@@ -2,6 +2,41 @@
 (function () {
     'use strict';
 
+    // ---- Signed out while the page was open ------------------------------------------
+    // The sign-in lasts 8 hours. After that the page's scripts get 401 (not the sign-in page's HTML): go and sign in,
+    // and come back to this page. With something typed in a box, say so instead, so the text isn't lost.
+    var signedOutShown = false;
+    window.meshSignedOut = function () {
+        var back = location.pathname + location.search;
+        var signIn = '/Account/Login?ReturnUrl=' + encodeURIComponent(back);
+        var typed = Array.prototype.some.call(document.querySelectorAll('textarea'), function (t) { return t.value.trim() !== ''; });
+        if (!typed) {
+            location.assign(signIn);
+            return;
+        }
+        if (signedOutShown) { return; }
+        signedOutShown = true;
+        var bar = document.createElement('div');
+        bar.className = 'alert alert-warning position-fixed top-0 start-50 translate-middle-x mt-2 shadow z-3';
+        bar.setAttribute('role', 'alert');
+        bar.append('Your sign-in has expired. Copy what you typed, then ');
+        var link = document.createElement('a');
+        link.href = signIn;
+        link.className = 'alert-link';
+        link.textContent = 'sign in again';
+        bar.append(link, '.');
+        document.body.append(bar);
+    };
+
+    // True (and off to sign in) when a script's request found the sign-in expired.
+    window.meshIsSignedOut = function (response) {
+        if (response && response.status === 401) {
+            window.meshSignedOut();
+            return true;
+        }
+        return false;
+    };
+
     // ---- Light/dark toggle -------------------------------------------------------
     document.querySelectorAll('[data-theme-toggle]').forEach(function (button) {
         button.addEventListener('click', function () {

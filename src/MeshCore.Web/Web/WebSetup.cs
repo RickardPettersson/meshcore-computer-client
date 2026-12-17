@@ -86,6 +86,20 @@ public static partial class WebSetup
             o.AccessDeniedPath = "/Account/AccessDenied";
             o.SlidingExpiration = false; // The cookie expires with the API token inside it.
             o.ExpireTimeSpan = TimeSpan.FromHours(8);
+            o.Events.OnRedirectToLogin = ctx =>
+            {
+                // The page's scripts and its live updates can't follow a redirect to the sign-in page (they'd get its
+                // HTML: a chat list showing the sign-in form, "Unexpected token '<'" when sending). They get 401, and
+                // the page itself goes to sign in (site.js).
+                if (IsFromScript(ctx.Request))
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    ctx.Response.Headers[SignedOutHeader] = "1";
+                    return Task.CompletedTask;
+                }
+                ctx.Response.Redirect(ctx.RedirectUri);
+                return Task.CompletedTask;
+            };
             o.Events.OnRedirectToAccessDenied = ctx =>
             {
                 // A user with a temporary password is "denied" everywhere; send them to change it instead.
@@ -104,6 +118,13 @@ public static partial class WebSetup
 
         return services;
     }
+
+    /// <summary>Set on the 401 a script gets once its sign-in has expired.</summary>
+    public const string SignedOutHeader = "X-MeshCore-Signed-Out";
+
+    /// <summary>A request from the page's scripts (<c>X-Requested-With: fetch</c>) or its live updates (<c>/hubs</c>).</summary>
+    internal static bool IsFromScript(HttpRequest request) =>
+        request.Headers.XRequestedWith == "fetch" || request.Path.StartsWithSegments("/hubs");
 
     /// <summary>
     /// Sign-in for the website on its own: the auth cookie (set up in <see cref="AddMeshCoreWeb"/>), the shared policies,

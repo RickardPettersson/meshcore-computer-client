@@ -104,6 +104,29 @@ public class LiveWebTests
     }
 
     [Fact]
+    public async Task Once_signed_out_the_pages_scripts_get_401_and_pages_go_to_sign_in()
+    {
+        using var app = new SiteFactory();
+        await new Browser(app).SetupAsync();
+        // A tab left open past the 8-hour sign-in: its requests come without a valid cookie.
+        using var http = app.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        using var fromScript = new HttpRequestMessage(HttpMethod.Get, "/Messages/Updates?key=c:0&after=0");
+        fromScript.Headers.Add("X-Requested-With", "fetch");
+        var script = await http.SendAsync(fromScript);
+        var negotiate = await http.PostAsync("/hubs/mesh/negotiate?negotiateVersion=1", null);
+        var page = await http.GetAsync("/Messages/Channel/0");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, script.StatusCode); // not the sign-in page's HTML
+        Assert.Equal("1", script.Headers.GetValues(WebSetup.SignedOutHeader).Single());
+        Assert.Equal(HttpStatusCode.Unauthorized, negotiate.StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
+        Assert.StartsWith("/Account/Login?ReturnUrl=", page.Headers.Location?.PathAndQuery, StringComparison.Ordinal);
+        var site = await (await http.GetAsync("/js/site.js")).Content.ReadAsStringAsync();
+        Assert.Contains("window.meshSignedOut", site, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Pages_include_the_live_script_and_pwa_manifest()
     {
         using var app = new SiteFactory();
