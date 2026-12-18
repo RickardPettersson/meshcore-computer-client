@@ -27,6 +27,8 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $onWindows = $env:OS -eq "Windows_NT"
 $curl = if ($onWindows) { "curl.exe" } else { "curl" }
+# Downloads from GitHub: a dropped connection is tried again rather than failing the run (release run #33).
+$retry = @("--retry", "5", "--retry-delay", "5", "--retry-all-errors")
 $nowhere = if ($onWindows) { "NUL" } else { "/dev/null" }
 
 function Invoke-Step([string] $title, [scriptblock] $block) {
@@ -570,7 +572,7 @@ $script:v1Ca = $null
 function Get-V1Release([string] $asset) {
     $path = Join-Path ([IO.Path]::GetTempPath()) $asset
     if (-not (Test-Path $path)) {
-        Invoke-Step "download $asset" { & $curl -sSfL -o $path "https://github.com/RickardPettersson/meshcore-computer-client/releases/download/v$v1/$asset" }
+        Invoke-Step "download $asset" { & $curl -sSfL @retry -o $path "https://github.com/RickardPettersson/meshcore-computer-client/releases/download/v$v1/$asset" }
     }
     return $path
 }
@@ -692,7 +694,7 @@ function Test-DebUpgrade2x {
     $asset = "${package}_${v2}_$arch.deb"
     $old = Join-Path ([IO.Path]::GetTempPath()) $asset
     if (-not (Test-Path $old)) {
-        Invoke-Step "download $asset" { & $curl -sSfL -o $old "https://github.com/RickardPettersson/meshcore-computer-client/releases/download/v$v2/$asset" }
+        Invoke-Step "download $asset" { & $curl -sSfL @retry -o $old "https://github.com/RickardPettersson/meshcore-computer-client/releases/download/v$v2/$asset" }
     }
     Invoke-Step "apt install the $v2 .deb" { sudo apt-get install -y --no-install-recommends $old }
     Set-LinuxSimulator
