@@ -231,7 +231,7 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
         {
             Connection = "192.168.1.212:5000",
             ReconnectDelays = [TimeSpan.FromMilliseconds(50)],
-            PollInterval = TimeSpan.FromMilliseconds(100),
+            PollInterval = TimeSpan.FromMinutes(5), // no poll: a poll could notice the outage before the first message is taken
         });
         var service = new RadioConnectionService(radio, options, NullLoggerFactory.Instance, TimeProvider.System,
             NullLogger<RadioConnectionService>.Instance, database: State)
@@ -257,7 +257,7 @@ public sealed class DatabaseOutageTests : IAsyncDisposable
             fake.Push([0x83]);
             fake.Push(Tick(0xCAFE));
             await WaitForAsync(() => radio.KeptCount == 2); // the first message and the tick
-            await Task.Delay(300); // a few polls
+            await Task.Delay(300);
             Assert.Single(queue); // nothing more taken off the radio
             Assert.Equal(RadioState.Connected, radio.Status.State); // and it stayed connected
 
