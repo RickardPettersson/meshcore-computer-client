@@ -120,7 +120,8 @@ public sealed partial class BridgeEndpointTests : IAsyncLifetime
     /// <summary>The slot is free again: a proper bridge links (and is then closed).</summary>
     private async Task AssertSlotFreeAsync(string from)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
+        // 30 s: a connect gives up after 10, and a busy runner's API can be that slow to answer (CI #180, Windows).
+        var until = DateTime.UtcNow.AddSeconds(30);
         while (true)
         {
             try
@@ -130,9 +131,9 @@ public sealed partial class BridgeEndpointTests : IAsyncLifetime
                 await next.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
                 return;
             }
-            catch (WebSocketException) when (DateTime.UtcNow < until)
+            catch (Exception ex) when ((ex is WebSocketException or OperationCanceledException) && DateTime.UtcNow < until)
             {
-                await Task.Delay(100); // the API may still be ending the last link
+                await Task.Delay(100); // the API may still be ending the last link, or slow to answer
             }
         }
     }
