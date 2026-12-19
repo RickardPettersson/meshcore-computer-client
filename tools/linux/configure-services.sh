@@ -17,7 +17,9 @@
 #                                                  API's certificate thumbprint; restarts meshcore-api
 #   configure-services.sh bridge-api-password [...]  on the bridge's computer: asks for that password (or --stdin), with
 #                                                  --api-url wss://<the API>:5083 --thumbprint <x> (also --check); then
-#                                                  turns meshcore-bridge on and (re)starts it
+#                                                  turns meshcore-bridge on and (re)starts it. An API in a cluster:
+#                                                  --api-url wss://<host name>/bridge/v1/link --public-certificate, or
+#                                                  --certificate-authority <PEM file meshcore-bridge can read>
 #
 #   configure-services.sh migrate-database --to <Sqlite|MySql> [--connection "..."] [--password-stdin] [...]
 #                                                  the API's data to another database (docs/DATABASE.md): stops
@@ -46,7 +48,7 @@ OPT=/opt/$NAME
 ETC=/etc/$NAME
 VAR=/var/lib/$NAME
 mode=${1:-}
-case "$mode" in install|upgrade|new-website-password|website-password|api-password|bridge-password|bridge-api-password|migrate-database) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]] | website-password | api-password [--stdin] [--thumbprint <x>] [--check] | bridge-password [--endpoint <url>] | bridge-api-password [--stdin] --api-url <wss://the API:5083> --thumbprint <x> [--check] | migrate-database --to <Sqlite|MySql> [--connection \"...\"] [--password-stdin] [--force] [--dry-run]" >&2; exit 2 ;; esac
+case "$mode" in install|upgrade|new-website-password|website-password|api-password|bridge-password|bridge-api-password|migrate-database) ;; *) echo "usage: $0 install|upgrade|new-website-password [--import-1x <1.x data folder> [<1.x appsettings.json>]] | website-password | api-password [--stdin] [--thumbprint <x>] [--check] | bridge-password [--endpoint <url>] | bridge-api-password [--stdin] --api-url <wss://the API:5083> --thumbprint <x> | --public-certificate | --certificate-authority <PEM file> [--check] | migrate-database --to <Sqlite|MySql> [--connection \"...\"] [--password-stdin] [--force] [--dry-run]" >&2; exit 2 ;; esac
 import_from=""; import_settings=""
 if [ "${2:-}" = "--import-1x" ]; then
     import_from=${3:?--import-1x needs the 1.x data folder}

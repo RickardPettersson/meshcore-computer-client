@@ -261,6 +261,66 @@ public sealed class BridgePasswordTests : IDisposable
     }
 
     [Fact]
+    public async Task One_way_to_check_the_apis_certificate_is_kept_and_the_others_are_cleared()
+    {
+        using var authority = TestApi.Authority();
+        var file = AuthorityFile(authority);
+
+        Assert.Equal(0, (await RunAsync(TestApi.Password, "--stdin", "--thumbprint", WrongThumbprint)).Code);
+        Assert.Equal((WrongThumbprint.Replace(":", "", StringComparison.Ordinal), ""), (Stored(BridgeOptions.ThumbprintKey), Stored(BridgeOptions.AuthorityKey)));
+
+        // A cluster with its own authority: the pin goes.
+        var (code, said, _) = await RunAsync(TestApi.Password, "--stdin", "--certificate-authority", file,
+            "--api-url", "wss://meshcore.example.com/bridge/v1/link");
+        Assert.Equal(0, code);
+        Assert.Equal(("", file), (Stored(BridgeOptions.ThumbprintKey), Stored(BridgeOptions.AuthorityKey)));
+        Assert.Contains(BridgeOptions.AuthorityKey, said, StringComparison.Ordinal);
+
+        // A public certificate (Let's Encrypt behind the ingress): neither.
+        Assert.Equal(0, (await RunAsync(TestApi.Password, "--stdin", "--public-certificate")).Code);
+        Assert.Equal(("", ""), (Stored(BridgeOptions.ThumbprintKey), Stored(BridgeOptions.AuthorityKey)));
+        Assert.Equal("wss://meshcore.example.com/bridge/v1/link", Stored(BridgeOptions.ApiUrlKey));
+    }
+
+    [Theory]
+    [InlineData("--public-certificate", "--thumbprint")]
+    [InlineData("--certificate-authority", "--thumbprint")]
+    [InlineData("--public-certificate", "--certificate-authority")]
+    public async Task Two_ways_to_check_the_certificate_or_an_unusable_authority_are_refused_and_nothing_is_stored(string first, string second)
+    {
+        using var authority = TestApi.Authority();
+        string[] Option(string name) => name switch
+        {
+            "--thumbprint" => [name, WrongThumbprint],
+            "--certificate-authority" => [name, AuthorityFile(authority)],
+            _ => [name],
+        };
+
+        var (code, _, error) = await RunAsync(TestApi.Password, ["--stdin", .. Option(first), .. Option(second)]);
+        Assert.Equal(1, code);
+        Assert.Contains("give one of", error, StringComparison.Ordinal);
+
+        File.WriteAllText(Path.Combine(_folder, "not.pem"), "not a certificate");
+        (code, _, error) = await RunAsync(TestApi.Password, "--stdin", "--certificate-authority", Path.Combine(_folder, "not.pem"));
+        Assert.Equal(1, code);
+        Assert.Contains("has no PEM certificates", error, StringComparison.Ordinal);
+        Assert.False(File.Exists(Settings));
+    }
+
+    [Fact]
+    public async Task The_check_uses_the_authority_given_with_the_password()
+    {
+        using var authority = TestApi.Authority();
+        await using var api = await TestApi.StartAsync(certificate: TestApi.SignedBy(authority));
+        File.WriteAllText(Settings, $$"""{ "Bridge": { "ApiUrl": "{{api.Url}}", "Api": { "CertificateThumbprint": "{{WrongThumbprint}}" } } }""");
+
+        var (code, output, _) = await RunAsync(TestApi.Password, "--stdin", "--check", "--certificate-authority", AuthorityFile(authority));
+
+        Assert.Equal(0, code);
+        Assert.Contains("accepted.", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void An_authority_file_is_checked_at_start()
     {
         using var authority = TestApi.Authority();

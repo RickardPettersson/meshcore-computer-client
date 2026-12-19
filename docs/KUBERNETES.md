@@ -177,15 +177,39 @@ Install the release package on the computer next to the radio and set up the bri
   signed by an authority the computer trusts, and for that name. If your cluster signs with an authority of its own,
   see [An API in a Kubernetes cluster](SETUP.md#an-api-in-a-kubernetes-cluster).
 
-The bridge password is `bridge-password` from section 4. By hand, in the bridge's folder:
+The bridge password is `bridge-password` from section 4. Each command asks for it (paste it; nothing shows).
+
+**As a service that starts with the computer**, in the unzipped release folder:
+
+- Windows, in an Administrator PowerShell:
+
+  ```powershell
+  .\service\install-windows-service.ps1 -Only bridge -ApiUrl wss://meshcore.example.com/bridge/v1/link -Radio 192.168.1.212:5000
+  ```
+
+- Linux (`.deb`): set `Bridge:Radio:Connection` in `/etc/meshcore-computer-client/bridge/appsettings.json`, then
+
+  ```bash
+  sudo /opt/meshcore-computer-client/configure-services.sh bridge-api-password --api-url wss://meshcore.example.com/bridge/v1/link --public-certificate --check
+  ```
+
+- macOS: `./service/install-macos-service.sh --only bridge --api-url wss://meshcore.example.com/bridge/v1/link --radio <radio>`
+
+With a cluster authority of its own, add its certificate (a PEM file): `-ApiCertificateAuthority ca.pem` (Windows),
+`--certificate-authority ca.pem` instead of `--public-certificate` (Linux, a file `meshcore-bridge` can read), or
+`--api-certificate-authority ca.pem` (macOS).
+
+**By hand**, in the bridge's folder:
 
 ```bash
-./bridge/MeshCore.Bridge api-password --api-url wss://meshcore.example.com/bridge/v1/link --check
+./bridge/MeshCore.Bridge api-password --api-url wss://meshcore.example.com/bridge/v1/link --public-certificate --check
 ```
 
-It asks for the password, saves it encrypted, and asks the API through the ingress whether it's right (`accepted.`).
-Set `Bridge:Radio:Connection` to your radio (`auto`, `COM11`, `/dev/ttyACM0` or `192.168.1.212:5000`) and start the
-bridge. The website's **Device** page then shows *Radio bridge* with its name, and the radio.
+It saves the password encrypted, and asks the API through the ingress whether it's right (`accepted.`). Set
+`Bridge:Radio:Connection` to your radio (`auto`, `COM11`, `/dev/ttyACM0` or `192.168.1.212:5000`) and start the bridge
+(`./bridge/MeshCore.Bridge`; Windows: `.\bridge\MeshCore.Bridge.exe`).
+
+Either way, the website's **Device** page then shows *Radio bridge* with its name, and the radio.
 
 ## 8. Moving an existing install into the cluster
 

@@ -42,6 +42,10 @@
     API's certificate thumbprint. -Only bridge on the radio's computer installs the meshcore-bridge service, asks for that
     password and takes the API's address and thumbprint.
 
+    A bridge for an API in a Kubernetes cluster (docs\KUBERNETES.md): -Only bridge -ApiUrl wss://<host name>/bridge/v1/link
+    without a thumbprint. The cluster's certificate is then trusted as a browser trusts it (a public authority such as
+    Let's Encrypt, and the host name); -ApiCertificateAuthority <PEM file> for a cluster with an authority of its own.
+
 .EXAMPLE
     .\service\install-windows-service.ps1                            # install, or update from a newer release folder
 .EXAMPLE
@@ -58,6 +62,8 @@
     .\service\install-windows-service.ps1 -BridgeAddress 192.168.1.40   # the radio through a bridge on that computer
 .EXAMPLE
     .\service\install-windows-service.ps1 -Only bridge -ApiUrl wss://192.168.1.20:5083 -ApiThumbprint 3F9A... -Radio COM11   # the bridge
+.EXAMPLE
+    .\service\install-windows-service.ps1 -Only bridge -ApiUrl wss://meshcore.example.com/bridge/v1/link -Radio 192.168.1.212:5000   # to a cluster
 .EXAMPLE
     .\service\install-windows-service.ps1 -MigrateDatabase MySql -DatabaseConnection "Server=db;Database=meshcore;User=meshcore"   # to MySQL
 .EXAMPLE
@@ -86,6 +92,9 @@ param(
     # showed them (https://<it>:5082 for the website, wss://<it>:5083 for the bridge).
     [string] $ApiUrl,
     [string] $ApiThumbprint,
+    # -Only bridge, for an API in a cluster whose certificates come from an authority of its own: that authority's
+    # certificate (a PEM file). It's copied next to the bridge. Not with -ApiThumbprint.
+    [string] $ApiCertificateAuthority,
     # -Only web: the website password the API computer's installer showed. Asked for (hidden) when not given.
     [securestring] $WebsitePassword,
     # The API's computer: the radio bridge's address. Turns the bridge endpoint on (HTTPS, port 5083, opened in Windows
@@ -280,8 +289,12 @@ $installs = { param($part) [bool]($installed | Where-Object { $_.Part -eq $part 
 if (-not $Only -and ($WebsiteAddress -or $ApiUrl -or $ApiThumbprint -or $WebsitePassword -or $BridgePassword)) {
     throw "-WebsiteAddress, -ApiUrl, -ApiThumbprint, -WebsitePassword and -BridgePassword are for two computers: use them with -Only api, -Only web or -Only bridge."
 }
+if ($ApiCertificateAuthority -and $Only -ne "bridge") { throw "-ApiCertificateAuthority is for the radio bridge: use it with -Only bridge." }
+if ($ApiCertificateAuthority -and $ApiThumbprint) {
+    throw "Give -ApiThumbprint (the API's own certificate) or -ApiCertificateAuthority (a cluster's own authority), not both."
+}
 if ($Only -eq "bridge" -and ($WebsiteAddress -or $WebsitePassword -or $NewWebsitePassword -or $BridgeAddress -or $NewBridgePassword -or $Import1x)) {
-    throw "-Only bridge installs the radio bridge alone: it takes -ApiUrl, -ApiThumbprint, -BridgePassword and -Radio."
+    throw "-Only bridge installs the radio bridge alone: it takes -ApiUrl, -ApiThumbprint (or -ApiCertificateAuthority), -BridgePassword and -Radio."
 }
 if ($Only -eq "web" -and ($BridgeAddress -or $NewBridgePassword -or $BridgePassword)) {
     throw "The bridge options are for the API's computer (-BridgeAddress, -NewBridgePassword) and the bridge's (-Only bridge)."
@@ -446,17 +459,49 @@ if ((& $installs "api") -and $BridgeAddress) {
 }
 $bridgeEndpoint = (& $installs "api") -and "$(Get-SettingValue $apiFile "Bridge" "Url")" -like "http*"
 if ($NewBridgePassword -and -not $bridgeEndpoint) { throw "-NewBridgePassword: this API has no bridge endpoint yet. Give -BridgeAddress <the bridge's IP address>." }
+$bridgeMoved = $false
 if ($Only -eq "bridge") {
     $configured = Get-SettingValue $bridgeFile "" "ApiUrl"
     if (-not $ApiUrl -and (-not $configured -or $configured -like "ws://127.0.0.1:*")) {
-        throw "-Only bridge needs the API's address: -ApiUrl wss://<the API computer>:5083 (and -ApiThumbprint, both shown by the API computer's installer)."
+        throw "-Only bridge needs the API's address: -ApiUrl wss://<the API computer>:5083 (and -ApiThumbprint, both shown by the API computer's installer), or for an API in a cluster -ApiUrl wss://<host name>/bridge/v1/link."
+    }
+    # A new address is most likely another API, with another bridge password: asked for again below.
+    $bridgeMoved = $ApiUrl -and $configured -and $configured -ne $ApiUrl
+    $authorityFile = $null
+    if ($ApiCertificateAuthority) {
+        if (-not (Test-Path $ApiCertificateAuthority -PathType Leaf)) { throw "-ApiCertificateAuthority: $ApiCertificateAuthority doesn't exist." }
+        $pem = [IO.File]::ReadAllText((Resolve-Path $ApiCertificateAuthority).Path)
+        $blocks = [regex]::Matches($pem, '-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----')
+        if ($blocks.Count -eq 0) { throw "-ApiCertificateAuthority: $ApiCertificateAuthority has no PEM certificates (-----BEGIN CERTIFICATE-----)." }
+        foreach ($block in $blocks) {
+            try { $null = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (, [Convert]::FromBase64String(($block.Groups[1].Value -replace '\s', ''))) }
+            catch { throw "-ApiCertificateAuthority: $ApiCertificateAuthority has a certificate that can't be read ($($_.Exception.Message))." }
+        }
+        $authorityFile = $pem
     }
     if ($ApiUrl) {
         if ($ApiUrl -notmatch '^(wss|https)://') { throw "-ApiUrl must start with wss:// (the bridge password crosses the network)." }
-        if (-not $ApiThumbprint) { throw "-ApiUrl needs -ApiThumbprint too: the API computer's installer showed it." }
+        $hostType = "$(([Uri] $ApiUrl).HostNameType)"
+        if (-not $ApiThumbprint -and -not $ApiCertificateAuthority -and $hostType -in "IPv4", "IPv6") {
+            # An address, so the API's own certificate (a public one is for a name): it's pinned.
+            throw "-ApiUrl needs -ApiThumbprint too: the API computer's installer showed it. (An API in a cluster: its host name, wss://<host name>/bridge/v1/link, without a thumbprint.)"
+        }
         Set-SettingValue $bridgeFile "" "ApiUrl" $ApiUrl
     }
-    if ($ApiThumbprint) { Set-SettingValue $bridgeFile "Api" "CertificateThumbprint" ($ApiThumbprint -replace '[:\s]', '').ToUpperInvariant() }
+    # One way to check the API's certificate; the others are cleared (the bridge refuses a thumbprint and an authority together).
+    if ($ApiThumbprint -or $ApiCertificateAuthority -or $ApiUrl) {
+        $pin = if ($ApiThumbprint) { ($ApiThumbprint -replace '[:\s]', '').ToUpperInvariant() } else { "" }
+        $authorityPath = ""
+        if ($authorityFile) {
+            $authorityPath = Join-Path $InstallFolder "bridge\api-authority.pem" # kept on update: only the release's own files are replaced
+            [IO.File]::WriteAllText($authorityPath, $authorityFile, (New-Object System.Text.UTF8Encoding $false))
+        }
+        Set-OrAddSettingValue $bridgeFile "Api" "CertificateThumbprint" $pin
+        Set-OrAddSettingValue $bridgeFile "Api" "CertificateAuthority" $authorityPath
+        if (-not $pin -and -not $authorityPath) {
+            Write-Host "The API's certificate is trusted as a browser trusts it: from an authority this computer trusts, for $(([Uri] (Get-SettingValue $bridgeFile '' 'ApiUrl')).Host)."
+        }
+    }
 }
 
 # ---- 1.x data -----------------------------------------------------------------------------------------------------
@@ -577,7 +622,7 @@ $bridgeChecks = @()
 $shownBridgePassword = $null
 if ($bridgeEndpoint) { $bridgeChecks += @{ F = $apiSettings; S = "Bridge"; N = "meshcore-api"; Part = "api" } }
 if ($Only -eq "bridge") { $bridgeChecks += @{ F = $bridgeFile; S = "Api"; N = "meshcore-bridge"; Part = "bridge" } }
-$newBridgePassword = $bridgeChecks -and ($NewBridgePassword -or ($Only -eq "bridge" -and $BridgePassword) -or
+$newBridgePassword = $bridgeChecks -and ($NewBridgePassword -or ($Only -eq "bridge" -and ($BridgePassword -or $bridgeMoved)) -or
     ($bridgeChecks | Where-Object { -not (& $isEncrypted (Get-SettingValue $_.F $_.S "Password")) }))
 if ($newBridgePassword) {
     if ($Only -eq "bridge") {

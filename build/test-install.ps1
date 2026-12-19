@@ -246,6 +246,40 @@ function Test-WindowsBridge {
     Test-BridgeLinked $logs
     Test-Running "Welcome to MeshCore" $logs
 
+    # K-06: the bridge for an API in a cluster, by its host name: no pin (a public certificate), or the cluster's own
+    # authority. Only the settings are checked: nothing answers at that name here. Then back to the API here, pinned.
+    $cluster = "wss://meshcore.example.test/bridge/v1/link"
+    $bridgePassword = ConvertTo-SecureString $secrets.Password -AsPlainText -Force
+    Invoke-Step "install-windows-service.ps1 -Only bridge -ApiUrl $cluster (an API in a cluster)" {
+        & $installer -Only bridge -ApiUrl $cluster -BridgePassword $bridgePassword
+    }
+    $bridgeText = Get-Content "$folder\bridge\appsettings.json" -Raw
+    if ($bridgeText -notmatch '"ApiUrl":\s*"wss://meshcore\.example\.test/bridge/v1/link"' -or
+        $bridgeText -notmatch '"CertificateThumbprint":\s*""' -or $bridgeText -notmatch '"CertificateAuthority":\s*""') {
+        throw "Install test failed: the bridge for a cluster still pins a certificate, or has another address"
+    }
+    $rsa = [Security.Cryptography.RSA]::Create(2048)
+    $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new("CN=Test cluster authority", $rsa,
+        [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $authority = $request.CreateSelfSigned([DateTimeOffset]::Now, [DateTimeOffset]::Now.AddDays(1))
+    $authorityPem = Join-Path ([IO.Path]::GetTempPath()) "meshcore-test-authority.pem"
+    Set-Content $authorityPem ("-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($authority.RawData, "InsertLineBreaks") + "`n-----END CERTIFICATE-----") -Encoding ascii
+    Invoke-Step "install-windows-service.ps1 -Only bridge -ApiCertificateAuthority <a PEM file> (a cluster's own authority)" {
+        & $installer -Only bridge -ApiCertificateAuthority $authorityPem
+    }
+    $bridgeText = Get-Content "$folder\bridge\appsettings.json" -Raw
+    if ($bridgeText -notmatch '"CertificateAuthority":\s*"[^"]*api-authority\.pem"' -or -not (Test-Path "$folder\bridge\api-authority.pem")) {
+        throw "Install test failed: the cluster's authority isn't next to the bridge, or not in its settings"
+    }
+    Invoke-Step "install-windows-service.ps1 -Only bridge -ApiUrl wss://127.0.0.1:5083 -ApiThumbprint ... (back to the API here)" {
+        & $installer -Only bridge -ApiUrl "wss://127.0.0.1:5083" -ApiThumbprint $secrets.Thumbprint -BridgePassword $bridgePassword
+    }
+    if ((Get-Content "$folder\bridge\appsettings.json" -Raw) -notmatch '"CertificateAuthority":\s*""') {
+        throw "Install test failed: pinning the API's certificate left the cluster's authority set"
+    }
+    Test-BridgeLinked $logs
+    Write-Host "    The bridge for a cluster: by host name without a pin, or with the cluster's own authority; pinned again after"
+
     Invoke-Step "install-windows-service.ps1 -Uninstall" { & $installer -Uninstall }
     if (Get-Service meshcore-api, meshcore-web, meshcore-bridge -ErrorAction SilentlyContinue) { throw "Install test failed: a service is left after -Uninstall" }
     if (Get-NetFirewallRule -Group "MeshCore bridge" -ErrorAction SilentlyContinue) { throw "Install test failed: the 5083 firewall rule is left" }

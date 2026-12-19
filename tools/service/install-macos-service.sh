@@ -14,6 +14,11 @@
 #   ./service/install-macos-service.sh --only bridge --api-url wss://<the API>:5083 --api-thumbprint <x> --radio <radio>
 #                                                               the radio's Mac: the meshcore-bridge LaunchAgent alone;
 #                                                               asks for that password (or reads it from a pipe)
+#   ./service/install-macos-service.sh --only bridge --api-url wss://<host name>/bridge/v1/link --radio <radio>
+#                                                               the same for an API in a cluster (docs/KUBERNETES.md):
+#                                                               its certificate is trusted as a browser trusts it; for
+#                                                               a cluster's own authority add
+#                                                               --api-certificate-authority <PEM file>
 #
 # Both run as you, so the website password is set up the same way as start-platform.sh does it: the API makes it and
 # the website stores it, encrypted on both sides, through a pipe. It also removes the "downloaded from the internet"
@@ -39,7 +44,7 @@ uninstall() {
     done
 }
 
-radio=""; new_password=false; only=""; remote_bridge=false; new_bridge_password=false; api_url=""; api_thumbprint=""
+radio=""; new_password=false; only=""; remote_bridge=false; new_bridge_password=false; api_url=""; api_thumbprint=""; api_authority=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall) uninstall meshcore-web meshcore-bridge meshcore-api; echo "Removed. The programs and their data are still in $APP_DIR."; exit 0 ;;
@@ -50,15 +55,23 @@ while [ $# -gt 0 ]; do
         --new-bridge-password) remote_bridge=true; new_bridge_password=true ;;
         --api-url) [ $# -ge 2 ] || { echo "--api-url needs the API's address" >&2; exit 2; }; api_url="$2"; shift ;;
         --api-thumbprint) [ $# -ge 2 ] || { echo "--api-thumbprint needs the thumbprint" >&2; exit 2; }; api_thumbprint="$2"; shift ;;
+        --api-certificate-authority) [ $# -ge 2 ] || { echo "--api-certificate-authority needs a PEM file" >&2; exit 2; }; api_authority="$2"; shift ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
 if [ "$only" = bridge ] && { [ "$remote_bridge" = true ] || [ "$new_password" = true ]; }; then
-    echo "--only bridge installs the radio bridge alone: it takes --api-url, --api-thumbprint and --radio." >&2; exit 2
+    echo "--only bridge installs the radio bridge alone: it takes --api-url, --api-thumbprint (or --api-certificate-authority) and --radio." >&2; exit 2
 fi
-if [ "$only" != bridge ] && { [ -n "$api_url" ] || [ -n "$api_thumbprint" ]; }; then
-    echo "--api-url and --api-thumbprint are for the radio bridge: use them with --only bridge." >&2; exit 2
+if [ "$only" != bridge ] && { [ -n "$api_url" ] || [ -n "$api_thumbprint" ] || [ -n "$api_authority" ]; }; then
+    echo "--api-url, --api-thumbprint and --api-certificate-authority are for the radio bridge: use them with --only bridge." >&2; exit 2
+fi
+if [ -n "$api_thumbprint" ] && [ -n "$api_authority" ]; then
+    echo "Give --api-thumbprint (the API's own certificate) or --api-certificate-authority (a cluster's own authority), not both." >&2; exit 2
+fi
+if [ -n "$api_authority" ]; then
+    [ -f "$api_authority" ] || { echo "--api-certificate-authority: $api_authority doesn't exist." >&2; exit 2; }
+    api_authority="$(cd "$(dirname "$api_authority")" && pwd)/$(basename "$api_authority")" # the bridge runs from its own folder
 fi
 if [ "$remote_bridge" = true ] && [ -n "$radio" ]; then
     echo "With --remote-bridge the radio is set on the bridge's computer (--only bridge --radio ...), not here." >&2; exit 2
@@ -111,13 +124,25 @@ if [ "$only" = bridge ]; then
     fi
     bridge_ok=0
     bridge api-password --status >/dev/null 2>&1 || bridge_ok=$?
-    if [ "$bridge_ok" != 0 ] || [ -n "$api_url" ] || [ -n "$api_thumbprint" ]; then
-        [ -n "$api_url" ] || { echo "--only bridge needs the API's address: --api-url wss://<the API computer>:5083 (and --api-thumbprint, both shown by the API computer's installer)." >&2; exit 2; }
-        case "$api_url" in
-            wss://* | https://*) [ -n "$api_thumbprint" ] || { echo "--api-url needs --api-thumbprint too: the API computer's installer showed it." >&2; exit 2; } ;;
-        esac
+    if [ "$bridge_ok" != 0 ] || [ -n "$api_url" ] || [ -n "$api_thumbprint" ] || [ -n "$api_authority" ]; then
+        [ -n "$api_url" ] || { echo "--only bridge needs the API's address: --api-url wss://<the API computer>:5083 (and --api-thumbprint, both shown by the API computer's installer), or for an API in a cluster --api-url wss://<host name>/bridge/v1/link." >&2; exit 2; }
         set -- --api-url "$api_url"
-        if [ -n "$api_thumbprint" ]; then set -- "$@" --thumbprint "$api_thumbprint"; fi
+        if [ -n "$api_thumbprint" ]; then
+            set -- "$@" --thumbprint "$api_thumbprint"
+        elif [ -n "$api_authority" ]; then
+            # Next to the bridge, so it stays when the file it came from goes.
+            cp "$api_authority" "$APP_DIR/bridge/api-authority.pem"
+            set -- "$@" --certificate-authority "$APP_DIR/bridge/api-authority.pem"
+        else
+            # An address is the API's own certificate (a public one is for a name): it's pinned.
+            host=$(printf '%s' "$api_url" | sed -E 's|^[a-z]+://||; s|[/?#].*||; s|:[0-9]+$||')
+            case "$host" in
+                *[!0-9.]* | '') case "$host" in \[*) echo "--api-url needs --api-thumbprint too: the API computer's installer showed it." >&2; exit 2 ;; esac ;;
+                *) echo "--api-url needs --api-thumbprint too: the API computer's installer showed it. (An API in a cluster: its host name, wss://<host name>/bridge/v1/link, without a thumbprint.)" >&2; exit 2 ;;
+            esac
+            # A cluster's ingress: trusted as a browser trusts it (a public authority, and the host name).
+            set -- "$@" --public-certificate
+        fi
         # From a pipe, or asked for (hidden) in the terminal.
         [ -t 0 ] || set -- "$@" --stdin
         bridge api-password "$@" >/dev/null

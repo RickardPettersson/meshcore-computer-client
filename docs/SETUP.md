@@ -587,8 +587,15 @@ certificate from a public authority such as Let's Encrypt. That certificate is r
   still checked.
 
 ```
-MeshCore.Bridge api-password --api-url wss://meshcore.example.com/bridge/v1/link --check
+MeshCore.Bridge api-password --api-url wss://meshcore.example.com/bridge/v1/link --public-certificate --check
 ```
+
+`--public-certificate` clears a pinned thumbprint; `--certificate-authority <PEM file>` sets the cluster's own authority
+instead. The installers do the same: on Windows `install-windows-service.ps1 -Only bridge -ApiUrl
+wss://meshcore.example.com/bridge/v1/link -Radio …` (a host name without `-ApiThumbprint`; `-ApiCertificateAuthority
+<PEM file>` for an authority of its own), on macOS `install-macos-service.sh --only bridge --api-url … --radio …`
+(`--api-certificate-authority`), on Linux `configure-services.sh bridge-api-password --api-url … --public-certificate`.
+Details in [KUBERNETES.md, "The radio bridge at home"](KUBERNETES.md#7-the-radio-bridge-at-home).
 
 ### Is it working?
 

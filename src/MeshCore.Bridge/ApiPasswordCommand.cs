@@ -11,8 +11,10 @@ namespace MeshCore.Bridge;
 /// <summary>
 /// <c>MeshCore.Bridge api-password</c>: stores the bridge password (made by <c>MeshCore.Api bridge-password</c>) encrypted
 /// in the bridge's settings, like <c>MeshCore.Web api-password</c> does for the website. Asks for it with hidden input, or
-/// reads it with <c>--stdin</c> (the last non-empty line). <c>--thumbprint</c> also pins the API's certificate,
-/// <c>--check</c> then asks the API whether the password is right, <c>--status</c> says whether one is set,
+/// reads it with <c>--stdin</c> (the last non-empty line). How the API's certificate is checked: <c>--thumbprint</c> pins
+/// the API's own certificate, <c>--certificate-authority</c> trusts a cluster's own authority (a PEM file), and
+/// <c>--public-certificate</c> trusts it as a browser does (a cluster's ingress with Let's Encrypt); each clears the
+/// others. <c>--check</c> then asks the API whether the password is right, <c>--status</c> says whether one is set,
 /// <c>--api-url</c> also sets where the API is (<c>Bridge:ApiUrl</c>), and <c>--file</c> picks the settings file.
 /// </summary>
 public static class ApiPasswordCommand
@@ -28,8 +30,8 @@ public static class ApiPasswordCommand
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        bool stdin = false, check = false, status = false;
-        string? file = null, thumbprint = null, apiUrl = null;
+        bool stdin = false, check = false, status = false, publicCertificate = false;
+        string? file = null, thumbprint = null, apiUrl = null, authority = null;
         var rest = new List<string>();
         for (var i = 1; i < args.Length; i++)
         {
@@ -53,8 +55,14 @@ public static class ApiPasswordCommand
                 case "--api-url" when i + 1 < args.Length:
                     apiUrl = args[++i].Trim();
                     break;
+                case "--certificate-authority" when i + 1 < args.Length:
+                    authority = args[++i].Trim();
+                    break;
+                case "--public-certificate":
+                    publicCertificate = true;
+                    break;
                 case "--help" or "-h" or "/?":
-                    await output.WriteLineAsync("Usage: MeshCore.Bridge api-password [--stdin] [--check] [--thumbprint <API certificate>] [--api-url <wss://the API:5083>] [--file <settings file>] | --status");
+                    await output.WriteLineAsync("Usage: MeshCore.Bridge api-password [--stdin] [--check] [--thumbprint <API certificate> | --certificate-authority <PEM file> | --public-certificate] [--api-url <wss://the API:5083>] [--file <settings file>] | --status");
                     return 0;
                 default:
                     rest.Add(args[i]); // settings such as --Bridge:DataDirectory=...
@@ -92,10 +100,22 @@ public static class ApiPasswordCommand
             return 1;
         }
 
+        if (new[] { thumbprint is not null, authority is not null, publicCertificate }.Count(x => x) > 1)
+        {
+            await error.WriteLineAsync("MeshCore.Bridge api-password: give one of --thumbprint (the API's own certificate), "
+                                       + "--certificate-authority (a cluster's own authority) and --public-certificate.");
+            return 1;
+        }
+
         string? pin;
         try
         {
             pin = BridgeCertificatePin.Normalize(thumbprint);
+            if (authority is not null)
+            {
+                authority = Path.GetFullPath(authority);
+                _ = BridgeCertificatePin.LoadAuthorities(authority); // a file the bridge can use, before anything is saved
+            }
         }
         catch (FormatException ex)
         {
@@ -130,9 +150,14 @@ public static class ApiPasswordCommand
             target = file is not null ? Path.GetFullPath(file)
                 : Path.Combine(builder.Environment.ContentRootPath, builder.Environment.IsDevelopment() ? BridgeProgram.LocalSettingsFile : "appsettings.json");
             JsonSettingsFile.SetString(target, BridgeOptions.PasswordKey, SettingsProtector.ForDataDirectory(dataDirectory).Protect(password));
-            if (pin is not null)
+            if (pin is not null || authority is not null || publicCertificate)
             {
-                JsonSettingsFile.SetString(target, BridgeOptions.ThumbprintKey, pin);
+                // One way to check the certificate: the others are cleared (the bridge refuses a thumbprint and an
+                // authority together).
+                JsonSettingsFile.SetString(target, BridgeOptions.ThumbprintKey, pin ?? "");
+                JsonSettingsFile.SetString(target, BridgeOptions.AuthorityKey, authority ?? "");
+                builder.Configuration[BridgeOptions.ThumbprintKey] = pin ?? ""; // for --check
+                builder.Configuration[BridgeOptions.AuthorityKey] = authority ?? "";
             }
             if (apiUrl is not null)
             {
@@ -145,7 +170,11 @@ public static class ApiPasswordCommand
             await error.WriteLineAsync($"MeshCore.Bridge api-password: {ex.Message}");
             return 1;
         }
-        var alsoSaved = new[] { pin is null ? null : BridgeOptions.ThumbprintKey, apiUrl is null ? null : BridgeOptions.ApiUrlKey }.OfType<string>().ToList();
+        var alsoSaved = new[]
+        {
+            pin is null ? null : BridgeOptions.ThumbprintKey, authority is null ? null : BridgeOptions.AuthorityKey,
+            publicCertificate ? "no pinned certificate" : null, apiUrl is null ? null : BridgeOptions.ApiUrlKey,
+        }.OfType<string>().ToList();
         await output.WriteLineAsync($"Saved encrypted in {Path.GetRelativePath(Directory.GetCurrentDirectory(), target)} ({BridgeOptions.PasswordKey}"
                                     + (alsoSaved.Count == 0 ? "" : $", and {string.Join(" and ", alsoSaved)}") + "). Restart MeshCore.Bridge to use it.");
         if (!check)
@@ -156,7 +185,7 @@ public static class ApiPasswordCommand
         // The settings as the bridge will see them (the new thumbprint, or the one already set).
         var options = new BridgeOptions();
         Microsoft.Extensions.Configuration.ConfigurationBinder.Bind(builder.Configuration.GetSection(BridgeOptions.Section), options);
-        pin ??= options.Api.CertificateThumbprint;
+        pin = string.IsNullOrWhiteSpace(options.Api.CertificateThumbprint) ? null : options.Api.CertificateThumbprint;
         if (!Uri.TryCreate(options.ApiUrl?.Trim(), UriKind.Absolute, out _))
         {
             await error.WriteLineAsync($"MeshCore.Bridge api-password: Bridge:ApiUrl '{options.ApiUrl}' isn't an address, so there's nothing to check.");
