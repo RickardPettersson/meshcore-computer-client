@@ -272,6 +272,24 @@ public sealed class AuthValueEntity
 }
 
 /// <summary>
+/// A setting for the whole platform that an Admin changes on the website, such as how long shared photos stay online
+/// (<see cref="PlatformSettingNames"/>). Kept in the database, so every API on it, in a cluster too, has the same.
+/// </summary>
+public sealed class PlatformSettingEntity
+{
+    public required string Name { get; set; }
+
+    public required string Value { get; set; }
+}
+
+/// <summary>The rows of the <c>PlatformSettings</c> table.</summary>
+public static class PlatformSettingNames
+{
+    /// <summary>How long a shared photo stays online: <c>1h</c>, <c>12h</c>, <c>24h</c>, <c>72h</c> or <c>keep</c>.</summary>
+    public const string ImageExpiry = "Images.Expiry";
+}
+
+/// <summary>
 /// One Data Protection key (or revocation) as ASP.NET Core writes it, an XML element (KUBERNETES-PLAN K-02). Each program
 /// has its own key ring: <see cref="KeyRingNames.Api"/> and <see cref="KeyRingNames.Website"/>. On Windows the secret part
 /// is encrypted with DPAPI, with <c>MeshCore:KeyCertificate</c> with that certificate, before it is stored.

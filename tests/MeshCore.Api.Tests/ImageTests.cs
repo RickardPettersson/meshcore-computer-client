@@ -111,6 +111,35 @@ public class ImageApiTests
     }
 
     [Fact]
+    public async Task How_long_photos_stay_online_is_one_setting_for_the_platform_that_an_admin_changes()
+    {
+        using var app = new ApiFactory();
+        var admin = await app.AdminClientAsync();
+        await admin.PostAsJsonAsync("/api/v1/users", new { username = "viewer", temporaryPassword = "temporary pass 1" });
+        var user = await app.SignInAsync("viewer", "temporary pass 1");
+        await ApiFactory.AuthorizeAsync(user, await user.PostAsJsonAsync("/api/v1/auth/change-password",
+            new { currentPassword = "temporary pass 1", newPassword = "a different secret" }));
+
+        // Until an Admin chooses: Images:DefaultExpiry.
+        Assert.Equal("72h", (await user.GetFromJsonAsync<ImageSettingsResponse>("/api/v1/images/settings", ApiFactory.Json))!.DefaultExpiry);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await user.PutAsJsonAsync("/api/v1/images/settings", new { defaultExpiry = "1h" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/v1/images/settings", new { defaultExpiry = "forever" })).StatusCode);
+        var set = await admin.PutAsJsonAsync("/api/v1/images/settings", new { defaultExpiry = "12h" });
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal("12h", (await set.Content.ReadFromJsonAsync<ImageSettingsResponse>(ApiFactory.Json))!.DefaultExpiry);
+
+        // Everyone sees it, it's in the database, and an upload without its own time uses it.
+        Assert.Equal("12h", (await user.GetFromJsonAsync<ImageSettingsResponse>("/api/v1/images/settings", ApiFactory.Json))!.DefaultExpiry);
+        Assert.Equal("12h", await Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<MeshCore.Data.MeshStore>(app.Services)
+            .GetPlatformSettingAsync(MeshCore.Data.PlatformSettingNames.ImageExpiry));
+        var upload = await user.PostAsync("/api/v1/images", Form(TestPhotos.Jpeg(), expires: null));
+        Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
+        Assert.Equal("12h", (await upload.Content.ReadFromJsonAsync<ImageUploadResponse>(ApiFactory.Json))!.Expiry);
+        Assert.Equal("12h", Assert.Single(app.ImageHost.Uploads).Fields["time"]);
+    }
+
+    [Fact]
     public async Task Bad_uploads_and_host_errors_come_back_as_clear_problems()
     {
         using var app = new ApiFactory();

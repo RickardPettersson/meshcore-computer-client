@@ -343,6 +343,22 @@ namespace MeshCore.Data.Sqlite.Migrations
                     b.ToTable("MessageRoutes", (string)null);
                 });
 
+            modelBuilder.Entity("MeshCore.Data.PlatformSettingEntity", b =>
+                {
+                    b.Property<string>("Name")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Name");
+
+                    b.ToTable("PlatformSettings", (string)null);
+                });
+
             modelBuilder.Entity("MeshCore.Data.ReadMarkerEntity", b =>
                 {
                     b.Property<string>("UserId")

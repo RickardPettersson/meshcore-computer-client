@@ -31,6 +31,32 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         return Convert.ToString(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    // ---- Platform settings --------------------------------------------------
+
+    /// <summary>A platform setting (<see cref="PlatformSettingNames"/>), or null when none has been saved.</summary>
+    public async Task<string?> GetPlatformSettingAsync(string name, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await db.PlatformSettings.AsNoTracking().Where(s => s.Name == name).Select(s => s.Value)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Saves a platform setting (<see cref="PlatformSettingNames"/>), adding it when it isn't there yet.</summary>
+    public async Task SetPlatformSettingAsync(string name, string value, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var row = await db.PlatformSettings.FindAsync([name], cancellationToken).ConfigureAwait(false);
+        if (row is null)
+        {
+            db.PlatformSettings.Add(new PlatformSettingEntity { Name = name, Value = value });
+        }
+        else
+        {
+            row.Value = value;
+        }
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     // ---- Contacts -----------------------------------------------------------
 
     /// <summary>

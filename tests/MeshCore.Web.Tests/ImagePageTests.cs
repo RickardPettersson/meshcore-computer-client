@@ -56,16 +56,38 @@ public class ImageWebTests
         var file = new ByteArrayContent(TestPhotos.Jpeg(orientation: 6));
         file.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
         form.Add(file, "file", "IMG_0001.jpg");
-        form.Add(new StringContent("72h"), "expires");
+        form.Add(new StringContent("1h"), "expires"); // from an older page: the platform's setting counts
         var response = await browser.UploadAsync("/Messages/Channel/0", "/Messages/UploadImage", form);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFactory.Json);
 
         Assert.Contains("data-image-button", chat, StringComparison.Ordinal);
         Assert.Contains("data-upload-url=\"/Messages/UploadImage\"", chat, StringComparison.Ordinal);
-        Assert.Contains("<option value=\"72h\" selected=\"selected\">3 days</option>", chat, StringComparison.Ordinal);
+        Assert.Contains("online for 3 days)", chat, StringComparison.Ordinal);
+        Assert.DoesNotContain("image-expiry", chat, StringComparison.Ordinal); // no picker in the chat any more
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("https://litter.catbox.moe/abc123.jpg", body.GetProperty("url").GetString());
         Assert.Equal("72h", Assert.Single(app.ImageHost.Uploads).Fields["time"]);
+    }
+
+    [Fact]
+    public async Task An_admin_sets_how_long_photos_stay_online_on_the_settings_page()
+    {
+        using var app = new SiteFactory();
+        var browser = new Browser(app);
+        await browser.SetupAsync();
+        await app.WaitForRadioAsync();
+
+        var settings = await browser.PageAsync("/Settings");
+        var page = await browser.PageAsync("/Settings/Photos");
+        Assert.Contains("href=\"/Settings/Photos\"", settings, StringComparison.Ordinal);
+        Assert.Contains("<option value=\"72h\" selected=\"selected\">3 days</option>", page, StringComparison.Ordinal);
+
+        var saved = await browser.SubmitAsync("/Settings/Photos", "/Settings/Photos", ("defaultExpiry", "keep"));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        page = await browser.PageAsync("/Settings/Photos");
+        Assert.Contains("Shared photos are now kept on Catbox.", page, StringComparison.Ordinal);
+        Assert.Contains("<option value=\"keep\" selected=\"selected\">Keep (Catbox)</option>", page, StringComparison.Ordinal);
+        Assert.Contains("kept on Catbox)", await browser.PageAsync("/Messages/Channel/0"), StringComparison.Ordinal);
     }
 
     [Fact]

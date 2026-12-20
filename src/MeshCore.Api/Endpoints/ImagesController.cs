@@ -1,4 +1,7 @@
+using MeshCore.Api.Auth;
 using MeshCore.Api.Images;
+using MeshCore.Hosting;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
@@ -12,14 +15,42 @@ namespace MeshCore.Api.Endpoints;
 [ApiController]
 [Route("api/v1/images")]
 [Tags("Images")]
-public sealed class ImagesController(ImageHostClient host, IOptions<ImageUploadOptions> options, TimeProvider time) : ControllerBase
+public sealed partial class ImagesController(ImageHostClient host, IOptions<ImageUploadOptions> options, ImageExpirySetting expirySetting,
+    TimeProvider time, ILoggerFactory loggers) : ControllerBase
 {
+    private readonly ILogger _audit = loggers.CreateLogger(AuditFile.Category);
+
+    /// <summary>Whether photos can be shared, and how long they stay online (<c>DefaultExpiry</c>, the platform's setting).</summary>
     [HttpGet("settings")]
-    public ImageSettingsResponse Settings() =>
-        new(options.Value.Enabled, options.Value.DefaultExpiry, [.. ImageExpiries.All.Select(e => e.Value)], options.Value.MaxUploadBytes);
+    public async Task<ImageSettingsResponse> Settings(CancellationToken ct) => SettingsOf(await expirySetting.GetAsync(ct));
 
     /// <summary>
-    /// Uploads an image (multipart field <c>file</c>). <c>expires</c>: <c>1h</c>, <c>12h</c>, <c>24h</c> or <c>72h</c>
+    /// How long shared photos stay online, for everyone (Admin only): <c>1h</c>, <c>12h</c>, <c>24h</c> or <c>72h</c>
+    /// (litterbox.catbox.moe) or <c>keep</c> (catbox.moe). Photos already shared keep the time they were shared with.
+    /// </summary>
+    [HttpPut("settings"), Authorize(AuthPolicies.Admin)]
+    public async Task<ImageSettingsResponse> SetSettings(SetImageSettingsRequest request, CancellationToken ct)
+    {
+        if (!ImageExpiries.TryParse(request.DefaultExpiry, out var expiry))
+        {
+            throw new ArgumentException("defaultExpiry must be 1h, 12h, 24h, 72h or keep.");
+        }
+        await expirySetting.SetAsync(expiry, ct);
+        var username = User.Identity?.Name ?? "?";
+        var value = expiry.ToValue();
+        LogExpiryChanged(_audit, username, value);
+        return SettingsOf(expiry);
+    }
+
+    private ImageSettingsResponse SettingsOf(ImageExpiry expiry) =>
+        new(options.Value.Enabled, expiry.ToValue(), [.. ImageExpiries.All.Select(e => e.Value)], options.Value.MaxUploadBytes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "'{Username}' set how long shared photos stay online to {Expiry}")]
+    private static partial void LogExpiryChanged(ILogger logger, string username, string expiry);
+
+    /// <summary>
+    /// Uploads an image (multipart field <c>file</c>). It stays online as long as the platform's setting says
+    /// (<c>GET settings</c>); <c>expires</c> overrides it for this photo: <c>1h</c>, <c>12h</c>, <c>24h</c> or <c>72h</c>
     /// (litterbox.catbox.moe, deleted afterwards) or <c>keep</c> (catbox.moe, kept until unviewed for 2 years).
     /// Anyone with the link can open it, but uploads aren't listed or searchable.
     /// </summary>
@@ -45,8 +76,12 @@ public sealed class ImagesController(ImageHostClient host, IOptions<ImageUploadO
         {
             throw new ArgumentException($"That file is {file.Length / 1024 / 1024.0:0.#} MB; the limit is {o.MaxUploadBytes / 1024 / 1024} MB.");
         }
-        var expiry = ImageExpiry.ThreeDays;
-        if (!ImageExpiries.TryParse(expires ?? o.DefaultExpiry, out expiry))
+        ImageExpiry expiry;
+        if (string.IsNullOrWhiteSpace(expires))
+        {
+            expiry = await expirySetting.GetAsync(ct);
+        }
+        else if (!ImageExpiries.TryParse(expires, out expiry))
         {
             throw new ArgumentException("expires must be 1h, 12h, 24h, 72h or keep.");
         }

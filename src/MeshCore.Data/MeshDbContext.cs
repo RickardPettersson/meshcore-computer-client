@@ -25,6 +25,8 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
 
     public DbSet<KeyRingEntity> KeyRings => Set<KeyRingEntity>();
 
+    public DbSet<PlatformSettingEntity> PlatformSettings => Set<PlatformSettingEntity>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite can't compare or sort DateTimeOffset; store as Unix milliseconds (UTC) so it can.
@@ -111,6 +113,14 @@ public sealed class MeshDbContext(DbContextOptions<MeshDbContext> options) : DbC
             e.HasKey(v => v.Name);
             e.Property(v => v.Name).HasMaxLength(64);
             e.Property(v => v.Value).HasMaxLength(4096);
+        });
+
+        modelBuilder.Entity<PlatformSettingEntity>(e =>
+        {
+            e.ToTable("PlatformSettings");
+            e.HasKey(s => s.Name);
+            e.Property(s => s.Name).HasMaxLength(64);
+            e.Property(s => s.Value).HasMaxLength(1024);
         });
 
         modelBuilder.Entity<KeyRingEntity>(e =>

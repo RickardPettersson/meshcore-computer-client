@@ -51,7 +51,7 @@ Restart that program (or its service, `meshcore-api` / `meshcore-web`) after cha
 | `Database` | Where the data is kept: `Provider` `Sqlite` (the default: `meshcore.db` in the data folder) or `MySql` (MySQL 8.0 or 8.4), `ConnectionString` without the password (for SQLite, empty means the default file; `ConnectionStrings:Mesh`, the older setting, still works), and `Password`, encrypted in place on start (a password inside the connection string is refused). If the database can't be reached, the API starts anyway and keeps trying; until then it answers 503. Making the MySQL database, moving your data either way (`migrate-database`), checking it (`--self-check`, the Device page), backups and going back: [DATABASE.md](DATABASE.md). |
 | `BatteryLog` | Battery history of "my devices": `Enabled`, `Interval` (`01:00:00`), `Retention` (`90.00:00:00`). See [Battery history](#battery-history). |
 | `RouteMap` | Routes of received messages (the repeaters each one went through), for the [route map](#route-map): `Enabled` (`true`), `Retention` (`90.00:00:00`; the messages themselves stay), `MaxHopKm` (`100`: the longest hop accepted when repeaters share a path hash). |
-| `Images` | Photo sharing in chats: `Enabled`, `DefaultExpiry` (`1h`, `12h`, `24h`, `72h` or `keep`), `MaxDimension` (1600 px). See [Images](#images). |
+| `Images` | Photo sharing in chats: `Enabled`, `DefaultExpiry` (`1h`, `12h`, `24h`, `72h` or `keep`: how long photos stay online until an Admin chooses under **Settings → Photos**), `MaxDimension` (1600 px). See [Images](#images). |
 
 **Website** (`web/appsettings.json`):
 
@@ -132,6 +132,9 @@ photo itself can't travel over the radio; the link does, and the recipient opens
 - **Where it goes:** [Litterbox](https://litterbox.catbox.moe) for 1 hour to 3 days (then deleted), or [Catbox](https://catbox.moe)
   for "keep" (deleted after 2 years without views). Both are free and need no account. Links look like
   `https://litter.catbox.moe/a1b2c3.jpg`.
+- **How long:** one setting for the whole platform. An Admin chooses it under **Settings → Photos**; everyone else sees it
+  there, and on the 🖼 button's tooltip. It's kept in the database, so it's the same on every device and, in a cluster,
+  for every API. Until an Admin chooses, it's `Images:DefaultExpiry` (3 days). Photos already shared keep their time.
 - **What's sent:** the app shrinks the photo to 1600 px, turns it upright and re-encodes it as a JPEG. **No metadata is sent**:
   EXIF with GPS location and camera details, IPTC and XMP are all removed. Nothing is stored on this computer.
 - **Who can see it:** uploads aren't listed or searchable, but anyone with the link can open it. Short random links can be

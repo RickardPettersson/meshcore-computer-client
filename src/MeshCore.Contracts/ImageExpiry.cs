@@ -41,6 +41,12 @@ public static class ImageExpiries
 
     public static string ToValue(this ImageExpiry expiry) => All.First(e => e.Expiry == expiry).Value;
 
+    /// <summary>"online for 3 days", or "kept on Catbox", for a wire value (unknown values as they are).</summary>
+    public static string Describe(string? value) =>
+        !TryParse(value, out var expiry) ? value ?? ""
+        : expiry == ImageExpiry.Keep ? "kept on Catbox"
+        : "online for " + All.First(e => e.Expiry == expiry).Label;
+
     /// <summary>Litterbox's <c>time</c> value, or null for a kept Catbox upload.</summary>
     public static TimeSpan? Lifetime(this ImageExpiry expiry) => expiry switch
     {

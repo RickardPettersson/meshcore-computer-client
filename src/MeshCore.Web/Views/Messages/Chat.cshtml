@@ -128,7 +128,7 @@
         @if (images is not null)
         {
             @* Shown by chat.js (needs JavaScript). *@
-            <button type="button" class="btn btn-outline-secondary d-none" data-image-button aria-label="Share a photo" title="Share a photo (upload and insert its link)">
+            <button type="button" class="btn btn-outline-secondary d-none" data-image-button aria-label="Share a photo" title="Share a photo (upload and insert its link; @MeshCore.Contracts.ImageExpiries.Describe(images.DefaultExpiry))">
                 <i class="bi bi-image" aria-hidden="true"></i>
             </button>
             <input type="file" class="d-none" accept="image/*" data-image-input aria-hidden="true" tabindex="-1">
@@ -147,19 +147,6 @@
             </div>
         }
         <span class="me-auto" data-composer-hint>@(isChannel ? "Channel messages aren't confirmed." : Model.CliAvailable ? "" : "Delivery is confirmed by the recipient: ✓ sent, ✓✓ delivered.")</span>
-        @if (images is not null)
-        {
-            <span class="d-none align-items-center gap-1" data-image-options>
-                <label for="image-expiry"><i class="bi bi-image" aria-hidden="true"></i> photos kept</label>
-                <select id="image-expiry" class="form-select form-select-sm py-0 w-auto" data-image-expiry data-default="@images.DefaultExpiry"
-                        title="How long a shared photo stays online. Anyone with the link can open it; it isn't listed anywhere.">
-                    @foreach (var e in MeshCore.Contracts.ImageExpiries.All)
-                    {
-                        <option value="@e.Value" selected="@(e.Value == images.DefaultExpiry)">@e.Label</option>
-                    }
-                </select>
-            </span>
-        }
         <span id="byte-count">0 / @Model.MaxBytes</span>
     </div>
 </form>

@@ -345,6 +345,22 @@ namespace MeshCore.Data.MySql.Migrations
                     b.ToTable("MessageRoutes", (string)null);
                 });
 
+            modelBuilder.Entity("MeshCore.Data.PlatformSettingEntity", b =>
+                {
+                    b.Property<string>("Name")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("varchar(1024)");
+
+                    b.HasKey("Name");
+
+                    b.ToTable("PlatformSettings", (string)null);
+                });
+
             modelBuilder.Entity("MeshCore.Data.ReadMarkerEntity", b =>
                 {
                     b.Property<string>("UserId")

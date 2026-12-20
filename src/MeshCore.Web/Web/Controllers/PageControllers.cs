@@ -392,7 +392,7 @@ public sealed class MessagesController(MeshApiClient api, Microsoft.Extensions.O
     [HttpPost]
     [RequestSizeLimit(ImageLimits.MaxRequestBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = ImageLimits.MaxRequestBytes)]
-    public async Task<IActionResult> UploadImage(IFormFile? file, string? expires, CancellationToken ct)
+    public async Task<IActionResult> UploadImage(IFormFile? file, CancellationToken ct)
     {
         if (file is null || file.Length == 0)
         {
@@ -401,7 +401,8 @@ public sealed class MessagesController(MeshApiClient api, Microsoft.Extensions.O
         try
         {
             await using var stream = file.OpenReadStream();
-            var uploaded = await api.UploadImageAsync(stream, file.FileName, file.ContentType, expires, ct);
+            // How long it stays online is the platform's setting (Settings → Photos), not the page's.
+            var uploaded = await api.UploadImageAsync(stream, file.FileName, file.ContentType, expires: null, ct);
             return Json(uploaded, MeshApiClient.Json);
         }
         catch (ApiException ex) when ((int)ex.Status is >= 400 and < 600)
@@ -497,6 +498,25 @@ public sealed class SettingsController(MeshApiClient api) : WebController
 
     [Authorize(AuthPolicies.Admin)]
     public async Task<IActionResult> Users(CancellationToken ct) => View(await api.UsersAsync(ct));
+
+    /// <summary>How long shared photos stay online, for everyone: shown to all, changed by an Admin.</summary>
+    [HttpGet]
+    public async Task<IActionResult> Photos(CancellationToken ct) => View(await api.ImageSettingsAsync(ct));
+
+    [HttpPost, Authorize(AuthPolicies.Admin)]
+    public async Task<IActionResult> Photos(string defaultExpiry, CancellationToken ct)
+    {
+        try
+        {
+            var settings = await api.SetImageSettingsAsync(defaultExpiry, ct);
+            Flash($"Shared photos are now {ImageExpiries.Describe(settings.DefaultExpiry)}. Photos already shared keep their time.");
+        }
+        catch (ApiException ex) when (ex.Status == HttpStatusCode.BadRequest)
+        {
+            FlashError(ex.Message);
+        }
+        return RedirectToAction(nameof(Photos));
+    }
 
     [HttpGet, Authorize(AuthPolicies.Admin)]
     public IActionResult CreateUser() => View(new CreateUserViewModel());

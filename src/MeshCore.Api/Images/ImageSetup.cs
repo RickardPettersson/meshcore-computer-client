@@ -18,6 +18,8 @@ public static class ImageSetup
             .Validate(o => o.MaxDimension is >= 160 and <= 8000, "Images:MaxDimension must be 160–8000.")
             .ValidateOnStart();
 
+        services.AddSingleton<ImageExpirySetting>();
+
         services.AddHttpClient<ImageHostClient>((sp, c) =>
         {
             c.Timeout = sp.GetRequiredService<IOptions<ImageUploadOptions>>().Value.Timeout;

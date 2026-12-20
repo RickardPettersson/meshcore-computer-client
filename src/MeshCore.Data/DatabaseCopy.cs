@@ -39,7 +39,7 @@ public static class DatabaseCopy
 
     /// <summary>The tables in copy order: messages before their routes.</summary>
     public static IReadOnlyList<string> Tables { get; } =
-        ["Users", "AuthValues", "Channels", "Contacts", "HeardNodes", "Messages", "MessageRoutes", "ReadMarkers", "BatteryReadings"];
+        ["Users", "AuthValues", "PlatformSettings", "Channels", "Contacts", "HeardNodes", "Messages", "MessageRoutes", "ReadMarkers", "BatteryReadings"];
 
     /// <summary>The source must have the app's schema, fully up to date: the copy doesn't change it.</summary>
     public static async Task CheckSourceAsync(CopyEndpoint source, CancellationToken cancellationToken = default)
@@ -107,6 +107,7 @@ public static class DatabaseCopy
         await CopyByKeyAsync(source, target, db => db.Users, "Users", u => u.Id, progress, cancellationToken).ConfigureAwait(false);
         // The token-signing key goes too. It's encrypted with the source API's keys: an API elsewhere can't read it and makes a new one.
         await CopyByKeyAsync(source, target, db => db.AuthValues, "AuthValues", v => v.Name, progress, cancellationToken).ConfigureAwait(false);
+        await CopyByKeyAsync(source, target, db => db.PlatformSettings, "PlatformSettings", s => s.Name, progress, cancellationToken).ConfigureAwait(false);
         await CopyByKeyAsync(source, target, db => db.Channels, "Channels", c => c.Index.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), progress, cancellationToken).ConfigureAwait(false);
         await CopyByKeyAsync(source, target, db => db.Contacts, "Contacts", c => c.PublicKey, progress, cancellationToken).ConfigureAwait(false);
         await CopyByKeyAsync(source, target, db => db.HeardNodes, "HeardNodes", h => h.PublicKey, progress, cancellationToken).ConfigureAwait(false);
@@ -130,6 +131,7 @@ public static class DatabaseCopy
         [
             await SummarizeByKeyAsync(endpoint, db => db.Users, "Users", u => u.Id, cancellationToken).ConfigureAwait(false),
             await SummarizeByKeyAsync(endpoint, db => db.AuthValues, "AuthValues", v => v.Name, cancellationToken).ConfigureAwait(false),
+            await SummarizeByKeyAsync(endpoint, db => db.PlatformSettings, "PlatformSettings", s => s.Name, cancellationToken).ConfigureAwait(false),
             await SummarizeByKeyAsync(endpoint, db => db.Channels, "Channels", c => c.Index.ToString("D3", System.Globalization.CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false),
             await SummarizeByKeyAsync(endpoint, db => db.Contacts, "Contacts", c => c.PublicKey, cancellationToken).ConfigureAwait(false),
             await SummarizeByKeyAsync(endpoint, db => db.HeardNodes, "HeardNodes", h => h.PublicKey, cancellationToken).ConfigureAwait(false),

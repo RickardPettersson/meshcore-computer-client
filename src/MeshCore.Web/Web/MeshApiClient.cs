@@ -228,6 +228,10 @@ public sealed class MeshApiClient(HttpClient http)
 
     public Task<ImageSettingsResponse> ImageSettingsAsync(CancellationToken ct = default) => GetAsync<ImageSettingsResponse>("images/settings", ct);
 
+    /// <summary>How long shared photos stay online, for everyone (Admin only).</summary>
+    public Task<ImageSettingsResponse> SetImageSettingsAsync(string defaultExpiry, CancellationToken ct = default) =>
+        SendAsync<ImageSettingsResponse>(HttpMethod.Put, "images/settings", new SetImageSettingsRequest(defaultExpiry), ct);
+
     /// <summary>Uploads a photo through the API (which shrinks it, strips its metadata and sends it to the image host).</summary>
     public async Task<ImageUploadResponse> UploadImageAsync(Stream file, string fileName, string? contentType, string? expires, CancellationToken ct = default)
     {

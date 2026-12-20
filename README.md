@@ -90,7 +90,7 @@ Open **http://localhost:5080** on this computer, or **http://&lt;this computer's
    its EXIF data (including GPS location) and uploads it to [Litterbox](https://litterbox.catbox.moe) (deleted after
    1 hour to 3 days) or [Catbox](https://catbox.moe) (kept), then puts the short link (~36 characters) in your message.
    Uploads aren't listed anywhere, but **anyone with the link can open it**, and messages in the Public channel can be read by
-   everyone on the mesh. Choose how long photos are kept under the message box. See [setup](docs/SETUP.md#images).
+   everyone on the mesh. An Admin chooses how long photos stay online under Settings → Photos. See [setup](docs/SETUP.md#images).
 7. Web addresses in messages are links that open in a new tab.
 8. **Battery:** shown as % and volts (Device page, dashboard, and a contact's status and telemetry). Mark contacts as **My device**
    (contact page) and the app checks their battery and temperature once an hour, together with this radio's battery. **My devices**
@@ -147,7 +147,7 @@ Admins add more users with `POST /api/v1/users`. Each new user must change their
 `hasRoute`. For a channel message you sent, the route is its heard repeats (`sent: true`): each repeater heard passing it
 on.
 
-**Images:** `POST /api/v1/images` (multipart: `file`, `expires` = `1h`/`12h`/`24h`/`72h`/`keep`) returns `{ url, expiresAt, … }`.
+**Images:** `POST /api/v1/images` (multipart: `file`, optional `expires` = `1h`/`12h`/`24h`/`72h`/`keep`, else the platform's setting) returns `{ url, expiresAt, … }`. `GET /api/v1/images/settings` shows how long photos stay online; `PUT` with `{ "defaultExpiry": "24h" }` changes it (Admin).
 
 **Live updates:** connect a SignalR client to `http://127.0.0.1:5081/api/v1/hub`. Send the token as a bearer header,
 or as `?access_token=` for WebSockets. It sends `message` (new message, delivery status, or a route heard after the message), `radio`, `contacts` and `channels` events.
@@ -198,7 +198,7 @@ Version 1.1.0, with the built-in radio simulator. The website looks the same in 
 
 **Desktop**
 
-![Channel chat on a desktop: messages with sender, hops and signal; the photo button and "photos kept" picker under the message box](docs/screenshots/v1.1.0-chat-desktop.png)
+![Channel chat on a desktop: messages with sender, hops and signal; the photo button next to the message box](docs/screenshots/v1.1.0-chat-desktop.png)
 
 | Dashboard | Contacts | Device |
 |---|---|---|

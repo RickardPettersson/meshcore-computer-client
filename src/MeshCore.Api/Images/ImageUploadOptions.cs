@@ -14,7 +14,7 @@ public sealed class ImageUploadOptions
     /// <summary>Turn image upload off entirely (the button disappears and the API answers 403).</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>What the chat picker starts on: <c>1h</c>, <c>12h</c>, <c>24h</c>, <c>72h</c> (Litterbox) or <c>keep</c> (Catbox).</summary>
+    /// <summary>How long shared photos stay online until an Admin chooses on the Settings page: <c>1h</c>, <c>12h</c>, <c>24h</c>, <c>72h</c> (Litterbox) or <c>keep</c> (Catbox).</summary>
     public string DefaultExpiry { get; set; } = "72h";
 
     /// <summary>Longest side after shrinking, in pixels.</summary>

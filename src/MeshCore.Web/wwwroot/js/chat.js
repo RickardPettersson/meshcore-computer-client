@@ -260,24 +260,13 @@
     function setUpImages(form, textarea, error) {
         var button = form.querySelector('[data-image-button]');
         var input = form.querySelector('[data-image-input]');
-        var expiry = form.querySelector('[data-image-expiry]');
-        var options = form.querySelector('[data-image-options]');
         var hint = form.querySelector('[data-composer-hint]');
         if (!button || !input || !form.dataset.uploadUrl) { return; }
         var maxBytes = parseInt(form.dataset.maxUpload, 10) || 0;
-        var storageKey = 'mesh.imageExpiry';
 
         button.classList.remove('d-none');
-        if (options) { options.classList.remove('d-none'); options.classList.add('d-inline-flex'); }
-        try {
-            var saved = window.localStorage.getItem(storageKey);
-            if (saved && expiry && expiry.querySelector('option[value="' + saved + '"]')) { expiry.value = saved; }
-        } catch (e) { /* storage blocked: keep the default */ }
-        if (expiry) {
-            expiry.addEventListener('change', function () {
-                try { window.localStorage.setItem(storageKey, expiry.value); } catch (e) { /* ignore */ }
-            });
-        }
+        // How long photos stay online is the platform's setting now (Settings → Photos): forget the old per-browser choice.
+        try { window.localStorage.removeItem('mesh.imageExpiry'); } catch (e) { /* storage blocked */ }
 
         button.addEventListener('click', function () { input.click(); });
         input.addEventListener('change', function () {
@@ -324,7 +313,6 @@
 
             var body = new FormData();
             body.append('file', file, file.name || 'pasted.png');
-            if (expiry) { body.append('expires', expiry.value); }
             if (token) { body.append('__RequestVerificationToken', token.value); }
             fetch(form.dataset.uploadUrl, { method: 'POST', body: body, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
                 .then(function (r) {

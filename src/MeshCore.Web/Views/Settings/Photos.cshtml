@@ -1,0 +1,43 @@
+@model ImageSettingsResponse
+@{
+    ViewData["Title"] = "Photos";
+    var isAdmin = User.IsInRole(nameof(UserRole.Admin));
+}
+<partial name="_PageHeader" model="@(("Photos", (string?)"How long photos shared in chats stay online"))" />
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        @if (!Model.Enabled)
+        {
+            <div class="alert alert-secondary">Sharing photos is turned off on this platform (<code>Images:Enabled</code> in the API's settings).</div>
+        }
+        else if (isAdmin)
+        {
+            <form asp-action="Photos" method="post" class="card card-body">
+                <label for="defaultExpiry" class="form-label fw-semibold">Shared photos stay online for</label>
+                <select id="defaultExpiry" name="defaultExpiry" class="form-select mb-2">
+                    @foreach (var e in ImageExpiries.All)
+                    {
+                        <option value="@e.Value" selected="@(e.Value == Model.DefaultExpiry)">@e.Label</option>
+                    }
+                </select>
+                <p class="small text-body-secondary">
+                    For everyone, on every device. 1 hour to 3 days: deleted afterwards (Litterbox). Keep: on Catbox until
+                    nobody has opened it for 2 years. Photos already shared keep the time they were shared with.
+                </p>
+                <div><button type="submit" class="btn btn-primary">Save</button></div>
+            </form>
+        }
+        else
+        {
+            <div class="card card-body">
+                <div class="fw-semibold">Shared photos are @ImageExpiries.Describe(Model.DefaultExpiry).</div>
+                <p class="small text-body-secondary mb-0">An Admin chooses this for everyone.</p>
+            </div>
+        }
+        <p class="small text-body-secondary mt-3">
+            Photos are shrunk and stripped of their location before they're uploaded. Anyone with the link can open one;
+            it isn't listed anywhere.
+        </p>
+    </div>
+</div>
