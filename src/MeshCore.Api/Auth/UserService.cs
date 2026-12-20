@@ -24,6 +24,9 @@ public sealed class AuthOptions
 
     public TimeSpan TokenLifetime { get; set; } = TimeSpan.FromHours(8);
 
+    /// <summary>How long a token from a sign-in with "keep me signed in" lasts. Renewing it while in use starts it over.</summary>
+    public TimeSpan RememberedTokenLifetime { get; set; } = TimeSpan.FromDays(30);
+
     public int LockoutAttempts { get; set; } = 5;
 
     public TimeSpan LockoutDuration { get; set; } = TimeSpan.FromMinutes(15);

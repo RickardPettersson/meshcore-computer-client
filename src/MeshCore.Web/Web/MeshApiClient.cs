@@ -48,8 +48,8 @@ public sealed class MeshApiClient(HttpClient http)
     public Task<TokenResponse> SetupAsync(string username, string password, string? setupCode = null, CancellationToken ct = default) =>
         PostAsync<TokenResponse>("auth/setup", new SetupRequest(username, password, setupCode), ct);
 
-    public Task<TokenResponse> SignInAsync(string username, string password, CancellationToken ct = default) =>
-        PostAsync<TokenResponse>("auth/token", new CredentialsRequest(username, password), ct);
+    public Task<TokenResponse> SignInAsync(string username, string password, bool rememberMe = false, CancellationToken ct = default) =>
+        PostAsync<TokenResponse>("auth/token", new CredentialsRequest(username, password, rememberMe), ct);
 
     // ---- Auth (signed in) -----------------------------------------------------
 
@@ -57,6 +57,18 @@ public sealed class MeshApiClient(HttpClient http)
 
     public Task<TokenResponse> ChangePasswordAsync(string current, string next, CancellationToken ct = default) =>
         PostAsync<TokenResponse>("auth/change-password", new ChangePasswordRequest(current, next), ct);
+
+    /// <summary>
+    /// A fresh token for <paramref name="accessToken"/>'s user, of the same kind. Takes the token itself: it runs while the
+    /// sign-in cookie is being read, before the request has a user (<see cref="WebSessionRenewal"/>).
+    /// </summary>
+    public async Task<TokenResponse> RenewTokenAsync(string accessToken, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "auth/renew");
+        request.Headers.TryAddWithoutValidation(MeshHeaders.User, accessToken);
+        using var response = await SendRawAsync(request, ct);
+        return (await response.Content.ReadFromJsonAsync<TokenResponse>(Json, ct))!;
+    }
 
     // ---- Users (Admin) ----------------------------------------------------------
 
@@ -351,7 +363,8 @@ public sealed class ApiTokenHandler(IHttpContextAccessor accessor) : DelegatingH
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (accessor.HttpContext is { } http && await http.GetTokenAsync(TokenName) is { } token)
+        // A call that brings its own token (a renewal) keeps it; reading the cookie then would wait on itself.
+        if (!request.Headers.Contains(MeshHeaders.User) && accessor.HttpContext is { } http && await http.GetTokenAsync(TokenName) is { } token)
         {
             request.Headers.Remove(MeshHeaders.User);
             request.Headers.TryAddWithoutValidation(MeshHeaders.User, token);
@@ -368,6 +381,6 @@ internal static class TokenClaims
     /// </summary>
     public static IEnumerable<System.Security.Claims.Claim> From(string accessToken) =>
         new Microsoft.IdentityModel.JsonWebTokens.JsonWebToken(accessToken).Claims
-            .Where(c => c.Type is MeshClaims.UserId or MeshClaims.Username or MeshClaims.Role or MeshClaims.MustChangePassword)
+            .Where(c => c.Type is MeshClaims.UserId or MeshClaims.Username or MeshClaims.Role or MeshClaims.MustChangePassword or MeshClaims.Remember)
             .Select(c => new System.Security.Claims.Claim(c.Type, c.Value));
 }

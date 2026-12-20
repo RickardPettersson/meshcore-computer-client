@@ -67,7 +67,7 @@ public sealed class AccountController(MeshApiClient api, SetupGate gate) : WebCo
 
         try
         {
-            var token = await api.SignInAsync(model.Username, model.Password, ct);
+            var token = await api.SignInAsync(model.Username, model.Password, model.RememberMe, ct);
             await WebSignIn.SignInAsync(HttpContext, token, model.RememberMe);
             return token.User.MustChangePassword
                 ? RedirectToAction(nameof(ChangePassword))

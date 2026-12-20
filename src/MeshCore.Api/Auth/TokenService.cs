@@ -66,11 +66,24 @@ public sealed class TokenService(JwtKeyProvider keys, IOptions<AuthOptions> opti
     public static string AudienceFor(ApiEndpointKind endpoint) =>
         endpoint == ApiEndpointKind.Internal ? WebsiteAudience : LocalAudience;
 
-    public IssuedToken Issue(UserAccount user, string audience)
+    /// <param name="remember">A sign-in with "keep me signed in": the token lasts <see cref="AuthOptions.RememberedTokenLifetime"/>.</param>
+    public IssuedToken Issue(UserAccount user, string audience, bool remember = false)
     {
         ArgumentNullException.ThrowIfNull(user);
         var now = time.GetUtcNow();
-        var expires = now + options.Value.TokenLifetime;
+        var expires = now + (remember ? options.Value.RememberedTokenLifetime : options.Value.TokenLifetime);
+        var claims = new List<Claim>
+        {
+            new(MeshClaims.UserId, user.Id),
+            new(MeshClaims.Username, user.Username),
+            new(MeshClaims.Role, user.Role.ToString()),
+            new(MeshClaims.SecurityStamp, user.SecurityStamp),
+            new(MeshClaims.MustChangePassword, user.MustChangePassword ? "true" : "false"),
+        };
+        if (remember)
+        {
+            claims.Add(new Claim(MeshClaims.Remember, "true"));
+        }
         var descriptor = new SecurityTokenDescriptor
         {
             Issuer = Issuer,
@@ -79,14 +92,7 @@ public sealed class TokenService(JwtKeyProvider keys, IOptions<AuthOptions> opti
             NotBefore = now.UtcDateTime,
             Expires = expires.UtcDateTime,
             SigningCredentials = new SigningCredentials(keys.SigningKey, SecurityAlgorithms.HmacSha512),
-            Subject = new ClaimsIdentity(
-            [
-                new Claim(MeshClaims.UserId, user.Id),
-                new Claim(MeshClaims.Username, user.Username),
-                new Claim(MeshClaims.Role, user.Role.ToString()),
-                new Claim(MeshClaims.SecurityStamp, user.SecurityStamp),
-                new Claim(MeshClaims.MustChangePassword, user.MustChangePassword ? "true" : "false"),
-            ]),
+            Subject = new ClaimsIdentity(claims),
         };
         return new IssuedToken(new JsonWebTokenHandler().CreateToken(descriptor), expires);
     }

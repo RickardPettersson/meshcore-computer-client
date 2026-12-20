@@ -59,7 +59,7 @@ public sealed class AuthController(UserService users, TokenService tokens, TimeP
         var result = await users.LoginAsync(request.Username, request.Password, ClientAddress.Of(HttpContext)?.ToString(), ct);
         return result.Outcome switch
         {
-            LoginOutcome.Success => Ok(Token(result.User!)),
+            LoginOutcome.Success => Ok(Token(result.User!, request.RememberMe)),
             LoginOutcome.LockedOut => Problem(
                 statusCode: StatusCodes.Status423Locked,
                 title: "Account locked",
@@ -79,11 +79,23 @@ public sealed class AuthController(UserService users, TokenService tokens, TimeP
     [Authorize(AuthPolicies.SignedIn)]
     [EnableRateLimiting(AuthPolicies.AuthRateLimit)]
     public async Task<TokenResponse> ChangePassword(ChangePasswordRequest request, CancellationToken ct) =>
-        Token(await users.ChangePasswordAsync(User.UserId(), request.CurrentPassword, request.NewPassword, ct));
+        Token(await users.ChangePasswordAsync(User.UserId(), request.CurrentPassword, request.NewPassword, ct), Remembered);
 
-    private TokenResponse Token(UserAccount user)
+    /// <summary>
+    /// A fresh token for the signed-in user, of the same kind (8 hours, or 30 days with "keep me signed in"), so a sign-in
+    /// in use doesn't run out. The website renews its users' tokens on its own. A revoked or expired token gets 401.
+    /// </summary>
+    [HttpPost("renew")]
+    [Authorize(AuthPolicies.SignedIn)]
+    [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<TokenResponse>> Renew(CancellationToken ct) =>
+        await users.FindAsync(User.UserId(), ct) is { } user ? Token(user, Remembered) : Unauthorized();
+
+    private bool Remembered => User.FindFirst(MeshClaims.Remember)?.Value == "true";
+
+    private TokenResponse Token(UserAccount user, bool remember = false)
     {
-        var token = tokens.Issue(user, TokenService.AudienceFor(ApiEndpoint.Of(HttpContext)));
+        var token = tokens.Issue(user, TokenService.AudienceFor(ApiEndpoint.Of(HttpContext)), remember);
         return new TokenResponse(token.AccessToken, "Bearer", token.ExpiresAt, UserResponse.From(user, time.GetUtcNow()));
     }
 }

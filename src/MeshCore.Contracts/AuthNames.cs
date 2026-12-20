@@ -18,6 +18,9 @@ public static class MeshClaims
     public const string SecurityStamp = "sstamp";
     public const string MustChangePassword = "mcp";
 
+    /// <summary>"true" on a token from a sign-in with "keep me signed in": renewing it keeps the longer lifetime.</summary>
+    public const string Remember = "rem";
+
     /// <summary>The website's name (<c>Api:Website:Username</c>) on the website's own identity, see <see cref="MeshRoles.Website"/>.</summary>
     public const string ClientId = "client_id";
 }

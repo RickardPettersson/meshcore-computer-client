@@ -137,7 +137,7 @@ package, and don't depend on ASP.NET.
 
 | Resource | Endpoints |
 |---|---|
-| `auth` | `GET /auth/setup-required`, `POST /auth/setup` (first run only), `POST /auth/token`, `GET /auth/me`, `POST /auth/change-password` |
+| `auth` | `GET /auth/setup-required`, `POST /auth/setup` (first run only), `POST /auth/token`, `POST /auth/renew`, `GET /auth/me`, `POST /auth/change-password` |
 | `users` 🔒 | `GET /users`, `GET /users/{id}`, `POST /users`, `PUT /users/{id}` (role, enabled), `POST /users/{id}/reset-password`, `DELETE /users/{id}` |
 | `device` | `GET /device` (connection + node + hardware), `GET /device/battery`, `GET /device/time`, `POST /device/time` 🔒, `POST /device/advert`, `POST /device/reboot` 🔒 |
 | `contacts` | `GET /contacts[?includeRemoved]`, `GET /contacts/{key}`, `POST /contacts/refresh`, `POST /contacts/{key}/reset-path` 🔒, `DELETE /contacts/{key}` 🔒 |
@@ -164,10 +164,12 @@ package, and don't depend on ASP.NET.
   - A token works only on the endpoint that issued it. See [WEBSITE-PASSWORD.md](WEBSITE-PASSWORD.md).
 - **Secure by default.** The fallback policy requires a signed-in user who isn't waiting on a forced password change.
   Only `setup-required`, `setup`, `token`, `/healthz` and the API docs allow anonymous access.
-  - **`SignedIn` policy:** for `me` and `change-password` only, so users with a pending password change can still reach them.
+  - **`SignedIn` policy:** for `me`, `change-password` and `renew` only, so users with a pending password change can still reach them.
   - **`Admin` policy:** Admin role required.
-- **JWT** access tokens are HMAC-SHA512 signed and valid for 8 hours (`Auth:TokenLifetime`).
-  - Claims: `sub`, `name`, `role`, `sstamp` (security stamp) and `mcp` (must change password).
+- **JWT** access tokens are HMAC-SHA512 signed and valid for 8 hours (`Auth:TokenLifetime`), or 30 days for a sign-in with
+  "keep me signed in" (`rememberMe`, `Auth:RememberedTokenLifetime`).
+  - Claims: `sub`, `name`, `role`, `sstamp` (security stamp), `mcp` (must change password) and `rem` ("keep me signed in").
+  - `POST /auth/renew` gives a fresh token of the same kind for a valid one.
   - Every request checks the security stamp against the user file. A password reset, role change or disable revokes that user's tokens immediately.
 - **Rate limit** on `setup`, `token` and `change-password`: 10 requests per minute per IP address. Accounts lock for 15 minutes after 5 wrong passwords.
   - The website passes each browser's address in `X-MeshCore-Client-IP`, so the API limits and logs per browser.
@@ -196,7 +198,8 @@ Browser ──cookie──► MeshCore.Web (Razor views) ──website password 
 - **Sign-in:**
   - MVC calls `POST /api/v1/auth/token` and copies the token's claims into a cookie identity.
   - The JWT itself goes inside the encrypted cookie ticket (`StoreTokens`).
-  - The cookie expires together with the token, with no sliding expiry.
+  - The cookie expires together with the token. Once the token is an hour old, the next request renews it
+    (`POST /api/v1/auth/renew`) and re-issues the cookie, so a sign-in ends only after its lifetime without use.
 - **Calling the API:**
   - `MeshApiClient` (typed `HttpClient`) is the website's only way to data.
   - `WebsitePasswordHandler` adds the website password (`Authorization: Basic`), `ApiTokenHandler` the user's token

@@ -78,6 +78,9 @@ variable, e.g. `MeshCore__Connection=COM7` (two underscores).
    before you've made the account; in a cluster it's required (container mode, see
    [KUBERNETES-PLAN.md](KUBERNETES-PLAN.md#containers-settings-logs-health-k-03)).
 2. Under **Settings → Users**, add accounts for others. Each new user picks their own password at first sign-in.
+   A sign-in lasts as long as it's in use. It ends after 8 hours without using the site, or 30 days with
+   **Keep me signed in on this device** ticked (the right choice on your phone). Changing the times: `Auth:TokenLifetime` and
+   `Auth:RememberedTokenLifetime` in the API's settings.
 3. Under **Device → Node settings**, give your node a short name.
 
 Started in a terminal, the API also gives you a console chat (`/help`).

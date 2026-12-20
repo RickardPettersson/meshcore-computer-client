@@ -46,8 +46,6 @@ public static class WebSignIn
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(token);
-        var identity = new ClaimsIdentity(TokenClaims.From(token.AccessToken),
-            CookieAuthenticationDefaults.AuthenticationScheme, MeshClaims.Username, MeshClaims.Role);
         var properties = new AuthenticationProperties
         {
             // The cookie lives exactly as long as the token inside it.
@@ -56,8 +54,11 @@ public static class WebSignIn
             AllowRefresh = false,
         };
         properties.StoreTokens([new AuthenticationToken { Name = ApiTokenHandler.TokenName, Value = token.AccessToken }]);
-        return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), properties);
+        return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, PrincipalFor(token.AccessToken), properties);
     }
+
+    internal static ClaimsPrincipal PrincipalFor(string accessToken) => new(new ClaimsIdentity(TokenClaims.From(accessToken),
+        CookieAuthenticationDefaults.AuthenticationScheme, MeshClaims.Username, MeshClaims.Role));
 
     /// <summary>Re-issues the cookie with a new token (after a password change), keeping "remember me".</summary>
     public static async Task RefreshAsync(HttpContext http, TokenResponse token)

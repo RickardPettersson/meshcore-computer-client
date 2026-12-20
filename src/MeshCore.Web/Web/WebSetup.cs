@@ -84,8 +84,9 @@ public static partial class WebSetup
             o.LoginPath = "/Account/Login";
             o.LogoutPath = "/Account/Logout";
             o.AccessDeniedPath = "/Account/AccessDenied";
-            o.SlidingExpiration = false; // The cookie expires with the API token inside it.
+            o.SlidingExpiration = false; // The cookie expires with the API token inside it,
             o.ExpireTimeSpan = TimeSpan.FromHours(8);
+            o.Events.OnValidatePrincipal = WebSessionRenewal.RenewAsync; // which is renewed while the user is active.
             o.Events.OnRedirectToLogin = ctx =>
             {
                 // The page's scripts and its live updates can't follow a redirect to the sign-in page (they'd get its

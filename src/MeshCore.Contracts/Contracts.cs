@@ -20,9 +20,14 @@ public sealed record SetupRequest(
     [Required, StringLength(CredentialRules.MaxPasswordLength)] string Password,
     [StringLength(CredentialRules.MaxPasswordLength)] string? SetupCode = null);
 
+/// <summary>
+/// Signing in. With <paramref name="RememberMe"/> the token lasts <c>Auth:RememberedTokenLifetime</c> (30 days) instead of
+/// <c>Auth:TokenLifetime</c> (8 hours); either way <c>POST /api/v1/auth/renew</c> gives a fresh one of the same kind.
+/// </summary>
 public sealed record CredentialsRequest(
     [Required, StringLength(CredentialRules.MaxUsernameLength)] string Username,
-    [Required, StringLength(CredentialRules.MaxPasswordLength)] string Password);
+    [Required, StringLength(CredentialRules.MaxPasswordLength)] string Password,
+    bool RememberMe = false);
 
 public sealed record ChangePasswordRequest(
     [Required] string CurrentPassword,

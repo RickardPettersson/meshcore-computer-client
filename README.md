@@ -137,6 +137,8 @@ curl -X POST http://127.0.0.1:5081/api/v1/auth/setup -H "content-type: applicati
 
 Send the returned `accessToken` as `Authorization: Bearer <token>`. Later sign-ins use `POST /api/v1/auth/token`
 (at most 10 sign-in attempts a minute per address, scripts on this computer included; reuse the token until it expires).
+A token lasts 8 hours, or 30 days with `"rememberMe": true` (`Auth:TokenLifetime`, `Auth:RememberedTokenLifetime`).
+`POST /api/v1/auth/renew` with a valid token returns a fresh one of the same kind.
 Admins add more users with `POST /api/v1/users`. Each new user must change their temporary password at first sign-in.
 
 **Battery history:** `PUT /api/v1/contacts/{key}/mine`, `GET /api/v1/battery` (my devices), `GET /api/v1/battery/{node}?days=7`
