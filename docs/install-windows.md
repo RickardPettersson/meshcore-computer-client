@@ -4,8 +4,10 @@ For Windows 10 and 11 (64-bit). No .NET install needed. Other systems: [Linux](i
 
 MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
 (the website for browsers and phones). You can start them by hand, or install them as two Windows services that start with
-the computer. A third, **MeshCore.Bridge** (the radio bridge), is only for a radio on another computer than the API: see
-[Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
+the computer. A third, **MeshCore.Bridge** (the radio bridge), holds the radio for an API somewhere else: another
+computer, or a Kubernetes cluster. In the recommended setup, this computer runs only the bridge, next to the radio, and
+the platform runs in a cluster: see [KUBERNETES.md](KUBERNETES.md#7-the-radio-bridge-at-home) (`-Only bridge`). For an API
+on another computer: [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
 
 ## 1. Download and unpack
 
@@ -67,8 +69,6 @@ Restart `meshcore-api` after changing `api\appsettings.json`, and `meshcore-web`
 
 Don't run `start-platform.ps1` while the services run: they would compete for the radio and the ports.
 
-Coming from 1.x? The installer brings its data over: see [Upgrade from 1.x](UPGRADE-1X.md).
-
 The API on one computer and the website on another? See
 [Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere) (`-Only api` and `-Only web`).
 The radio next to another computer than the API? See [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api) (`-BridgeAddress` and `-Only bridge`).
@@ -108,6 +108,5 @@ has to be set up again (`-NewWebsitePassword`).
 | The site says "API unreachable" | Is `meshcore-api` running? Its log says why it stopped. |
 | The site says "The API refused the website password" | One side got a new password and the other didn't: run the installer with `-NewWebsitePassword`. |
 | "start-platform.ps1 is not digitally signed" or "running scripts is disabled on this system" | The files still carry the downloaded-from-the-internet mark: unblock them ([step 1](#1-download-and-unpack)). Or allow scripts for that one window: `Set-ExecutionPolicy -Scope Process Bypass`. |
-| Coming from 1.x | The installer finds the 1.x service, brings its data over and removes it; a 1.x you started yourself: `-Import1x <its folder>`. See [Upgrade from 1.x](UPGRADE-1X.md). |
 
 More problems: [troubleshooting](SETUP.md#troubleshooting).

@@ -1,10 +1,8 @@
 # The database: SQLite or MySQL
 
 The API keeps the messages, contacts, channels, routes and battery history in a database. **SQLite is the default**:
-one file, `meshcore.db` in the API's data folder, nothing to set up. From version 2.3 the API can use **MySQL** instead.
-The website has no database of its own.
-
-How it was built and tested: [DATABASE-PLAN.md](DATABASE-PLAN.md).
+one file, `meshcore.db` in the API's data folder, nothing to set up. The API can use **MySQL** instead, and must in a
+Kubernetes cluster ([KUBERNETES.md](KUBERNETES.md)). The website has no database of its own.
 
 - [Which one?](#which-one)
 - [Make the MySQL database](#make-the-mysql-database)
@@ -26,7 +24,7 @@ How it was built and tested: [DATABASE-PLAN.md](DATABASE-PLAN.md).
 
 - **Versions:** MySQL 8.0 and 8.4 LTS (tested on 8.4). MariaDB isn't supported (the provider is Oracle's, which doesn't
   support it), and neither is MySQL 5.7.
-- **The users are in the database** since 2.4, so they move to MySQL with the rest. So are the encryption keys behind
+- **The users are in the database**, so they move to MySQL with the rest. So are the encryption keys behind
   sign-ins, the API's and the website's. They are **not** copied by `migrate-database`: on Windows they only work for
   the account that made them, so the API makes new ones on the new database and everyone signs in once. The `keys/`
   folder in the API's data folder stays: it encrypts the passwords in the settings files, this database's among them,

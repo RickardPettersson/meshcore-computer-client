@@ -92,7 +92,7 @@ Options:
 | `-Radio 192.168.1.212:5000` | Uses this radio for this run (`COM11` for USB), instead of the one in the settings |
 | `-SameWindow` | Runs both programs in this one window, and one Ctrl+C stops both. The console chat is off then (one keyboard, two programs). |
 | `-NoBrowser` | Doesn't open the browser |
-| `-PortOffset 10000` | Adds 10000 to all four ports (15080, 15443, 15081, 15082), for example to try 2.0 while 1.x still runs |
+| `-PortOffset 10000` | Adds 10000 to all four ports (15080, 15443, 15081, 15082), for example to run a second copy beside one that's already running |
 | `-NewWebsitePassword` | Makes a new website password for both programs before starting them |
 | `-Bridge` | Also starts MeshCore.Bridge, the radio bridge: the bridge holds the radio (or the simulator) and the API takes it from the bridge, on this computer only (port 5083). The bridge password is set up like the website password. With `-Radio` the bridge holds that radio; your data and settings stay as they are. See [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api). |
 | `-NewBridgePassword` | With `-Bridge`: makes a new bridge password for the API and the bridge before starting them |
@@ -209,7 +209,7 @@ Windows user, so it can't be copied to another computer: set it again there. Fro
 
 | You see | Do this |
 |---|---|
-| `start-platform.ps1`: "Ports … are already in use" | MeshCore is already running: 1.x as a window or a service, or another copy. Stop it, or use `-PortOffset 10000`. |
+| `start-platform.ps1`: "Ports … are already in use" | MeshCore is already running, as a window, a service or another copy. Stop it, or use `-PortOffset 10000`. |
 | `start-platform.ps1`: "MeshCore.Api didn't answer" | Read the API's window: it says why it stopped (for example a settings file with a typo). |
 | Website: "API unreachable" | The API isn't running yet, or has stopped. Start it; the page carries on by itself. |
 | Website: "The website password isn't set up" | One side or both has no password: run the [one line](#the-website-password-once), then restart both. |

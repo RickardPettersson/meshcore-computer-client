@@ -1,8 +1,10 @@
 # MeshCore Computer Client in Kubernetes
 
 This guide runs MeshCore Computer Client in a Kubernetes cluster with Argo CD: the website and the API in the
-cluster, the radio at home next to a small computer running the radio bridge. It's written for someone who knows their
-cluster and Argo CD but hasn't seen this app before.
+cluster, the radio at home next to a small computer running the radio bridge. **This is the recommended way to run
+it:** nothing at home is reachable from the internet, the website has a public certificate that phones trust as it is,
+and the pods can restart or move at any time because all data is in MySQL. It's written for someone who knows their
+cluster and Argo CD but hasn't seen this app before. Other ways to run it: [SETUP.md](SETUP.md).
 
 Every command here is run by the project's CI in a throwaway cluster (kind) on every change, except where it says so.
 
@@ -43,7 +45,9 @@ They run as a non-root user with a read-only file system.
   certificate it can trust, so a public one is simplest.
 - **A host name** pointing at your ingress, for example `meshcore.example.com`.
 - **MySQL 8.0 or 8.4**: the example MySQL in the cluster (`deploy/kubernetes/mysql`), or a server you have.
-- At home: a computer next to the radio for the bridge, from the release packages (Windows, Linux, macOS, Raspberry Pi).
+- At home: the radio, best with the WiFi companion firmware ([HELTEC-V4-WIFI.md](HELTEC-V4-WIFI.md) for a Heltec V4),
+  and an always-on computer on the same network for the bridge, from the release packages (Windows, Linux, macOS,
+  Raspberry Pi).
 
 The files are in this repository: [`deploy/kubernetes`](https://github.com/RickardPettersson/meshcore-computer-client/tree/main/deploy/kubernetes) (Kustomize) and
 [`deploy/argocd`](https://github.com/RickardPettersson/meshcore-computer-client/tree/main/deploy/argocd) (the two Applications).
@@ -132,13 +136,26 @@ your controller's (the API and the website only accept connections from it), and
 Copy `deploy/argocd/application-mysql.yaml` and `deploy/argocd/application.yaml` to the Git repository with your Argo CD
 Applications, and change:
 
-- `targetRevision`: the release to run, for example `v2.4.0`. The manifests at that tag name that release's images.
+- `targetRevision`: the release to run, the newest tag on the
+  [Releases page](https://github.com/RickardPettersson/meshcore-computer-client/releases) (for example `v2.4.3`). The
+  manifests at that tag name that release's images.
 - The host name in `application.yaml` (twice, in its patch).
-- Without the example MySQL: leave out `application-mysql.yaml`, and set `Database__ConnectionString` to your server
-  with another patch in `application.yaml` (the database and user must exist; the API makes the tables).
+- Without the example MySQL: leave out `application-mysql.yaml`, and point `Database__ConnectionString` at your server
+  with another patch in `application.yaml`. The database and its user must exist; the API makes the tables. The
+  password is still `password` in the Secret `meshcore-database` (section 4; `root-password` isn't needed then):
 
-Apply the MySQL Application first. If you're moving an existing install, do that now (section 8), before the app ever
-starts. Then the app:
+  ```yaml
+          - target:
+              kind: ConfigMap
+              name: meshcore-config
+            patch: |-
+              - op: replace
+                path: /data/Database__ConnectionString
+                value: Server=mysql.example.com;Database=meshcore;User=meshcore
+  ```
+
+Apply the MySQL Application first (if you use it). If you're moving an existing install, do that now (section 8),
+before the app ever starts. Then the app:
 
 ```bash
 kubectl apply -n argocd -f application-mysql.yaml
@@ -215,7 +232,8 @@ Either way, the website's **Device** page then shows *Radio bridge* with its nam
 
 Your messages, contacts, channels, routes, battery history and users can come along.
 
-1. **Update the old install to 2.4 first** and start it once: its users move into its database (`meshcore.db`).
+1. **Update the old install to the release you'll run in the cluster**, and start it once: its users move into its
+   database (`meshcore.db`).
 2. **Stop its API** (the service `meshcore-api`, or the program).
 3. With the example MySQL **running and the app not yet deployed** (section 5), forward MySQL to that computer:
 

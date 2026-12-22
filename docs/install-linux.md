@@ -5,8 +5,11 @@ Other systems: [Windows](install-windows.md), [macOS](install-macos.md).
 
 MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
 (the website for browsers and phones). Installed, they run as two systemd services, **meshcore-api** and **meshcore-web**.
-A third, **meshcore-bridge** (the radio bridge), is installed too but stays off: it's only for a radio on another
-computer than the API, see [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
+A third, **meshcore-bridge** (the radio bridge), is installed too but stays off until you set it up. It holds the radio
+for an API somewhere else: another computer, or a Kubernetes cluster. In the recommended setup, this computer (a
+Raspberry Pi is enough) runs only the bridge, next to the radio, and the platform runs in a cluster: see
+[KUBERNETES.md](KUBERNETES.md#7-the-radio-bridge-at-home). For an API on another computer:
+[Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
 
 - **Ubuntu, Debian, Linux Mint, Raspberry Pi OS:** use the [.deb package](#ubuntu-debian-raspberry-pi-os-deb). It installs both
   services, and updates like any other package.
@@ -60,10 +63,6 @@ Install the newer `.deb` the same way: `sudo apt install ./meshcore-computer-cli
 on the new version. Your settings, the website password and the data are kept. If you changed an `appsettings.json` and the new
 version's default has changed too, apt asks which one to keep; the default answer keeps yours. Database changes are applied
 automatically.
-
-Coming from 1.x (one service, `meshcore-computer-client`)? The package turns the old service off and brings your data,
-users, radio setting and the certificate authority phones trust over; everyone signs in again once. The 1.x data is kept in
-`/var/lib/meshcore-computer-client/1.x`. See [Upgrade from 1.x](UPGRADE-1X.md).
 
 The API on one computer and the website on another? See
 [Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere).
@@ -122,8 +121,6 @@ It installs the same two services, in the same places, as the `.deb`: programs i
 `/var/lib/meshcore-computer-client/{api,web}`. Everything in [Every day](#every-day) and [Where things are](#where-things-are) applies,
 except that `meshcore-cli` is linked in `/usr/local/bin`.
 
-- **From 1.x** (its `meshcore` service in `/opt/meshcore`): the installer removes that service and brings its data over
-  ([Upgrade from 1.x](UPGRADE-1X.md)).
 - **Update:** unpack the new version and run its `sudo ./service/install-linux-service.sh`. Settings, the website password and data are kept.
 - **A new website password:** `sudo ./service/install-linux-service.sh --new-website-password`.
 - **Remove:** `sudo ./service/install-linux-service.sh --uninstall` removes both services, and keeps the programs, settings and data.

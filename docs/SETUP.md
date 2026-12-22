@@ -1,7 +1,20 @@
 # Setup Guide
 
-How to set up MeshCore Computer Client on a computer that's always on, connect it to your radio, and use it
-from phones and desktops on your network.
+How to set up MeshCore Computer Client, connect it to your radio, and use it from phones and desktops.
+
+**The recommended setup** is a radio with the WiFi companion firmware on your home network, the radio bridge on an
+always-on computer there, and the platform (API and website) in a Kubernetes cluster:
+[KUBERNETES.md](KUBERNETES.md). This page has everything else: the settings and features every setup shares, and the
+layouts on your own computers.
+
+| Layout | Where things run | Section |
+|---|---|---|
+| **Bridge at home + Kubernetes** (recommended) | The bridge next to the radio; the API, website and MySQL in a cluster | [KUBERNETES.md](KUBERNETES.md) |
+| **One computer** | The API and website on one always-on computer, the radio on WiFi or USB | [Install](#install) |
+| **Bridge + one computer** | The bridge next to the radio; the API and website on another computer | [Radio bridge](#radio-bridge-the-radio-on-another-computer-than-the-api) |
+| **Two computers** | The API next to the radio; the website elsewhere | [Two computers](#two-computers-the-api-with-the-radio-the-website-elsewhere) |
+| **Three computers** | The bridge, the API and the website each on their own | Both sections above |
+| **Console apps** | The programs in terminal windows, for trying it out | [RUN-LOCAL.md](RUN-LOCAL.md) |
 
 ## Install
 
@@ -15,8 +28,7 @@ First install it on your computer. Every package is self-contained: **no .NET in
 | Mac (Apple silicon or Intel) | `MeshCoreComputerClient-<version>-osx-arm64.tar.gz` / `-osx-x64.tar.gz` | [Install on macOS](install-macos.md) |
 
 Download them from the [Releases page](https://github.com/RickardPettersson/meshcore-computer-client/releases).
-Coming from 1.x? Your data, users and the certificate phones trust come over: see [Upgrade from 1.x](UPGRADE-1X.md).
-Each guide covers downloading, starting it automatically, updating, where its files are, and problems specific to that system.
+Each package has all three programs (the API, the website and the radio bridge). Each guide covers downloading, starting it automatically, updating, where its files are, and problems specific to that system.
 The radio on another computer than the API? See [Radio bridge](#radio-bridge-the-radio-on-another-computer-than-the-api).
 This page covers everything that's the same everywhere.
 
@@ -75,8 +87,7 @@ variable, e.g. `MeshCore__Connection=COM7` (two underscores).
 1. Open **http://localhost:5080** (or **http://&lt;computer's IP&gt;:5080** from another device) and create the **Admin** account.
    That only works while there are no users. If the API's settings have a setup code (`MeshCore:SetupCode`), the setup
    page asks for it, so only someone who knows it can make the Admin. Worth setting when the website is reachable
-   before you've made the account; in a cluster it's required (container mode, see
-   [KUBERNETES-PLAN.md](KUBERNETES-PLAN.md#containers-settings-logs-health-k-03)).
+   before you've made the account; in a cluster it's required (see [KUBERNETES.md](KUBERNETES.md#6-the-first-user)).
 2. Under **Settings → Users**, add accounts for others. Each new user picks their own password at first sign-in.
    A sign-in lasts as long as it's in use. It ends after 8 hours without using the site, or 30 days with
    **Keep me signed in on this device** ticked (the right choice on your phone). Changing the times: `Auth:TokenLifetime` and
@@ -174,8 +185,8 @@ received it. Private messages have no heard repeats: their copies can't be read.
   nodes also appear among the nodes heard advertising (for **Add contact**). A repeater with no known location, or an
   ID no known repeater has, shows as a **dotted** gap. Once its advert is heard, old routes fill in too.
 - **What it can't show:**
-  - messages received before this version, or while the app wasn't connected to the radio (the radio only reports
-    packets to a connected app);
+  - messages received while the route map was off, or while the app wasn't connected to the radio (the radio only
+    reports packets to a connected app);
   - messages that came by a **direct route**: their path is used up on the way, so only the known route to the contact
     can be shown;
   - your own private messages, and channel messages no repeater within your radio's range passed on;
@@ -388,13 +399,11 @@ then every 30 seconds.
 Below, the API's computer is `192.168.1.20`, the bridge's is `192.168.1.40`, and the radio is at
 `192.168.1.212:5000` (or on USB). Use your own addresses, and give both computers fixed ones. First install the release
 package on each computer, following its install guide ([Windows](install-windows.md), [Linux](install-linux.md),
-[macOS](install-macos.md)). Packages from version 2.2 have the bridge.
+[macOS](install-macos.md)).
 
 **Run every command from the package's root folder** (the one with `start-platform.ps1` and the `api`, `web` and
 `bridge` folders), as written: `.\api\MeshCore.Api.exe …`, `.\bridge\MeshCore.Bridge.exe …`. A program uses the
-`appsettings.json` of the folder you're in if it's that program's, otherwise the one in its own folder. Version 2.2.0
-doesn't check whose file it is (2.2.1 does): run from inside `api`, its bridge would write its password into the
-API's settings.
+`appsettings.json` of the folder you're in if it's that program's, otherwise the one in its own folder.
 
 ### Try it on one computer (layout D)
 
@@ -648,14 +657,11 @@ The thumbprint changes in the same cases as for the website (see [Names and the 
 - **Back up both data folders** (`api/data` and `web/data` next to the programs, or `/var/lib/meshcore-computer-client/api`
   and `/web` with the `.deb`). Stop both programs first so the database is consistent.
   With MySQL, back the database up with `mysqldump` too ([DATABASE.md](DATABASE.md#back-up)).
-  - The API's holds the database (`meshcore.db`: messages and, since 2.4, the users and the sign-in keys of both
-    programs), the keys for the passwords in its settings (`keys/`), the certificate for its website endpoint
-    (`internal-https/`) and the logs. An install updated from 2.3 or older also has
-    `appsettings.auth.json.moved-to-database`: the old users file, kept after its users moved into the database. It
-    isn't read again; delete it once you've signed in.
+  - The API's holds the database (`meshcore.db`: the messages, the users and the sign-in keys of both programs), the
+    keys for the passwords in its settings (`keys/`), the certificate for its website endpoint (`internal-https/`) and
+    the logs.
   - The website's holds the keys for the passwords in its settings (`keys/`), the certificates phones trust (`https/`)
-    and its logs. Since 2.4 its sign-in keys are kept by the API, in the API's database: an update sends them there
-    the first time the website needs them.
+    and its logs. Its sign-in keys are kept by the API, in the API's database.
   - Back up both `appsettings.json` files too: they hold the encrypted website password and your changes.
 - **Each `keys/` folder belongs to what was encrypted with it**: the API's website password and database password, or
   the website's certificates and its copy of the password. The sign-in keys in the database are protected the same way.
@@ -679,13 +685,13 @@ Needs the .NET 10 SDK, on any of the systems above:
 ```bash
 git clone https://github.com/RickardPettersson/meshcore-computer-client.git
 cd meshcore-computer-client
-./build/package.ps1 -Version 2.0.0-dev.1 -Runtime win-x64       # or linux-x64, linux-arm64, osx-arm64, osx-x64
+./build/package.ps1 -Version 2.5.0-dev.1 -Runtime win-x64       # or linux-x64, linux-arm64, osx-arm64, osx-x64
 ```
 
 It needs PowerShell. The package goes in `artifacts/release/`, and unpacked in `artifacts/stage/<name>/`: the API in
 `api/` (`MeshCore.Api.exe` or `MeshCore.Api`, with its `appsettings.json`), the website in `web/` (`MeshCore.Web`, its
-`appsettings.json` and the `wwwroot` folder), `meshcore-cli`, the start scripts and `service/` (the installer for the two
-services). Build macOS packages on a Mac so they get signed. The `.deb` is built only on Linux (it needs `dpkg-deb`).
+`appsettings.json` and the `wwwroot` folder), the radio bridge in `bridge/`, `meshcore-cli`, the start scripts and
+`service/` (the service installers). Build macOS packages on a Mac so they get signed. The `.deb` is built only on Linux (it needs `dpkg-deb`).
 `-TestInstall` also installs, checks, updates and uninstalls the services on that computer (it needs admin or sudo; it's
 meant for CI runners).
 

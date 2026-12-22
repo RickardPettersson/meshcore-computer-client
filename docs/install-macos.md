@@ -5,7 +5,10 @@ Other systems: [Windows](install-windows.md), [Linux](install-linux.md).
 
 MeshCore is two programs: **MeshCore.Api** (the radio, the data and the REST API, on this computer only) and **MeshCore.Web**
 (the website for browsers and phones). You can start them by hand, or have them start every time you log in. A third,
-**MeshCore.Bridge** (the radio bridge), is only for a radio on another computer than the API: see [Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
+**MeshCore.Bridge** (the radio bridge), holds the radio for an API somewhere else: another computer, or a Kubernetes
+cluster. In the recommended setup, this Mac runs only the bridge, next to the radio, and the platform runs in a cluster:
+see [KUBERNETES.md](KUBERNETES.md#7-the-radio-bridge-at-home) (`--only bridge`). For an API on another computer:
+[Radio bridge](SETUP.md#radio-bridge-the-radio-on-another-computer-than-the-api).
 
 Which Mac? Apple menu → *About This Mac*: "Apple M…" means **osx-arm64**, "Intel" means **osx-x64**.
 
@@ -67,8 +70,6 @@ they stop. They run the programs from this folder, so keep it there. The website
 - **Stop them starting:** `./service/install-macos-service.sh --uninstall` (your settings and data are kept)
 - They run while you're logged in. If phones should reach the site all the time, keep the Mac from sleeping (System Settings →
   Energy / Battery).
-
-Coming from 1.x? See [Upgrade from 1.x](UPGRADE-1X.md): the installer brings its data over.
 
 The API on one computer and the website on another? See
 [Two computers](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere). The radio next to another computer than

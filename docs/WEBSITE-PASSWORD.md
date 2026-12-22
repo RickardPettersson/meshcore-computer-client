@@ -1,7 +1,7 @@
 # Connect the website to the API: the website password
 
-> Two computers, step by step: [SETUP.md](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere). The
-> design behind it: [SPLIT-PLAN.md §4](SPLIT-PLAN.md#4-security-design-for-the-internal-link).
+> Two computers, step by step: [SETUP.md](SETUP.md#two-computers-the-api-with-the-radio-the-website-elsewhere). In a
+> Kubernetes cluster the password comes from a Secret instead: [KUBERNETES.md](KUBERNETES.md#4-the-secrets).
 
 `MeshCore.Web` (the website) talks to `MeshCore.Api` (the program with the radio) on port 5082. The API answers there
 only to a request that carries the **website password**. Both programs keep the password in their own

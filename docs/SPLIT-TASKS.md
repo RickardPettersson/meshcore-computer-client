@@ -9,7 +9,7 @@ The design and the reasons behind it are in [SPLIT-PLAN.md](SPLIT-PLAN.md). This
   with the commit hash. Use `⛔ blocked` (with a reason) if you're stuck.
 - Each task should be one commit, or a few, with all tests green (`dotnet test MeshCore.slnx`).
 - A task is done only when everything under **Done when** is true.
-- Keep [STATUS.md](STATUS.md) in step: its Phase 9 bar counts the ✅ tasks here.
+- Keep the status page (since removed) in step: its Phase 9 bar counts the ✅ tasks here.
 
 | Status | Count |
 |---|---|
@@ -891,7 +891,7 @@ New section in [SETUP.md](SETUP.md):
 - Update [README.md](../README.md) (ports table, REST API, Run, Develop) and [RUN-LOCAL.md](RUN-LOCAL.md) (remove the
   "applies from v2.0" note).
 - Update [PLAN.md](PLAN.md) §2, §4, §5, §7 and §9 to describe the two apps as built.
-- Update [STATUS.md](STATUS.md).
+- Update the status page (since removed).
 - Update the install guides for Windows, Linux and macOS.
 - Mark this list complete.
 
