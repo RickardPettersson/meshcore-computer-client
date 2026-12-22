@@ -192,7 +192,10 @@ jobs:
       - name: Check the manifests against the cluster
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          # A command outside check() that fails names itself, so the run's summary shows what went wrong.
+          trap 'echo "::error title=manifests: a command failed::line $LINENO (exit $?): $BASH_COMMAND"' ERR
+          kubectl version --client 2>&1 | head -1 || true
           check() {
             echo "==> $1"
             if ! out=$(kubectl apply --dry-run=server "${@:2}" 2>&1); then
