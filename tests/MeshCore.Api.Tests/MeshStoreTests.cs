@@ -68,6 +68,42 @@ public class MeshStoreTests
         Assert.Equal(T0, row.ReceivedAt);
     }
 
+    private static MeshFrame Direct(byte seed, uint timestamp, string text, byte hops = 2) =>
+        FrameParser.Parse(Concat([0x10, 0x14, 0, 0], Key(seed)[..6], [hops, 0x00], U32(timestamp), System.Text.Encoding.UTF8.GetBytes(text)));
+
+    [Fact]
+    public async Task A_direct_message_sent_again_is_stored_once()
+    {
+        var (store, db, time) = await CreateAsync();
+        await using var _d = db;
+
+        Assert.NotNull(await store.SaveIncomingAsync(Direct(10, 1_762_000_000, "hej")));
+        // The sender got no delivery tick and tried again, maybe along another route: same time and text.
+        time.Advance(TimeSpan.FromSeconds(20));
+        Assert.Null(await store.SaveIncomingAsync(Direct(10, 1_762_000_000, "hej", hops: 0xFF)));
+        Assert.Null(await store.SaveIncomingAsync(Direct(10, 1_762_000_000, "hej")));
+
+        // Not repeats: another text in the same second, the same text later, the same from someone else.
+        Assert.NotNull(await store.SaveIncomingAsync(Direct(10, 1_762_000_000, "hej igen")));
+        Assert.NotNull(await store.SaveIncomingAsync(Direct(10, 1_762_000_005, "hej")));
+        Assert.NotNull(await store.SaveIncomingAsync(Direct(50, 1_762_000_000, "hej")));
+
+        var messages = await store.GetMessagesAsync();
+        Assert.Equal(4, messages.Count);
+    }
+
+    [Fact]
+    public async Task Channel_messages_with_the_same_text_are_all_kept()
+    {
+        var (store, db, _) = await CreateAsync();
+        await using var _d = db;
+
+        // The radio already drops copies of a channel message heard through several repeaters, so two that reach the
+        // store are two messages (someone wrote "ok" twice).
+        Assert.NotNull(await store.SaveIncomingAsync(FrameParser.Parse(ChannelMessage(1, "Bob: ok"))));
+        Assert.NotNull(await store.SaveIncomingAsync(FrameParser.Parse(ChannelMessage(1, "Bob: ok"))));
+    }
+
     [Fact]
     public async Task Incoming_channel_message_splits_sender_name()
     {

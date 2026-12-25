@@ -418,7 +418,11 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
 
     // ---- Incoming messages --------------------------------------------------
 
-    /// <summary>Stores a message popped from the radio. Returns null for frame types that aren't messages.</summary>
+    /// <summary>
+    /// Stores a message popped from the radio. Returns null for frame types that aren't messages, and for a direct
+    /// message that's already stored: a sender that gets no delivery tick back sends the message again, with the same
+    /// time and text, and the radio hands over every copy (each attempt is a new packet to it).
+    /// </summary>
     public async Task<MessageEntity?> SaveIncomingAsync(MeshFrame frame, CancellationToken cancellationToken = default)
     {
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -429,6 +433,14 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
         {
             case ContactMessage m:
                 var prefix = m.SenderPrefix.Hex;
+                var signer = m.SignerPrefix?.Hex;
+                if (await db.Messages.AsNoTracking().AnyAsync(x => x.Kind == MessageKind.Direct
+                        && x.Direction == MessageDirection.Incoming && x.ContactKeyPrefix == prefix
+                        && x.SenderTimestamp == m.SenderTimestamp && x.SignerPrefix == signer && x.Text == m.Text,
+                        cancellationToken).ConfigureAwait(false))
+                {
+                    return null; // sent again: shown once
+                }
                 var name = await db.Contacts.AsNoTracking().Where(c => c.KeyPrefix == prefix)
                     .Select(c => c.Name).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
                 row = new MessageEntity
@@ -438,7 +450,7 @@ public sealed class MeshStore(IDbContextFactory<MeshDbContext> contextFactory, T
                     SenderName = name,
                     Text = m.Text,
                     TextType = m.TextType,
-                    SignerPrefix = m.SignerPrefix?.Hex,
+                    SignerPrefix = signer,
                     SenderTimestamp = m.SenderTimestamp,
                     Snr = m.Snr,
                     Hops = HopsOf(m.PathLength),

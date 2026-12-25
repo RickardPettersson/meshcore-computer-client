@@ -336,6 +336,10 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
         {
             LogReceived(row.Kind, row.SenderName ?? row.ContactKeyPrefix, row.Text);
         }
+        else if (frame is ContactMessage repeat)
+        {
+            LogRepeatIgnored(repeat.SenderPrefix.Hex);
+        }
         else
         {
             LogIgnoredFrame(frame.Code);
@@ -593,6 +597,9 @@ public sealed partial class MeshRadio(MeshStore store, ILogger<MeshRadio> logger
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Kind} message from {From}: {Text}")]
     private partial void LogReceived(MessageKind kind, string? from, string text);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Direct message from {From} received again (the sender didn't get our delivery tick); shown once")]
+    private partial void LogRepeatIgnored(string from);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Ignored queued frame 0x{Code:X2} (not a text message)")]
     private partial void LogIgnoredFrame(byte code);

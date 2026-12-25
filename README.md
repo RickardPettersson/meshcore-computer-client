@@ -7,6 +7,7 @@ contacts and channels in a database and offers a REST API for your own scripts.
 ## Features
 
 - **Live chat** in channels and private chats. New messages appear without reloading, and delivery ticks go from ✓ to ✓✓.
+  A private message the sender sent again (it got no delivery tick back) is shown once.
   Each user has their own unread badges and pop-ups for other chats. **Mute** a busy chat to keep it out of the unread count.
 - **Reply privately from a channel:** tap a sender's name. If they aren't a contact yet, a help page explains how to swap
   adverts or contact cards.

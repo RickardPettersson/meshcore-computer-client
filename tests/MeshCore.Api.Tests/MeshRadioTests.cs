@@ -74,6 +74,28 @@ public class MeshRadioTests
     }
 
     [Fact]
+    public async Task A_direct_message_the_radio_hands_over_twice_is_stored_and_announced_once()
+    {
+        // The sender got no delivery tick and sent it again: each attempt is a new packet, so the radio queues both.
+        var direct = Concat([0x10, 0x10, 0, 0], Key(10)[..6], [0x01, 0x00], U32(1_762_000_000), "ping"u8.ToArray());
+        var queue = new ConcurrentQueue<byte[]>([direct, direct]);
+        var fake = ScriptedRadio().On(0x0A, _ => [queue.TryDequeue(out var m) ? m : [0x0A]]);
+        var (radio, _, client, db) = await AttachedAsync(fake);
+        await using var _c = client;
+        await using var _d = db;
+        var announced = 0;
+        radio.MessageChanged += (_, e) => { if (e.IsNew) { Interlocked.Increment(ref announced); } };
+
+        queue.Enqueue(direct);
+        Assert.Equal(0, await radio.SyncMessagesAsync());
+
+        var message = Assert.Single(await radio.Store.GetMessagesAsync());
+        Assert.Equal("ping", message.Text);
+        Assert.Equal(0, announced);
+        Assert.True(queue.IsEmpty);
+    }
+
+    [Fact]
     public async Task Direct_message_is_stored_sent_and_marked_delivered_on_ack()
     {
         var (radio, fake, client, db) = await AttachedAsync();

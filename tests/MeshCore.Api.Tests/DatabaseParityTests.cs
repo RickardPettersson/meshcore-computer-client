@@ -70,12 +70,20 @@ public sealed class DatabaseParityTests
 
         // Messages: direct and channel, emoji and long text, outgoing with ACKs, one failed, one expired.
         var ids = new List<long>();
+        var directFrames = new List<MeshFrame>();
         foreach (var (seed, text) in new[] { ((byte)10, "hej 👋"), ((byte)20, "Hello"), ((byte)10, new string('x', 150) + " ✓") })
         {
             time.Advance(TimeSpan.FromSeconds(30));
-            var row = await store.SaveIncomingAsync(FrameParser.Parse(Concat([0x10, 0x14, 0, 0], Key(seed)[..6], [0x02, 0x00],
-                U32((uint)time.GetUtcNow().ToUnixTimeSeconds()), System.Text.Encoding.UTF8.GetBytes(text))));
+            var frame = FrameParser.Parse(Concat([0x10, 0x14, 0, 0], Key(seed)[..6], [0x02, 0x00],
+                U32((uint)time.GetUtcNow().ToUnixTimeSeconds()), System.Text.Encoding.UTF8.GetBytes(text)));
+            directFrames.Add(frame);
+            var row = await store.SaveIncomingAsync(frame);
             ids.Add(row!.Id);
+        }
+        // A sender that got no delivery tick sends a message again: stored once, emoji and long text alike.
+        foreach (var again in directFrames)
+        {
+            Assert.Null(await store.SaveIncomingAsync(again));
         }
         foreach (var text in new[] { "Bob: anyone on?", "Åsa: 🌲🌲", "Carl: ÄÖÜ äöü" })
         {
