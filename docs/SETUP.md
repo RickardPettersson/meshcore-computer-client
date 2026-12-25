@@ -89,7 +89,8 @@ variable, e.g. `MeshCore__Connection=COM7` (two underscores).
    page asks for it, so only someone who knows it can make the Admin. Worth setting when the website is reachable
    before you've made the account; in a cluster it's required (see [KUBERNETES.md](KUBERNETES.md#6-the-first-user)).
 2. Under **Settings → Users**, add accounts for others. Each new user picks their own password at first sign-in.
-   A sign-in lasts as long as it's in use. It ends after 8 hours without using the site, or 30 days with
+   A sign-in lasts as long as it's in use, also when the browser is closed in between (a phone's browser is, now and
+   then, to free memory). It ends after 8 hours without using the site, or 30 days with
    **Keep me signed in on this device** ticked (the right choice on your phone). Changing the times: `Auth:TokenLifetime` and
    `Auth:RememberedTokenLifetime` in the API's settings.
 3. Under **Device → Node settings**, give your node a short name.

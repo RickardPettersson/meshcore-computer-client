@@ -28,7 +28,8 @@ contacts and channels in a database and offers a REST API for your own scripts.
   from the chat.
 - **Users and roles:** the first account is the Admin, who adds the others. Each new user chooses their own password at
   first sign-in. Users read and send; Admins also manage users, channels, contacts and the radio. A sign-in lasts as long
-  as it's used, and **Keep me signed in** keeps a phone signed in for 30 days without use.
+  as it's used, also when the browser is closed in between, and **Keep me signed in** keeps a phone signed in for 30
+  days without use.
 - **On a phone:** bottom tabs, light and dark mode, and **Add to Home Screen** to open it like an app (over HTTPS).
 - **REST API and live updates** (SignalR) for your own scripts, with the same users and roles.
 - **Database:** SQLite (nothing to set up) or MySQL 8. One command moves your data from one to the other and checks it

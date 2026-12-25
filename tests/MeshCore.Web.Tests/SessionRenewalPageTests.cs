@@ -37,6 +37,26 @@ public class SessionRenewalPageTests
     }
 
     [Fact]
+    public async Task Without_keep_me_signed_in_the_cookie_still_outlives_the_browser()
+    {
+        // A phone's browser is closed in the background now and then; a cookie that ended with it signed the phone out.
+        using var app = new SiteFactory { Settings = [("Auth:TokenLifetime", "00:00:06")] };
+        var admin = new Browser(app);
+        await admin.SetupAsync();
+
+        var browser = new Browser(app);
+        var signIn = await browser.SubmitAsync("/Account/Login", "/Account/Login",
+            ("Username", "admin"), ("Password", "correct horse battery"));
+        Assert.Equal(HttpStatusCode.Redirect, signIn.StatusCode);
+        Assert.Contains("expires=", AuthCookie(signIn)!, StringComparison.OrdinalIgnoreCase);
+
+        await Task.Delay(TimeSpan.FromSeconds(3.5));
+        var renewed = await browser.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+        Assert.Contains("expires=", AuthCookie(renewed) ?? "(no new cookie)", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task A_sign_in_left_unused_still_ends()
     {
         using var app = new SiteFactory { Settings = [("Auth:TokenLifetime", "00:00:03")] };

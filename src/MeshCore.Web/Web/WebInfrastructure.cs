@@ -42,15 +42,19 @@ public abstract class WebController : Controller
 /// <summary>Signs the browser in with an encrypted cookie that carries the user's API token.</summary>
 public static class WebSignIn
 {
-    public static Task SignInAsync(HttpContext http, TokenResponse token, bool persistent)
+    /// <summary>
+    /// The cookie lives exactly as long as the token inside it (8 hours, or 30 days with "keep me signed in"), and is
+    /// always kept on disk: a phone's browser is closed in the background whenever the phone needs the memory, and a
+    /// cookie that lasted only until then signed the phone out many times a day.
+    /// </summary>
+    public static Task SignInAsync(HttpContext http, TokenResponse token)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(token);
         var properties = new AuthenticationProperties
         {
-            // The cookie lives exactly as long as the token inside it.
             ExpiresUtc = token.ExpiresAt,
-            IsPersistent = persistent,
+            IsPersistent = true,
             AllowRefresh = false,
         };
         properties.StoreTokens([new AuthenticationToken { Name = ApiTokenHandler.TokenName, Value = token.AccessToken }]);
@@ -60,13 +64,8 @@ public static class WebSignIn
     internal static ClaimsPrincipal PrincipalFor(string accessToken) => new(new ClaimsIdentity(TokenClaims.From(accessToken),
         CookieAuthenticationDefaults.AuthenticationScheme, MeshClaims.Username, MeshClaims.Role));
 
-    /// <summary>Re-issues the cookie with a new token (after a password change), keeping "remember me".</summary>
-    public static async Task RefreshAsync(HttpContext http, TokenResponse token)
-    {
-        ArgumentNullException.ThrowIfNull(http);
-        var current = await http.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        await SignInAsync(http, token, current.Properties?.IsPersistent ?? false);
-    }
+    /// <summary>Re-issues the cookie with a new token (after a password change; the API keeps "remember me").</summary>
+    public static Task RefreshAsync(HttpContext http, TokenResponse token) => SignInAsync(http, token);
 
     public static Task SignOutAsync(HttpContext http) => http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
 }

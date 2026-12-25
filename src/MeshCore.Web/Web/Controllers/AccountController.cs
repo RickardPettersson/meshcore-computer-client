@@ -42,7 +42,7 @@ public sealed class AccountController(MeshApiClient api, SetupGate gate) : WebCo
         {
             var token = await api.SetupAsync(model.Username, model.Password, model.CodeRequired ? model.SetupCode : null, ct);
             gate.MarkDone();
-            await WebSignIn.SignInAsync(HttpContext, token, persistent: false);
+            await WebSignIn.SignInAsync(HttpContext, token);
             Flash($"Welcome, {token.User.Username}! You're the Admin. Add other users under Settings → Users.");
             return RedirectToAction("Index", "Home");
         }
@@ -68,7 +68,7 @@ public sealed class AccountController(MeshApiClient api, SetupGate gate) : WebCo
         try
         {
             var token = await api.SignInAsync(model.Username, model.Password, model.RememberMe, ct);
-            await WebSignIn.SignInAsync(HttpContext, token, model.RememberMe);
+            await WebSignIn.SignInAsync(HttpContext, token);
             return token.User.MustChangePassword
                 ? RedirectToAction(nameof(ChangePassword))
                 : LocalRedirect(SafeReturn(model.ReturnUrl));

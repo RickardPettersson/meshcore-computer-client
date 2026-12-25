@@ -51,6 +51,7 @@ public static partial class WebSessionRenewal
         properties.IssuedUtc = now;
         properties.ExpiresUtc = fresh.ExpiresAt;
         properties.AllowRefresh = true; // lets ShouldRenew re-issue the cookie; with sliding expiration off nothing else does
+        properties.IsPersistent = true; // an older version issued cookies that ended with the browser
         context.ReplacePrincipal(WebSignIn.PrincipalFor(fresh.AccessToken));
         context.ShouldRenew = true;
     }
