@@ -36,7 +36,7 @@ The ingress's certificate goes in the Secret `meshcore-tls`: let cert-manager ma
 
 Copy both files to the Git repository that holds your Argo CD Applications, and change:
 
-- `targetRevision`: the release tag to run, the newest on the Releases page (for example `v2.5.0`). The manifests at that tag name that release's images.
+- `targetRevision`: the release tag to run, the newest on the Releases page (for example `v2.5.1`). The manifests at that tag name that release's images.
 - The host name (twice) in `application.yaml`'s patch: the name the ingress answers on, the one in the certificate.
 - Without the optional MySQL: leave out `application-mysql.yaml` and point `Database__ConnectionString` at your server
   (in a copy of `deploy/kubernetes/config.yaml`, or another patch in the Application).

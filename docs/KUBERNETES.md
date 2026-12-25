@@ -137,7 +137,7 @@ Copy `deploy/argocd/application-mysql.yaml` and `deploy/argocd/application.yaml`
 Applications, and change:
 
 - `targetRevision`: the release to run, the newest tag on the
-  [Releases page](https://github.com/RickardPettersson/meshcore-computer-client/releases) (for example `v2.5.0`). The
+  [Releases page](https://github.com/RickardPettersson/meshcore-computer-client/releases) (for example `v2.5.1`). The
   manifests at that tag name that release's images.
 - The host name in `application.yaml` (twice, in its patch).
 - Without the example MySQL: leave out `application-mysql.yaml`, and point `Database__ConnectionString` at your server
