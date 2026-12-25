@@ -146,8 +146,19 @@
                 <label class="form-check-label" for="cli">CLI command <span class="d-none d-sm-inline">(needs an admin login on the Contacts page)</span></label>
             </div>
         }
-        <span class="me-auto" data-composer-hint>@(isChannel ? "Channel messages aren't confirmed." : Model.CliAvailable ? "" : "Delivery is confirmed by the recipient: ✓ sent, ✓✓ delivered.")</span>
-        <span id="byte-count">0 / @Model.MaxBytes</span>
+        @{ var hintText = isChannel ? "Channel messages aren't confirmed." : Model.CliAvailable ? "" : "Delivery is confirmed by the recipient: ✓ sent, ✓✓ delivered."; }
+        @* On a phone chat.js folds the hint behind the info button next to the counter; on a computer it's always shown. *@
+        <span class="me-auto app-composer-hint" id="composer-hint" data-composer-hint>@hintText</span>
+        <span class="ms-auto d-inline-flex align-items-center gap-2">
+            @if (hintText.Length > 0)
+            {
+                <button type="button" class="btn btn-link btn-sm p-0 lh-1 text-body-secondary d-none" data-composer-info
+                        aria-controls="composer-hint" aria-expanded="false" aria-label="About message status" title="@hintText">
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+                </button>
+            }
+            <span id="byte-count">0 / @Model.MaxBytes</span>
+        </span>
     </div>
 </form>
 

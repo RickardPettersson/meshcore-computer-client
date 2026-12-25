@@ -224,6 +224,7 @@
         var error = composer.querySelector('[data-send-error]');
 
         setUpImages(composer, textarea, error);
+        setUpHint(composer);
 
         composer.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -253,6 +254,19 @@
                 textarea.dispatchEvent(new Event('input')); // re-evaluates the button state
                 textarea.focus();
             });
+        });
+    }
+
+    // ---- The line under the message box: folded behind an info button on a phone --------------
+    function setUpHint(form) {
+        var info = form.querySelector('[data-composer-info]');
+        var hint = form.querySelector('[data-composer-hint]');
+        if (!info || !hint) { return; }
+        form.classList.add('app-composer-folds-hint'); // the CSS hides the hint on a phone only with this
+        info.classList.remove('d-none');
+        info.addEventListener('click', function () {
+            var open = hint.classList.toggle('is-open');
+            info.setAttribute('aria-expanded', open ? 'true' : 'false');
         });
     }
 
@@ -309,7 +323,10 @@
             var icon = button.querySelector('i');
             button.disabled = true;
             icon.className = 'spinner-border spinner-border-sm';
-            if (hint) { hint.textContent = 'Uploading photo… (shrinking it and removing location data)'; }
+            if (hint) {
+                hint.textContent = 'Uploading photo… (shrinking it and removing location data)';
+                hint.classList.add('is-busy'); // shown on a phone too while it lasts
+            }
 
             var body = new FormData();
             body.append('file', file, file.name || 'pasted.png');
@@ -330,7 +347,7 @@
                 .finally(function () {
                     button.disabled = false;
                     icon.className = 'bi bi-image';
-                    if (hint) { hint.textContent = hintText; }
+                    if (hint) { hint.textContent = hintText; hint.classList.remove('is-busy'); }
                 });
         }
 

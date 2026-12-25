@@ -134,6 +134,12 @@ body {
 
 @media (min-width: 768px) {
     .app-composer { bottom: 0; }
+    .app-composer [data-composer-info] { display: none !important; }
+}
+/* Phones: the line about delivery ticks shows when the info button is tapped (or while a photo uploads). */
+@media (max-width: 767.98px) {
+    .app-composer-folds-hint .app-composer-hint:not(.is-open):not(.is-busy) { display: none; }
+    .app-composer-folds-hint .app-composer-hint { flex-basis: 100%; order: 1; }
 }
 
 .app-avatar {
