@@ -43,17 +43,26 @@ function Get-AppState([string] $name) {
     "$sync/$health"
 }
 
+# Downloaded with retries first: a dropped connection to GitHub failed this test now and then (kubectl apply -f <url>
+# doesn't retry).
+function Get-Manifest([string] $url) {
+    $file = Join-Path $work ([IO.Path]::GetFileName($url))
+    curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o $file $url
+    if ($LASTEXITCODE) { throw "Downloading $url failed (exit $LASTEXITCODE)" }
+    $file
+}
+
 function New-Secret([int] $bytes = 24) { "S" + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes($bytes)).ToLowerInvariant() }
 
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 try {
     Invoke-Native "ingress-nginx for kind" {
-        kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml | Out-Null
+        kubectl apply -f (Get-Manifest https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml) | Out-Null
     }
     Invoke-Native "Argo CD" {
         kubectl create namespace argocd | Out-Null
-        kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml | Out-Null
+        kubectl apply -n argocd --server-side -f (Get-Manifest https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml) | Out-Null
     }
     Invoke-Native "Wait for ingress-nginx and Argo CD" {
         kubectl wait -n ingress-nginx --for=condition=ready pod --selector=app.kubernetes.io/component=controller --timeout=300s
