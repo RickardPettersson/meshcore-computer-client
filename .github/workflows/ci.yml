@@ -225,7 +225,12 @@ jobs:
           curl -sSfL --retry 5 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/application-crd.yaml" \
             https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/crds/application-crd.yaml
           kubectl apply --server-side -f "$RUNNER_TEMP/application-crd.yaml"
-          kubectl wait --for condition=established --timeout=60s crd/applications.argoproj.io
+          # Right after the apply, kubectl wait sometimes fails at once (CI #187): asked again until it holds.
+          for i in $(seq 1 30); do
+            if kubectl wait --for condition=established --timeout=60s crd/applications.argoproj.io; then break; fi
+            if [ "$i" -eq 30 ]; then echo "::error title=manifests: Argo CD's Application CRD::never established"; exit 1; fi
+            sleep 2
+          done
           check "the Argo CD Applications" -f deploy/argocd/application.yaml -f deploy/argocd/application-mysql.yaml
 
   # K-08: the whole thing running in a throwaway kind cluster (build/kubernetes/test-cluster.ps1): this run's images and
