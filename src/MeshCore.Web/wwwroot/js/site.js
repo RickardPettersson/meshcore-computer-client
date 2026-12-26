@@ -72,20 +72,57 @@
     }
 
     // ---- Message composer: live byte counter (MeshCore limits text by UTF-8 bytes) ---
+    // With data-max-parts, longer text is allowed: the server sends it as several messages, split between words,
+    // and the counter says how many. A CLI command (the "cli" switch) is never split.
+    var encoder = new TextEncoder();
+    function utf8Length(s) { return encoder.encode(s).length; }
+    var segmenter = window.Intl && Intl.Segmenter ? new Intl.Segmenter() : null;
+    function characters(s) {
+        return segmenter ? Array.from(segmenter.segment(s), function (x) { return x.segment; }) : Array.from(s);
+    }
+    // How many messages TextSplitter.cs makes of this text; it stops counting past `stop`.
+    function partCount(text, limit, stop) {
+        if (utf8Length(text) <= limit) { return 1; }
+        var rest = text.trim(), count = 0;
+        while (utf8Length(rest) > limit && count <= stop) {
+            var chars = characters(rest), used = 0, fit = 0;
+            for (var i = 0; i < chars.length; i++) {
+                var bytes = utf8Length(chars[i]);
+                if (used + bytes > limit) { break; }
+                used += bytes;
+                fit += chars[i].length;
+            }
+            if (fit === 0) { fit = chars[0].length; }
+            var cut = 0;
+            for (var j = fit; j > 0; j--) {
+                if (/\s/.test(rest.charAt(j))) { cut = j; break; }
+            }
+            rest = rest.slice(cut > 0 ? cut : fit).replace(/^\s+/, '');
+            count++;
+        }
+        return count + (rest.length > 0 ? 1 : 0);
+    }
+
     document.querySelectorAll('[data-byte-limit]').forEach(function (input) {
         var limit = parseInt(input.dataset.byteLimit, 10);
+        var maxParts = parseInt(input.dataset.maxParts, 10) || 1;
         var counter = document.getElementById(input.dataset.counter);
         var submit = input.form && input.form.querySelector('[type=submit]');
-        var encoder = new TextEncoder();
+        var cli = input.form && input.form.querySelector('[name=cli]');
         function update() {
-            var used = encoder.encode(input.value).length;
+            var used = utf8Length(input.value);
+            var most = cli && cli.checked ? 1 : maxParts;
+            var parts = used <= limit ? 1 : most === 1 ? 2 : partCount(input.value, limit, most);
+            var tooLong = parts > most;
             if (counter) {
-                counter.textContent = used + ' / ' + limit;
-                counter.classList.toggle('text-danger', used > limit);
+                counter.textContent = used + ' / ' + limit + (parts > 1 && most > 1 ? ' · ' + Math.min(parts, most + 1) + (tooLong ? '+' : '') + ' messages' : '');
+                counter.classList.toggle('text-danger', tooLong);
+                counter.classList.toggle('text-warning-emphasis', parts > 1 && !tooLong);
             }
-            if (submit) { submit.disabled = used === 0 || used > limit; }
+            if (submit) { submit.disabled = used === 0 || tooLong; }
         }
         input.addEventListener('input', update);
+        if (cli) { cli.addEventListener('change', update); }
         // Enter sends, Shift+Enter makes a new line (desktop habit).
         input.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && submit && !submit.disabled) {

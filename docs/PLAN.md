@@ -295,6 +295,7 @@ The interface is designed for the phone first and scaled up to desktop, so it wo
 | Forms / dialogs | Full-screen modals (`modal-fullscreen-sm-down`) | Centred modals |
 
 - The chat composer sticks to the bottom of the screen. It shows a live byte counter, because MeshCore text is limited to about 160 bytes.
+  Longer text is sent as up to 10 messages, split between words, a second apart so each has its own send time (`TextSplitter`).
   It stays usable with the on-screen keyboard open (`dvh` units, safe-area insets for iPhone notches).
 - Touch targets are at least 44px. Text inputs use 16px fonts so iOS doesn't zoom in.
   The page width follows the viewport (`viewport-fit=cover`) and never scrolls sideways.

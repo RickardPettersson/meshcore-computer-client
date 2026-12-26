@@ -1,5 +1,6 @@
 using System.Net;
 using MeshCore.Protocol;
+using MeshCore.Protocol.Binary;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -355,34 +356,79 @@ public sealed class MessagesController(MeshApiClient api, Microsoft.Extensions.O
     /// <summary>
     /// Sends a message. With JavaScript (<c>X-Requested-With: fetch</c>) it answers with JSON and the page updates live;
     /// without, it's a classic post/redirect/get.
+    /// A message longer than the limit goes out as several, split between words (<see cref="TextSplitter"/>), a second apart:
+    /// each part then has its own send time, so every app shows them in order. The JSON answer is then a list.
+    /// If a part fails, what wasn't sent comes back (<c>remaining</c>, or the draft) to send again.
     /// </summary>
     [HttpPost]
     public async Task<IActionResult> Send(string? contact, byte? channel, string text, bool cli, CancellationToken ct)
     {
         var ajax = Request.Headers.XRequestedWith == "fetch";
+        text ??= "";
+        var commands = contact is not null && cli; // a CLI command is never split
+        var parts = commands ? [text] : TextSplitter.Split(text, await TextLimitAsync(contact, text, ct));
+        if (parts.Count > TextSplitter.MaxParts)
+        {
+            return SendFailed($"The message is too long: it would take {parts.Count} messages, and the most is {TextSplitter.MaxParts}.",
+                HttpStatusCode.BadRequest, text);
+        }
+
+        var sent = new List<MessageResponse>();
         try
         {
-            var sent = contact is not null && cli
-                ? await api.CliAsync(contact, text, ct)
-                : contact is not null
-                ? await api.SendDirectAsync(contact, text, ct)
-                : await api.SendChannelAsync(channel ?? 0, text, ct);
+            foreach (var part in parts)
+            {
+                if (sent.Count > 0)
+                {
+                    await Task.Delay(PartPause, ct);
+                }
+                sent.Add(commands
+                    ? await api.CliAsync(contact!, part, ct)
+                    : contact is not null
+                    ? await api.SendDirectAsync(contact, part, ct)
+                    : await api.SendChannelAsync(channel ?? 0, part, ct));
+            }
             if (ajax)
             {
-                return Json(sent, MeshApiClient.Json);
+                return sent.Count == 1 ? Json(sent[0], MeshApiClient.Json) : Json(sent, MeshApiClient.Json);
             }
-            return contact is not null ? RedirectToAction(nameof(Direct), new { id = contact }) : RedirectToAction(nameof(Channel), new { id = channel ?? 0 });
+            return BackToChat();
         }
         catch (ApiException ex) when (ex.Status is HttpStatusCode.BadRequest or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout or HttpStatusCode.Conflict)
         {
+            return sent.Count == 0
+                ? SendFailed(ex.Message, ex.Status, text)
+                : SendFailed($"Sent {sent.Count} of {parts.Count} parts; the rest wasn't sent: {ex.Message}", ex.Status, string.Join(' ', parts.Skip(sent.Count)));
+        }
+
+        IActionResult SendFailed(string error, HttpStatusCode status, string remaining)
+        {
             if (ajax)
             {
-                return StatusCode((int)ex.Status, new { error = ex.Message });
+                return StatusCode((int)status, new { error, remaining });
             }
-            FlashError(ex.Message);
-            TempData["Draft"] = text; // Don't lose what they typed.
-            return contact is not null ? RedirectToAction(nameof(Direct), new { id = contact }) : RedirectToAction(nameof(Channel), new { id = channel ?? 0 });
+            FlashError(error);
+            TempData["Draft"] = remaining; // Don't lose what they typed.
+            return BackToChat();
         }
+
+        IActionResult BackToChat() =>
+            contact is not null ? RedirectToAction(nameof(Direct), new { id = contact }) : RedirectToAction(nameof(Channel), new { id = channel ?? 0 });
+    }
+
+    /// <summary>The pause between the parts of a split message: their send times are whole seconds.</summary>
+    private static readonly TimeSpan PartPause = TimeSpan.FromSeconds(1);
+
+    /// <summary>The byte budget of one message: the radio puts our node name and ": " in front of a channel message.</summary>
+    private async Task<int> TextLimitAsync(string? contact, string text, CancellationToken ct)
+    {
+        const int shortestChannelLimit = ProtocolLimits.MaxTextBytes - (ProtocolLimits.NameSize - 1) - 2;
+        if (contact is not null || Utf8.ByteCount(text) <= shortestChannelLimit)
+        {
+            return ProtocolLimits.MaxTextBytes; // short enough for any node name: no need to ask the radio for ours
+        }
+        var device = await api.DeviceAsync(ct);
+        return Math.Max(ProtocolLimits.MaxChannelTextBytes(device.Node?.Name ?? ""), 4);
     }
 
     /// <summary>

@@ -135,7 +135,7 @@
         }
         <label for="text" class="visually-hidden">Message</label>
         <textarea id="text" name="text" class="form-control" rows="1" required placeholder="Message @Model.Title"
-                  data-byte-limit="@Model.MaxBytes" data-counter="byte-count" autocomplete="off">@Model.Draft</textarea>
+                  data-byte-limit="@Model.MaxBytes" data-max-parts="@MeshCore.Protocol.Binary.TextSplitter.MaxParts" data-counter="byte-count" autocomplete="off">@Model.Draft</textarea>
         <button type="submit" class="btn btn-primary" aria-label="Send"><i class="bi bi-send" aria-hidden="true"></i></button>
     </div>
     <div class="d-flex flex-wrap gap-2 small text-body-secondary mt-1">
@@ -157,7 +157,7 @@
                     <i class="bi bi-info-circle" aria-hidden="true"></i>
                 </button>
             }
-            <span id="byte-count">0 / @Model.MaxBytes</span>
+            <span id="byte-count" title="Bytes in one message. Longer text is sent as several messages, split between words.">0 / @Model.MaxBytes</span>
         </span>
     </div>
 </form>

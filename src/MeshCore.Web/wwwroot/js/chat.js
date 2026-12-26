@@ -243,8 +243,12 @@
                 }
                 return r.json().then(function (data) { return { ok: r.ok, data: data }; });
             }).then(function (result) {
-                if (!result.ok) { throw new Error(result.data.error || 'Sending failed.'); }
-                upsert(result.data);
+                if (!result.ok) {
+                    // A long message goes out in parts: what wasn't sent stays in the box.
+                    if (typeof result.data.remaining === 'string') { textarea.value = result.data.remaining; }
+                    throw new Error(result.data.error || 'Sending failed.');
+                }
+                (Array.isArray(result.data) ? result.data : [result.data]).forEach(upsert);
                 textarea.value = '';
                 textarea.dispatchEvent(new Event('input'));
             }).catch(function (err) {

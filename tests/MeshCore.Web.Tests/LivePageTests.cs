@@ -74,11 +74,79 @@ public class LiveWebTests
         await browser.SetupAsync();
         await app.WaitForRadioAsync();
 
-        var response = await browser.SubmitWithHeaderAsync("/Messages/Channel/0", "/Messages/Send", ("X-Requested-With", "fetch"), ("channel", "0"), ("text", new string('x', 200)));
+        var tooLong = new string('x', 2000); // 13 messages: more than TextSplitter.MaxParts
+        var response = await browser.SubmitWithHeaderAsync("/Messages/Channel/0", "/Messages/Send", ("X-Requested-With", "fetch"), ("channel", "0"), ("text", tooLong));
         var json = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFactory.Json);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains("limit", json.GetProperty("error").GetString(), StringComparison.Ordinal);
+        Assert.Equal("The message is too long: it would take 13 messages, and the most is 10.", json.GetProperty("error").GetString());
+        Assert.Equal(tooLong, json.GetProperty("remaining").GetString());
+        Assert.DoesNotContain(app.Radio!.Received, f => f[0] == 0x03); // nothing was sent
+    }
+
+    private static readonly string LongText = string.Join(' ', Enumerable.Range(1, 60).Select(i => $"word{i}")); // 410 bytes: 3 messages
+
+    [Fact]
+    public async Task A_message_longer_than_the_limit_goes_out_as_several_split_between_words()
+    {
+        using var app = new SiteFactory();
+        var browser = new Browser(app);
+        await browser.SetupAsync();
+        await app.WaitForRadioAsync();
+        var page = await browser.PageAsync("/Messages/Channel/0");
+
+        var response = await browser.SubmitWithHeaderAsync("/Messages/Channel/0", "/Messages/Send", ("X-Requested-With", "fetch"), ("channel", "0"), ("text", LongText));
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFactory.Json);
+
+        Assert.Contains("data-byte-limit=\"154\" data-max-parts=\"10\"", page, StringComparison.Ordinal); // 160 - "Base: "
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var parts = json.EnumerateArray().Select(m => m.GetProperty("text").GetString()!).ToList();
+        Assert.Equal(3, parts.Count);
+        Assert.All(parts, p => Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(p), 1, 154));
+        Assert.Equal(LongText, string.Join(' ', parts)); // every word whole, in order
+        Assert.Equal(3, app.Radio!.Received.Count(f => f[0] == 0x03));
+        // A second apart, so each part has its own send time and every app shows them in order.
+        var sentAt = json.EnumerateArray().Select(m => m.GetProperty("senderTimestamp").GetDateTimeOffset()).ToList();
+        Assert.True(sentAt[0] < sentAt[1] && sentAt[1] < sentAt[2], string.Join(", ", sentAt));
+    }
+
+    [Fact]
+    public async Task When_a_part_fails_what_was_not_sent_comes_back()
+    {
+        var sends = 0;
+        var radio = ApiFactory.DefaultRadio().On(0x03, _ => [Interlocked.Increment(ref sends) == 1 ? Ok : Error(3)]);
+        using var app = new SiteFactory { Radio = radio };
+        var browser = new Browser(app);
+        await browser.SetupAsync();
+        await app.WaitForRadioAsync();
+
+        var response = await browser.SubmitWithHeaderAsync("/Messages/Channel/0", "/Messages/Send", ("X-Requested-With", "fetch"), ("channel", "0"), ("text", LongText));
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>(ApiFactory.Json);
+        var stored = await app.Services.GetRequiredService<MeshRadio>().Store.GetMessagesAsync(channelIndex: 0);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.StartsWith("Sent 1 of 3 parts; the rest wasn't sent: ", json.GetProperty("error").GetString(), StringComparison.Ordinal);
+        var first = stored.Single(m => m.Status == DeliveryStatus.Sent).Text;
+        Assert.Equal(LongText, first + " " + json.GetProperty("remaining").GetString());
+        Assert.Equal(2, sends); // stopped at the failed part
+    }
+
+    [Fact]
+    public async Task Without_javascript_a_long_private_message_is_split_too()
+    {
+        using var app = new SiteFactory();
+        var browser = new Browser(app);
+        await browser.SetupAsync();
+        await app.WaitForRadioAsync();
+        var alice = (await app.Services.GetRequiredService<MeshRadio>().Store.GetContactsAsync()).Single().PublicKey;
+
+        var response = await browser.SubmitAsync($"/Messages/Direct/{alice}", "/Messages/Send", ("contact", alice), ("text", LongText));
+        var stored = await app.Services.GetRequiredService<MeshRadio>().Store.GetMessagesAsync(contactKeyPrefix: alice[..12]);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(3, stored.Count);
+        Assert.All(stored, m => Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(m.Text), 1, 160));
+        Assert.Equal(LongText, string.Join(' ', stored.OrderBy(m => m.Id).Select(m => m.Text)));
     }
 
     [Fact]
