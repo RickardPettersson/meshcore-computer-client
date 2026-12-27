@@ -7,7 +7,7 @@
 #
 # Each package has the programs (api/, web/ and the radio bridge in bridge/, single-file each), the start scripts (start-platform.ps1, and
 # start-platform.sh on Linux and macOS), meshcore-cli and the docs. Each platform is built on its own kind of runner,
-# so its package can be smoke-tested there by build/package.ps1: --self-check for both programs, the website password
+# so its package can be smoke-tested there by build/package.ps1 (except the Intel Mac package, see the matrix): --self-check for both programs, the website password
 # set on both sides, both started with the simulator (by start-platform.sh on Linux and macOS), then /healthz, the
 # setup page and the sign-in page through the website. macOS builds get signed (Apple silicon refuses unsigned code).
 # Linux builds also make a .deb. With "install: true" the runner then installs the two services, checks them, updates
@@ -45,7 +45,9 @@ jobs:
           - { runtime: linux-x64, os: ubuntu-latest, tests: false, install: true }
           - { runtime: linux-arm64, os: ubuntu-24.04-arm, tests: false, install: true } # Raspberry Pi (64-bit OS)
           - { runtime: osx-arm64, os: macos-latest, tests: false, install: true }       # Apple silicon
-          - { runtime: osx-x64, os: macos-latest, tests: false, install: false }        # Intel Mac (smoke test runs under Rosetta)
+          # Intel Mac: built on Linux, as an Intel Mac runs unsigned code. Mac runners are often short (2.5.0 and 2.5.2
+          # waited for two of them several times); this needs one. Not smoke-tested: osx-arm64 is, from the same code.
+          - { runtime: osx-x64, os: ubuntu-latest, tests: false, install: false }
     steps:
       - name: Check out
         uses: actions/checkout@v5

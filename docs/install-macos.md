@@ -24,8 +24,8 @@ tar -xzf MeshCoreComputerClient-<version>-osx-arm64.tar.gz --strip-components 1
 
 Optional: check the download with `shasum -a 256 -c <file>.sha256`.
 
-**Downloaded with a browser instead?** The programs are signed, but not notarized by Apple (that needs a paid Apple developer
-account). So after a browser download, macOS says they "can't be opened" or that it "can't check them for malicious software".
+**Downloaded with a browser instead?** The programs aren't notarized by Apple (that needs a paid Apple developer
+account; the Apple silicon ones are signed ad hoc, which Apple silicon requires). So after a browser download, macOS says they "can't be opened" or that it "can't check them for malicious software".
 Unpack the file, then clear the flag once, in the folder:
 
 ```bash

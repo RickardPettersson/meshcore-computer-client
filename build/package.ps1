@@ -8,6 +8,8 @@
     Windows gets a .zip; Linux and macOS get a .tar.gz (it keeps the executable bit).
     Used by .github/workflows/release.yml; run it locally to get the same result.
 
+    An osx-arm64 package must be built on a Mac (it gets signed there); osx-x64 can be built anywhere.
+
     When this computer can run the build (same OS and CPU, or an Intel Mac build on Apple silicon with Rosetta),
     it also runs a smoke test on a copy of the package (the package itself stays without a password):
     "--self-check" for all three programs (SQLite, SkiaSharp and certificates; the bridge's simulator and key ring); the website password set on both sides
@@ -60,6 +62,11 @@ function Get-HostRuntime {
     if ($env:OS -eq "Windows_NT") { return "win-$arch" }
     $os = if ((uname -s) -eq "Darwin") { "osx" } else { "linux" }
     return "$os-$arch"
+}
+
+# Apple silicon refuses unsigned code, and only a Mac signs it (below). An Intel Mac runs unsigned code.
+if ($Runtime -eq "osx-arm64" -and -not (Get-HostRuntime).StartsWith("osx-")) {
+    throw "Build osx-arm64 on a Mac: Apple silicon refuses unsigned code, and only a Mac can sign it"
 }
 
 if (-not $SkipTests) {
@@ -120,7 +127,8 @@ $leaks = Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -match '\.
 if ($leaks) { throw "Refusing to package private files: $($leaks.FullName -join ', ')" }
 
 # Apple silicon refuses to run unsigned code. The SDK signs macOS builds ad hoc when it runs on a Mac; check that, and
-# sign them ad hoc if it didn't. (A build made on Windows or Linux can't be checked here: build Mac packages on a Mac.)
+# sign them ad hoc if it didn't. An Intel Mac runs unsigned code, so osx-x64 can be built anywhere (the release builds
+# it on Linux); osx-arm64 has to be built on a Mac (checked at the top).
 if ($isMacBuild -and (Get-HostRuntime).StartsWith("osx-")) {
     foreach ($file in "$stage/api/MeshCore.Api", "$stage/web/MeshCore.Web", "$stage/bridge/MeshCore.Bridge", "$stage/meshcore-cli") {
         codesign --verify $file 2>$null
